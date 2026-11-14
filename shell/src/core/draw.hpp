@@ -1,0 +1,34 @@
+#pragma once
+#include <cairo.h>
+#include <pango/pangocairo.h>
+
+#include <string>
+
+#include "theme.hpp"
+
+namespace draw {
+
+void color(cairo_t* cr, const theme::Color& c);
+void rounded_rect(cairo_t* cr, double x, double y, double w, double h, double r);
+void fill_rounded(cairo_t* cr, double x, double y, double w, double h, double r, const theme::Color& c);
+
+struct TextOpts {
+    const char*        font      = theme::font;
+    theme::Color       color     = theme::text;
+    int                max_width = -1;  // logical px; -1 = unlimited
+    int                max_lines = 1;   // with max_width; ellipsizes past this
+    bool               markup    = false;
+};
+
+// Measure text without drawing it.
+void measure(const std::string& s, const TextOpts& o, int& w, int& h);
+
+// Draw text with its top-left at (x, y). Returns the drawn width.
+int text(cairo_t* cr, double x, double y, const std::string& s, const TextOpts& o = {});
+
+// Draw text vertically centred on cy.
+int text_vcenter(cairo_t* cr, double x, double cy, const std::string& s, const TextOpts& o = {});
+
+std::string escape_markup(const std::string& s);
+
+} // namespace draw

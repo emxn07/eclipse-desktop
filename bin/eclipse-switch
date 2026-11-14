@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+# eclipse-switch: choose which Hyprland setup loads at your next login.
+#
+#   eclipse-switch            show which setup is active and which exist
+#   eclipse-switch eclipse    use Eclipse   (~/.config/hypr.eclipse)
+#   eclipse-switch noctalia   use Noctalia  (~/.config/hypr.noctalia)
+#
+# ~/.config/hypr is a symlink to one of the hypr.<name> folders. Nothing is ever deleted.
+set -euo pipefail
+
+cfg="${XDG_CONFIG_HOME:-$HOME/.config}"
+link="$cfg/hypr"
+
+profiles() {
+    for d in "$cfg"/hypr.*/; do
+        [ -d "$d" ] || continue
+        case "$d" in *.bak-*) continue ;; esac   # installer backups aren't setups
+        basename "$d" | sed 's/^hypr\.//'
+    done
+}
+
+current() {
+    if [ -L "$link" ]; then basename "$(readlink "$link")" | sed 's/^hypr\.//'
+    elif [ -d "$link" ]; then echo "(unmanaged folder)"
+    else echo "(none)"; fi
+}
+
+if [ $# -eq 0 ]; then
+    echo "Active: $(current)"
+    echo "Available:"
+    profiles | sed 's/^/  /'
+    exit 0
+fi
+
+name="$1"
+target="$cfg/hypr.$name"
+if [ ! -d "$target" ]; then
+    echo "eclipse-switch: there's no setup called \"$name\" (no folder $target)." >&2
+    echo "Available: $(profiles | tr '\n' ' ')" >&2
+    exit 1
+fi
+if [ -e "$link" ] && [ ! -L "$link" ]; then
+    echo "eclipse-switch: $link is a real folder, not a switchable link." >&2
+    echo "Run the Eclipse installer first; it moves it to hypr.noctalia safely." >&2
+    exit 1
+fi
+if [ "$(current)" = "$name" ]; then
+    echo "Already using $name."
+    exit 0
+fi
+
+ln -sfn "hypr.$name" "$link"
+echo "Switched to $name. Log out and back in to load it."

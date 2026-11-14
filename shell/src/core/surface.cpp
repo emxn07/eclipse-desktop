@@ -92,6 +92,7 @@ void LayerSurface::set_preferred_scale(int s) {
 
 void LayerSurface::buffer_released(int idx) {
     m_buf[idx].busy = false;
+    if (m_cfg.keep_one_buffer && idx != m_last) free_buffer(m_buf[idx]);
 }
 
 bool LayerSurface::make_buffer(Buffer& b, int w, int h) {
@@ -164,4 +165,9 @@ void LayerSurface::render() {
     wl_surface_commit(m_surface);
     b.busy  = true;
     m_dirty = false;
+    m_last  = idx;
+    if (m_cfg.keep_one_buffer) {
+        Buffer& other = m_buf[1 - idx];
+        if (other.wl && !other.busy) free_buffer(other);
+    }
 }

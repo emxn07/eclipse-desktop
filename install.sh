@@ -45,12 +45,12 @@ fi
 # ------------------------------------------------------------------ packages
 packages=(
     # building the shell
-    base-devel cmake pkgconf wayland wayland-protocols cairo pango libxkbcommon systemd-libs nlohmann-json
-    # the desktop
-    hyprland hyprlock hypridle hyprpaper hyprpicker hyprpolkitagent xdg-desktop-portal-hyprland
+    base-devel cmake pkgconf wayland wayland-protocols cairo pango gdk-pixbuf2 libxkbcommon systemd-libs
+    # the desktop (eclipsed draws the wallpaper itself, so no hyprpaper)
+    hyprland hyprlock hypridle hyprpicker polkit-gnome xdg-desktop-portal-hyprland
     foot fuzzel ttf-jetbrains-mono-nerd
     # tools the binds and bar use
-    grim slurp wl-clipboard cliphist libnotify brightnessctl playerctl wireplumber pavucontrol btop networkmanager thunar
+    grim slurp swappy wl-clipboard cliphist libnotify brightnessctl playerctl wireplumber pavucontrol btop networkmanager thunar
 )
 if [ "$do_packages" -eq 1 ]; then
     say "Checking packages"
@@ -107,7 +107,8 @@ fi
 
 # ------------------------------------------------------------------ switch
 if [ "$do_switch" -eq 1 ]; then
-    "$bin/eclipse-switch" eclipse
+    if [ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]; then "$bin/eclipse-switch" eclipse --now
+    else "$bin/eclipse-switch" eclipse; fi
 else
     say "Not switching. Run 'eclipse-switch eclipse' when you're ready."
 fi
@@ -115,8 +116,9 @@ fi
 cat <<EOF
 
 Done.
-  Log out and back in to start Eclipse.
-  Go back to your old setup any time:  eclipse-switch $(ls -d "$cfg"/hypr.noctalia* "$cfg"/hypr.caelestia* "$cfg"/hypr.previous* 2>/dev/null | head -1 | sed 's#.*/hypr\.##')
-  Then log out and in again.
+  Active setup: $("$bin/eclipse-switch" | head -1 | sed 's/^Active: //')
+  Switch any time, without logging out:
+    eclipse-switch eclipse --now
+    eclipse-switch $(ls -d "$cfg"/hypr.noctalia* "$cfg"/hypr.caelestia* "$cfg"/hypr.previous* 2>/dev/null | head -1 | sed 's#.*/hypr\.##') --now
   If ~/.local/bin isn't on your PATH, add it so eclipse-switch works in your terminal.
 EOF

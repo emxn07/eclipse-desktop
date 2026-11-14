@@ -2,8 +2,10 @@
 
 #include <unistd.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <filesystem>
 #include <sstream>
 
 #include "util.hpp"
@@ -94,3 +96,55 @@ void SysInfo::change_volume(int step) {
 }
 
 void SysInfo::toggle_mute() { util::capture("wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle"); }
+
+namespace {
+
+// First entry of a /sys/class directory whose name passes `want`, or "".
+template <class F>
+std::string first_device(const std::string& cls, F want) {
+    std::error_code ec;
+    for (auto& e : std::filesystem::directory_iterator("/sys/class/" + cls, ec))
+        if (want(e.path().filename().string())) return e.path().string();
+    return "";
+}
+
+int read_int(const std::string& path, int fallback = -1) {
+    auto s = util::read_file(path);
+    if (!s) return fallback;
+    try { return std::stoi(*s); } catch (...) { return fallback; }
+}
+
+} // namespace
+
+SysInfo::Brightness SysInfo::brightness() {
+    static const std::string dev = first_device("backlight", [](const std::string&) { return true; });
+    Brightness b;
+    if (dev.empty()) return b;
+    int cur = read_int(dev + "/brightness"), max = read_int(dev + "/max_brightness");
+    if (cur < 0 || max <= 0) return b;
+    b.ok      = true;
+    b.percent = (int)std::lround(100.0 * cur / max);
+    return b;
+}
+
+void SysInfo::change_brightness(int step) {
+    util::capture("brightnessctl -e4 -n2 set " + std::to_string(std::abs(step)) + "%" + (step > 0 ? "+" : "-"));
+}
+
+SysInfo::Battery SysInfo::battery() {
+    static const std::string bat = first_device("power_supply", [](const std::string& n) { return n.rfind("BAT", 0) == 0; });
+    static const std::string ac  = first_device("power_supply", [](const std::string& n) {
+        return n.rfind("AC", 0) == 0 || n.rfind("ADP", 0) == 0 || n.rfind("ACAD", 0) == 0;
+    });
+    Battery b;
+    if (bat.empty()) return b;
+    int cap = read_int(bat + "/capacity");
+    if (cap < 0) return b;
+    auto status = util::read_file(bat + "/status");
+    std::string st = status ? util::trim(*status) : "";
+    b.ok       = true;
+    b.percent  = std::clamp(cap, 0, 100);
+    b.charging = st == "Charging";
+    b.plugged  = b.charging || st == "Full" || st == "Not charging" || (!ac.empty() && read_int(ac + "/online", 0) == 1);
+    return b;
+}

@@ -1,10 +1,7 @@
--- Any monitor: its best resolution and refresh rate, placed automatically.
--- To pin a specific screen, run `hyprctl monitors` for its name, then add e.g.
--- hl.monitor({ output = "DP-1", mode = "2560x1440@144", position = "0x0", scale = 1 })
+-- Your screens, as in the old setup. Run `hyprctl monitors` to see their names.
 
-hl.monitor({
-    output   = "",
-    mode     = "preferred",
-    position = "auto",
-    scale    = "auto",
-})
+hl.monitor({ output = "eDP-1",    mode = "preferred",       position = "0x0",    scale = 1 })
+hl.monitor({ output = "HDMI-A-1", mode = "2560x1440@74.97", position = "1920x0", scale = 1 })
+
+-- Anything else you plug in: best mode, placed to the right
+hl.monitor({ output = "", mode = "preferred", position = "auto", scale = 1 })

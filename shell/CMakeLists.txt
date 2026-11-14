@@ -11,10 +11,16 @@ add_compile_options(-Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initi
 
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(DEPS REQUIRED IMPORTED_TARGET
-  wayland-client cairo pangocairo xkbcommon libsystemd)
+  wayland-client cairo pangocairo xkbcommon libsystemd gdk-pixbuf-2.0)
 pkg_get_variable(WAYLAND_PROTOCOLS_DIR wayland-protocols pkgdatadir)
 pkg_get_variable(WAYLAND_SCANNER wayland-scanner wayland_scanner)
-find_package(nlohmann_json REQUIRED)
+# nlohmann-json is header-only; use the system package if it's there, else the copy in third_party/.
+find_package(nlohmann_json QUIET)
+if(NOT nlohmann_json_FOUND)
+  add_library(nlohmann_json INTERFACE)
+  target_include_directories(nlohmann_json INTERFACE ${CMAKE_SOURCE_DIR}/third_party)
+  add_library(nlohmann_json::nlohmann_json ALIAS nlohmann_json)
+endif()
 
 # Generate C bindings for the two Wayland protocols the shell speaks.
 set(GEN ${CMAKE_BINARY_DIR}/protocols)
@@ -49,7 +55,9 @@ add_executable(eclipsed
   src/eclipsed/bar.cpp
   src/eclipsed/hypr.cpp
   src/eclipsed/sysinfo.cpp
-  src/eclipsed/notify.cpp)
+  src/eclipsed/notify.cpp
+  src/eclipsed/wallpaper.cpp
+  src/eclipsed/status.cpp)
 target_link_libraries(eclipsed PRIVATE eclipse_core nlohmann_json::nlohmann_json)
 
 add_executable(eclipse-launch

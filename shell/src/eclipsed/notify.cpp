@@ -6,8 +6,11 @@
 #include <cstdio>
 #include <cstring>
 
+#include <ctime>
+
 #include "config.hpp"
 #include "draw.hpp"
+#include "util.hpp"
 
 namespace {
 
@@ -139,8 +142,14 @@ int Notifier::on_notify(sd_bus_message* m) {
         n.id = it->id;
         *it  = n;
     } else {
-        n.id = m_next_id++;
-        m_notes.insert(m_notes.begin(), n);
+        n.id = replaces ? replaces : m_next_id++;
+        // Do Not Disturb: keep it in the history but don't pop it up (critical ones still show)
+        if (!m_dnd || n.critical) m_notes.insert(m_notes.begin(), n);
+        m_history.insert(m_history.begin(), {(long)time(nullptr), n.app, n.summary, n.body});
+        if ((int)m_history.size() > HISTORY) m_history.resize(HISTORY);
+        m_unread++;
+        save_history();
+        changed();
     }
     layout();
     return sd_bus_reply_method_return(m, "u", n.id);
@@ -168,6 +177,61 @@ void Notifier::tick() {
     for (auto& n : m_notes)
         if (n.expires.time_since_epoch().count() && now >= n.expires) expired.push_back(n.id);
     for (auto id : expired) remove(id, 1);
+}
+
+std::string Notifier::history_path() {
+    return util::env_or("XDG_RUNTIME_DIR", "/tmp") + "/eclipse-notifications";
+}
+
+void Notifier::save_history() const {
+    auto esc = [](const std::string& s) {
+        std::string o;
+        for (char c : s) {
+            if (c == '\\') o += "\\\\";
+            else if (c == '\t') o += "\\t";
+            else if (c == '\n') o += "\\n";
+            else o += c;
+        }
+        return o;
+    };
+    std::string tmp = history_path() + ".tmp";
+    FILE*       f   = fopen(tmp.c_str(), "w");
+    if (!f) return;
+    for (auto& p : m_history)
+        fprintf(f, "%ld\t%s\t%s\t%s\n", p.when, esc(p.app).c_str(), esc(p.summary).c_str(), esc(p.body).c_str());
+    fclose(f);
+    rename(tmp.c_str(), history_path().c_str());
+}
+
+void Notifier::set_dnd(bool on) {
+    if (on == m_dnd) return;
+    m_dnd = on;
+    if (on) { // hide what's showing, except critical ones
+        std::vector<uint32_t> ids;
+        for (auto& n : m_notes)
+            if (!n.critical) ids.push_back(n.id);
+        for (auto id : ids) remove(id, 2);
+    }
+    changed();
+}
+
+void Notifier::mark_read() {
+    if (m_unread == 0) return;
+    m_unread = 0;
+    changed();
+}
+
+void Notifier::clear_history() {
+    m_history.clear();
+    m_unread = 0;
+    save_history();
+    changed();
+}
+
+void Notifier::dismiss_all() {
+    std::vector<uint32_t> ids;
+    for (auto& n : m_notes) ids.push_back(n.id);
+    for (auto id : ids) remove(id, 2);
 }
 
 void Notifier::layout() {

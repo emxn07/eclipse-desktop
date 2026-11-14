@@ -2,6 +2,7 @@
 #include <systemd/sd-bus.h>
 
 #include <chrono>
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -21,6 +22,18 @@ class Notifier {
     short events() const;
     void process();                // call when the bus fd is ready
     void tick();                   // expire old popups
+    void dismiss_all();            // close every popup (SIGRTMIN+1)
+
+    // Bell on the bar
+    bool dnd() const { return m_dnd; }
+    void set_dnd(bool on);         // Do Not Disturb: only critical notifications pop up
+    int  unread() const { return m_unread; }
+    void mark_read();              // the history was opened
+    void clear_history();
+    std::function<void()> on_change; // bell state changed
+
+    // History lives at $XDG_RUNTIME_DIR/eclipse-notifications for `eclipse-launch --notifications`
+    static std::string history_path();
     void collect() { m_dead.reset(); } // free a closed popup surface; call once per loop
 
     // sd-bus method handlers
@@ -37,12 +50,23 @@ class Notifier {
         int         height = 0;  // laid out height
     };
 
+    struct Past {
+        long        when = 0;
+        std::string app, summary, body;
+    };
+
     void layout();
     void draw(cairo_t* cr, int w, int h);
     void click(uint32_t button, double y);
     void remove(uint32_t id, uint32_t reason);
+    void save_history() const;
+    void changed() { if (on_change) on_change(); }
 
-    static constexpr int WIDTH = 380, GAP = 8, MAX_SHOWN = 4;
+    static constexpr int WIDTH = 380, GAP = 8, MAX_SHOWN = 4, HISTORY = 50;
+
+    std::vector<Past> m_history;   // newest first
+    bool              m_dnd    = false;
+    int               m_unread = 0;
 
     Client&                       m_client;
     sd_bus*                       m_bus  = nullptr;

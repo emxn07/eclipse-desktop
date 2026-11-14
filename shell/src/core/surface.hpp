@@ -20,6 +20,7 @@ class LayerSurface {
         zwlr_layer_surface_v1_keyboard_interactivity keyboard = ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_NONE;
         const char*               ns        = "eclipse";
         Output*                   output    = nullptr; // nullptr: compositor picks
+        bool                      keep_one_buffer = false; // for surfaces that rarely change (wallpaper)
     };
 
     LayerSurface(Client& c, const Config& cfg);
@@ -77,4 +78,5 @@ class LayerSurface {
     int                    m_scale     = 0; // 0 until the compositor tells us
     bool                   m_configured = false;
     bool                   m_dirty      = true;
+    int                    m_last       = -1;   // buffer most recently committed
 };

@@ -1,16 +1,20 @@
 local c = require("conf.colors")
 local function rgba(hex, alpha) return "rgba(" .. hex .. (alpha or "ff") .. ")" end
 
+local active   = { colors = { rgba(c.lavender), rgba(c.mauve) }, angle = 45 }
+local inactive = rgba(c.surface0, "cc")
+
 hl.config({
     general = {
-        gaps_in     = 5,
-        gaps_out    = 12,
-        border_size = 2,
+        gaps_in         = 5,
+        gaps_out        = 12,
+        gaps_workspaces = 20,
+        border_size     = 2,
 
         col = {
             -- the focused window gets a lavender-to-mauve edge, like light around an eclipse
-            active_border   = { colors = { rgba(c.lavender), rgba(c.mauve) }, angle = 45 },
-            inactive_border = rgba(c.surface0, "cc"),
+            active_border   = active,
+            inactive_border = inactive,
         },
 
         resize_on_border = true,
@@ -37,11 +41,13 @@ hl.config({
         },
 
         blur = {
-            enabled  = true,
-            size     = 6,
-            passes   = 3,
-            vibrancy = 0.17,
-            popups   = true,
+            enabled           = true,
+            size              = 6,
+            passes            = 2,     -- 3 looked the same and cost a full extra pass every frame
+            vibrancy          = 0.17,
+            popups            = true,
+            new_optimizations = true,
+            xray              = false,
         },
     },
 
@@ -49,39 +55,83 @@ hl.config({
         enabled = true,
     },
 
+    -- your tiling behaviour from the old setup
     dwindle = {
         preserve_split = true,
+        smart_split    = false,
+        smart_resizing = true,
+    },
+
+    scrolling = {
+        fullscreen_on_one_column = true,
+        focus_fit_method         = 1,
+        column_width             = 0.5,
+        follow_focus             = true,
+        follow_min_visible       = 0.0,
+        explicit_column_widths   = "0.35, 0.5, 0.65, 1.0",
     },
 
     master = {
         new_status = "master",
     },
 
-    misc = {
-        force_default_wallpaper  = 0,
-        disable_hyprland_logo    = true,
-        disable_splash_rendering = true,
-        focus_on_activate        = true,
-        mouse_move_enables_dpms  = true,
-        key_press_enables_dpms   = true,
-        vfr                      = true,
+    group = {
+        col = {
+            border_active          = active,
+            border_inactive        = inactive,
+            border_locked_active   = active,
+            border_locked_inactive = inactive,
+        },
+        groupbar = {
+            font_family      = "JetBrainsMono Nerd Font",
+            font_size        = 13,
+            gradients        = true,
+            gradient_rounding = 5,
+            height           = 22,
+            indicator_height = 0,
+            gaps_in          = 3,
+            gaps_out         = 3,
+            text_color       = rgba(c.crust),
+            col = {
+                active          = rgba(c.lavender, "d4"),
+                inactive        = rgba(c.surface1, "d4"),
+                locked_active   = rgba(c.mauve, "d4"),
+                locked_inactive = rgba(c.surface0, "d4"),
+            },
+        },
     },
 
-    binds = {
-        workspace_back_and_forth         = 1,
-        hide_special_on_workspace_change = true,
+    misc = {
+        force_default_wallpaper    = 0,
+        disable_hyprland_logo      = true,
+        disable_splash_rendering   = true,
+        background_color           = rgba(c.crust),
+
+        animate_manual_resizes       = false,
+        animate_mouse_windowdragging = false,
+        on_focus_under_fullscreen    = 2,
+        allow_session_lock_restore   = true,
+        session_lock_xray            = false, -- hyprlock is opaque, so don't keep drawing windows under it
+        middle_click_paste           = false,
+        focus_on_activate            = true,
+        mouse_move_enables_dpms      = true,
+        key_press_enables_dpms       = true,
     },
 
     ecosystem = {
         no_update_news  = true,
         no_donation_nag = true,
     },
+
+    debug = {
+        error_position = 1,
+    },
 })
 
--- Animations: quick and smooth, nothing bouncy.
+-- Animations: quick and smooth, nothing bouncy. The border gradient is static rather than
+-- spinning: a looping animation makes Hyprland redraw every frame, forever, even when idle.
 hl.curve("snappy",  { type = "bezier", points = { {0.05, 0.9}, {0.1, 1.0} } })
 hl.curve("smooth",  { type = "bezier", points = { {0.25, 1},   {0.5, 1}   } })
-hl.curve("linear",  { type = "bezier", points = { {0, 0},      {1, 1}     } })
 hl.curve("settle",  { type = "spring", mass = 1, stiffness = 260, damping = 26 })
 
 hl.animation({ leaf = "global",      enabled = true, speed = 8,   bezier = "default" })
@@ -89,7 +139,7 @@ hl.animation({ leaf = "windows",     enabled = true, speed = 4.5, spring = "sett
 hl.animation({ leaf = "windowsIn",   enabled = true, speed = 4,   spring = "settle", style = "popin 90%" })
 hl.animation({ leaf = "windowsOut",  enabled = true, speed = 2,   bezier = "smooth", style = "popin 90%" })
 hl.animation({ leaf = "border",      enabled = true, speed = 6,   bezier = "smooth" })
-hl.animation({ leaf = "borderangle", enabled = true, speed = 60,  bezier = "linear", style = "loop" })
+hl.animation({ leaf = "borderangle", enabled = false })
 hl.animation({ leaf = "fade",        enabled = true, speed = 3,   bezier = "snappy" })
 hl.animation({ leaf = "layers",      enabled = true, speed = 3.5, bezier = "snappy", style = "fade" })
 hl.animation({ leaf = "workspaces",  enabled = true, speed = 4,   bezier = "snappy", style = "slide" })

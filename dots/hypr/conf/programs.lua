@@ -1,16 +1,20 @@
--- Apps the keybinds launch. Change them here and every bind follows.
+-- What the binds and autostart launch. The everyday apps come from variables.lua.
 -- Kept in a global table so binds.lua and autostart.lua can read it.
 
-local bin = os.getenv("HOME") .. "/.local/bin/"
+local vars = require("variables")
+local home = os.getenv("HOME")
+local bin  = home .. "/.local/bin/"
 
 apps = {
-    terminal    = "foot",
-    browser     = "zen-browser",          -- AUR: zen-browser-bin
-    fileManager = "thunar",
+    terminal    = vars.terminal,
+    browser     = vars.browser,
+    editor      = vars.editor,
+    fileManager = vars.fileExplorer,
+    audio       = vars.audioSettings,
     launcher    = bin .. "eclipse-launch",
     power       = bin .. "eclipse-launch --power",
     claude      = "foot --app-id eclipse-claude " .. bin .. "claude",
-    editor      = "foot nvim",
-    shell       = bin .. "eclipsed",
-    scripts     = os.getenv("HOME") .. "/.config/hypr/scripts",
+    shell       = bin .. "eclipsed",                 -- bar, notifications and wallpaper
+    lock        = "pidof hyprlock || hyprlock",
+    scripts     = home .. "/.config/hypr/scripts",
 }

@@ -2,19 +2,38 @@
 #include <string>
 
 // Settings read from ~/.config/eclipse/eclipse.conf (simple `key = value` lines).
-// Anything missing keeps the default below.
+// Anything missing keeps the default below. eclipsed reloads the file when it's saved.
 struct Config {
+    // commands
     std::string terminal     = "foot";   // must accept a command after it, like `foot btop`
+    std::string editor       = "foot nvim";
+    std::string launcher     = "eclipse-launch";
     std::string claude       = "foot --app-id eclipse-claude claude";
     std::string system_mon   = "foot --app-id eclipse-float btop";
     std::string network      = "foot --app-id eclipse-float nmtui";
+    std::string bluetooth    = "foot --app-id eclipse-float bluetoothctl";
     std::string audio        = "pavucontrol";
+    std::string clipboard    = "~/.config/hypr/scripts/clipboard.sh";
     std::string power_menu   = "eclipse-launch --power";
+
+    // look
     std::string clock_format = "%a %d %b  %H:%M";
+    std::string wallpaper    = "~/.config/hypr/wallpapers/eclipse.png"; // "none" leaves it to another tool
+    std::string wallpaper_dir = "~/Pictures/Wallpapers";                // what the wallpaper picker lists
+    std::string bar_left     = "claude logo search wallpaper workspaces title";
+    std::string bar_center   = "clock";
+    std::string bar_right    = "media notifications clipboard network bluetooth volume brightness battery cpu memory power";
     int         persistent_workspaces = 5;   // always show 1..N
     int         notify_timeout_ms     = 5000;
 
     void load();
+    static std::string path();
 };
 
 Config& config();
+
+// Change (or add) one `key = value` line in eclipse.conf, keeping everything else as it is.
+bool config_set(const std::string& key, const std::string& value);
+
+// "~/x" -> "/home/you/x"
+std::string expand_home(const std::string& p);

@@ -1,24 +1,46 @@
+-- Keyboard, mouse, touchpad and gestures: your settings from the old setup.
+local vars = require("variables")
+local fn   = require("utils.functions")
+
 hl.config({
     input = {
-        kb_layout  = "gb",   -- UK keyboard
-        kb_options = "caps:escape",   -- Caps Lock acts as Escape (handy in Neovim); delete this line to undo
-
-        follow_mouse = 1,
-        sensitivity  = 0,    -- -1.0 to 1.0; 0 leaves the mouse as it is
-        accel_profile = "flat",
-
-        repeat_rate  = 40,
-        repeat_delay = 280,
+        kb_layout          = "gb",
+        numlock_by_default = false,
+        repeat_delay       = 250,
+        repeat_rate        = 35,
+        focus_on_close     = 1,
 
         touchpad = {
-            natural_scroll = true,
+            natural_scroll       = true,
+            disable_while_typing = vars.touchpadDisableTyping,
+            scroll_factor        = vars.touchpadScrollFactor,
         },
+    },
+
+    binds = {
+        scroll_event_delay = 0,
+    },
+
+    cursor = {
+        hotspot_padding = 1,
+    },
+
+    gestures = {
+        workspace_swipe_distance                 = 700,
+        workspace_swipe_cancel_ratio             = 0.15,
+        workspace_swipe_min_speed_to_force       = 5,
+        workspace_swipe_direction_lock           = true,
+        workspace_swipe_direction_lock_threshold = 10,
+        workspace_swipe_create_new               = true,
     },
 })
 
--- Three-finger swipe switches workspace (only matters on a laptop touchpad)
+-- 4 fingers sideways: switch workspace. 3 up/down: scratchpad. 4 down: sleep.
+hl.gesture({ fingers = vars.workspaceSwipeFingers, direction = "horizontal", action = "workspace" })
+hl.gesture({ fingers = vars.gestureFingers, direction = "up", action = "special", workspace_name = "special" })
+hl.gesture({ fingers = vars.gestureFingers, direction = "down", action = fn.toggle("specialws") })
 hl.gesture({
-    fingers   = 3,
-    direction = "horizontal",
-    action    = "workspace",
+    fingers   = vars.gestureFingersMore,
+    direction = "down",
+    action    = function() hl.exec_cmd(vars.sleepGestureCmd) end,
 })

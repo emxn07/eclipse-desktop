@@ -10,6 +10,8 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include <ctime>
+#include <filesystem>
 #include <fstream>
 
 #include "apps.hpp"
@@ -27,7 +29,10 @@ struct Item {
     std::string title, subtitle, command, history_id;
     const char* icon = nullptr; // Nerd Font glyph, optional
     theme::Color icon_color = theme::subtext;
+    std::string wallpaper;      // wallpaper picker: the file to switch to
 };
+
+enum class Mode { Apps, Power, Wallpaper, Notifications };
 
 std::string shell_quote(const std::string& s) {
     std::string out = "'";
@@ -63,16 +68,102 @@ std::vector<Item> power_items() {
     };
 }
 
+std::string short_home(const std::string& p) {
+    std::string h = util::home();
+    return p.rfind(h, 0) == 0 ? "~" + p.substr(h.size()) : p;
+}
+
+// Images in the wallpaper folder (eclipse.conf: wallpaper_dir) and Eclipse's own.
+std::vector<Item> wallpaper_items() {
+    namespace fs = std::filesystem;
+    std::vector<Item> items;
+    std::string       current = expand_home(config().wallpaper);
+    for (std::string dir : {expand_home(config().wallpaper_dir), util::home() + "/.config/hypr/wallpapers"}) {
+        std::error_code         ec;
+        std::vector<fs::path>   files;
+        for (auto& e : fs::directory_iterator(dir, ec)) {
+            std::string ext = lower(e.path().extension().string());
+            if (e.is_regular_file(ec) && (ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".webp" || ext == ".bmp"))
+                files.push_back(e.path());
+        }
+        std::sort(files.begin(), files.end());
+        for (auto& f : files) {
+            fs::path canon = fs::weakly_canonical(f, ec);
+            bool     now   = canon == fs::weakly_canonical(current, ec);
+            Item     it;
+            it.title      = f.filename().string();
+            it.subtitle   = now ? "current" : short_home(f.parent_path().string());
+            it.wallpaper  = canon.string();
+            it.icon       = now ? "\U000F012C" : "\U000F02E9"; // check / image
+            it.icon_color = now ? theme::green : theme::blue;
+            if (std::none_of(items.begin(), items.end(), [&](auto& x) { return x.wallpaper == it.wallpaper; }))
+                items.push_back(std::move(it));
+        }
+    }
+    return items;
+}
+
+// What eclipsed has shown, newest first (it keeps the last 50 while you're logged in).
+std::vector<Item> notification_items() {
+    std::vector<Item> items;
+    std::ifstream     f(util::env_or("XDG_RUNTIME_DIR", "/tmp") + "/eclipse-notifications");
+    std::string       line;
+    auto unescape = [](const std::string& s) {
+        std::string o;
+        for (size_t i = 0; i < s.size(); i++) {
+            if (s[i] == '\\' && i + 1 < s.size()) {
+                char n = s[++i];
+                o += n == 't' ? '\t' : n == 'n' ? '\n' : n;
+            } else {
+                o += s[i];
+            }
+        }
+        return o;
+    };
+    long now = time(nullptr);
+    while (std::getline(f, line)) {
+        std::vector<std::string> col;
+        size_t start = 0, tab;
+        while ((tab = line.find('\t', start)) != std::string::npos) {
+            col.push_back(line.substr(start, tab - start));
+            start = tab + 1;
+        }
+        col.push_back(line.substr(start));
+        if (col.size() < 4) continue;
+        long        ago = now - std::atol(col[0].c_str());
+        std::string when = ago < 60 ? "now" : ago < 3600 ? std::to_string(ago / 60) + "m" : ago < 86400 ? std::to_string(ago / 3600) + "h" : std::to_string(ago / 86400) + "d";
+        std::string app = unescape(col[1]), summary = unescape(col[2]), body = unescape(col[3]);
+        std::string flat_body = body;
+        std::replace(flat_body.begin(), flat_body.end(), '\n', ' ');
+        Item it;
+        it.title      = summary.empty() ? app : summary;
+        it.subtitle   = (app.empty() ? "" : app + " · ") + when + (flat_body.empty() ? "" : " · " + flat_body);
+        it.command    = "printf '%s' " + shell_quote(summary + (body.empty() ? "" : "\n" + body)) + " | wl-copy";
+        it.icon       = "\U000F009A";
+        it.icon_color = theme::peach;
+        items.push_back(std::move(it));
+    }
+    return items;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
-    bool power = argc > 1 && !strcmp(argv[1], "--power");
-    if (argc > 1 && (!strcmp(argv[1], "--help") || !strcmp(argv[1], "-h"))) {
-        printf("eclipse-launch          open the app launcher (type ? to ask Claude)\n"
-               "eclipse-launch --power  open the power menu\n"
-               "Run it again while it's open to close it.\n");
-        return 0;
+    Mode mode = Mode::Apps;
+    if (argc > 1) {
+        if (!strcmp(argv[1], "--power")) mode = Mode::Power;
+        else if (!strcmp(argv[1], "--wallpaper")) mode = Mode::Wallpaper;
+        else if (!strcmp(argv[1], "--notifications")) mode = Mode::Notifications;
+        else {
+            printf("eclipse-launch                  open the app launcher (type ? to ask Claude)\n"
+                   "eclipse-launch --power          open the power menu\n"
+                   "eclipse-launch --wallpaper      pick a wallpaper (from wallpaper_dir in eclipse.conf)\n"
+                   "eclipse-launch --notifications  recent notifications; Enter copies one\n"
+                   "Run it again while it's open to close it.\n");
+            return strcmp(argv[1], "--help") && strcmp(argv[1], "-h") ? 1 : 0;
+        }
     }
+    const bool power = mode == Mode::Power;
     if (toggle_existing()) return 0;
     config().load();
 
@@ -87,7 +178,19 @@ int main(int argc, char** argv) {
     if (!client.connect()) { remove_pidfile(); return 1; }
 
     History           history;
-    std::vector<App>  apps = power ? std::vector<App>{} : load_apps();
+    std::vector<App>  apps;
+    std::vector<Item> fixed; // power, wallpaper and notification lists
+    if (mode == Mode::Apps) {
+        apps = load_apps();
+        // Settings live in plain files; these open them in your editor.
+        apps.push_back({"eclipse-settings", "Eclipse settings", "", "Bar widgets, wallpaper, clock and commands",
+                        "settings config preferences bar widgets", config().editor + " " + shell_quote(Config::path()), false});
+        apps.push_back({"hyprland-settings", "Hyprland settings", "", "Keybinds, window rules, look and autostart",
+                        "settings config keybinds binds", config().editor + " " + shell_quote(util::home() + "/.config/hypr"), false});
+    } else if (mode == Mode::Power) fixed = power_items();
+    else if (mode == Mode::Wallpaper) fixed = wallpaper_items();
+    else fixed = notification_items();
+
     std::vector<Item> results;
     std::string       query;
     int               selected = 0, scroll = 0;
@@ -95,9 +198,10 @@ int main(int argc, char** argv) {
 
     auto refilter = [&] {
         results.clear();
-        if (power) {
-            for (auto& it : power_items())
-                if (lower(it.title).find(lower(query)) != std::string::npos) results.push_back(it);
+        if (mode != Mode::Apps) {
+            std::string q = lower(util::trim(query));
+            for (auto& it : fixed)
+                if (lower(it.title + " " + it.subtitle).find(q) != std::string::npos) results.push_back(it);
         } else if (!query.empty() && query[0] == '?') {
             std::string prompt = util::trim(query.substr(1));
             results.push_back({"Ask Claude", prompt.empty() ? "Type what you want done, e.g. ? download the Arch ISO"
@@ -127,6 +231,12 @@ int main(int argc, char** argv) {
     refilter();
 
     auto launch = [&](const Item& it) {
+        if (!it.wallpaper.empty()) { // eclipsed sees eclipse.conf change and redraws
+            if (!config_set("wallpaper", it.wallpaper)) fprintf(stderr, "eclipse: couldn't write %s\n", Config::path().c_str());
+            util::spawn("pkill -USR2 -x eclipsed");
+            running = false;
+            return;
+        }
         if (it.command.empty()) return;
         if (!it.history_id.empty()) history.bump(it.history_id);
         util::spawn(it.command);
@@ -152,10 +262,13 @@ int main(int argc, char** argv) {
 
         // input line
         const double icy = INPUT_H / 2.0 + 4;
-        draw::text_vcenter(cr, 20, icy, power ? "\U000F0425" : "", {theme::font_big, theme::lavender});
+        draw::text_vcenter(cr, 20, icy, mode == Mode::Power ? "\U000F0425" : mode == Mode::Wallpaper ? "\U000F02F9" : mode == Mode::Notifications ? "\U000F009A" : "", {theme::font_big, theme::lavender});
         if (query.empty()) {
-            draw::text_vcenter(cr, 48, icy, power ? "Power" : "Search apps, or type ? to ask Claude",
-                               {theme::font_big, theme::overlay0});
+            const char* placeholder = mode == Mode::Power ? "Power"
+                                    : mode == Mode::Wallpaper ? "Pick a wallpaper"
+                                    : mode == Mode::Notifications ? "Notifications (Enter copies one)"
+                                    : "Search apps, or type ? to ask Claude";
+            draw::text_vcenter(cr, 48, icy, placeholder, {theme::font_big, theme::overlay0});
         } else {
             int tw = draw::text_vcenter(cr, 48, icy, query, {theme::font_big, theme::text, w - 70});
             draw::fill_rounded(cr, 48 + tw + 2, icy - 9, 2, 18, 1, theme::lavender); // caret
@@ -165,7 +278,11 @@ int main(int argc, char** argv) {
         cairo_fill(cr);
 
         if (results.empty()) {
-            draw::text(cr, 22, INPUT_H + PAD + 12, "Nothing matches.", {theme::font, theme::overlay0});
+            const char* msg = !query.empty() ? "Nothing matches."
+                            : mode == Mode::Notifications ? "No notifications yet."
+                            : mode == Mode::Wallpaper ? "No images found. Set wallpaper_dir in eclipse.conf."
+                            : "Nothing matches.";
+            draw::text(cr, 22, INPUT_H + PAD + 12, msg, {theme::font, theme::overlay0});
             return;
         }
         for (int i = 0; i < visible && scroll + i < (int)results.size(); i++) {

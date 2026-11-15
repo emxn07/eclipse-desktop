@@ -39,10 +39,16 @@ class LayerSurface {
     std::function<void(double x, double y)>                     on_motion;
     std::function<void()>                                       on_leave;
     std::function<void(uint32_t button, double x, double y)>    on_click;
+    std::function<void(uint32_t button, double x, double y)>    on_release; // for dragging
     std::function<void(int dir, double x, double y)>            on_scroll; // +1 down, -1 up
     std::function<void(xkb_keysym_t, const std::string& utf8, bool ctrl)> on_key;
     std::function<void()>                                       on_keyboard_leave;
     std::function<void()>                                       on_closed;
+
+    // Optional: the part of the surface that may have changed since last time (logical px).
+    // Only that area is cleared, redrawn and sent to the compositor; return false to redraw it all.
+    // Worth it for big, mostly-empty surfaces like the full-screen panel layer.
+    std::function<bool(int w, int h, double& x, double& y, double& dw, double& dh)> damage_hint;
 
     // internal, used by listeners
     void configure(uint32_t serial, uint32_t w, uint32_t h);
@@ -64,6 +70,10 @@ class LayerSurface {
         size_t           size  = 0;
         int              w = 0, h = 0;
         bool             busy  = false;
+        bool             drawn = false; // painted in full at least once
+    };
+    struct Rect {
+        double x = 0, y = 0, w = 0, h = 0;
     };
     bool make_buffer(Buffer& b, int w, int h);
     void free_buffer(Buffer& b);
@@ -79,4 +89,6 @@ class LayerSurface {
     bool                   m_configured = false;
     bool                   m_dirty      = true;
     int                    m_last       = -1;   // buffer most recently committed
+    Rect                   m_hist[2];           // damage of the last two frames (a buffer can be two frames old)
+    int                    m_hist_n     = 0;
 };

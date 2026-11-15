@@ -4,6 +4,7 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 
 namespace {
@@ -149,7 +150,38 @@ void LayerSurface::render() {
         wl_buffer_add_listener(b.wl, &buffer_listener, &m_ref[idx]);
     }
 
+    // Work out what to repaint: everything, or just what changed
+    int  dx = 0, dy = 0, dw = bw, dh = bh;
+    bool partial = false;
+    if (damage_hint) {
+        Rect cur;
+        if (damage_hint(m_w, m_h, cur.x, cur.y, cur.w, cur.h)) {
+            Rect u = cur;
+            for (int i = 0; i < m_hist_n; i++) { // this buffer may still show either of the last two frames
+                double x1 = std::max(u.x + u.w, m_hist[i].x + m_hist[i].w), y1 = std::max(u.y + u.h, m_hist[i].y + m_hist[i].h);
+                u.x = std::min(u.x, m_hist[i].x);
+                u.y = std::min(u.y, m_hist[i].y);
+                u.w = x1 - u.x;
+                u.h = y1 - u.y;
+            }
+            m_hist[1] = m_hist[0];
+            m_hist[0] = cur;
+            m_hist_n  = std::min(2, m_hist_n + 1);
+            if (b.drawn) {
+                dx      = std::clamp((int)std::floor(u.x * scale) - 1, 0, bw);
+                dy      = std::clamp((int)std::floor(u.y * scale) - 1, 0, bh);
+                dw      = std::clamp((int)std::ceil((u.x + u.w) * scale) + 1, 0, bw) - dx;
+                dh      = std::clamp((int)std::ceil((u.y + u.h) * scale) + 1, 0, bh) - dy;
+                partial = true;
+            }
+        }
+    }
+
     cairo_t* cr = cairo_create(b.cairo);
+    if (partial) {
+        cairo_rectangle(cr, dx, dy, dw, dh);
+        cairo_clip(cr);
+    }
     cairo_set_operator(cr, CAIRO_OPERATOR_SOURCE);
     cairo_set_source_rgba(cr, 0, 0, 0, 0);
     cairo_paint(cr);
@@ -158,10 +190,11 @@ void LayerSurface::render() {
     if (on_draw) on_draw(cr, m_w, m_h);
     cairo_destroy(cr);
     cairo_surface_flush(b.cairo);
+    b.drawn = true;
 
     wl_surface_set_buffer_scale(m_surface, scale);
     wl_surface_attach(m_surface, b.wl, 0, 0);
-    wl_surface_damage_buffer(m_surface, 0, 0, bw, bh);
+    wl_surface_damage_buffer(m_surface, dx, dy, dw, dh);
     wl_surface_commit(m_surface);
     b.busy  = true;
     m_dirty = false;

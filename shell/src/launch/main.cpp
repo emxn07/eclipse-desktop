@@ -19,6 +19,7 @@
 #include <cstring>
 #include <ctime>
 #include <fstream>
+#include <future>
 
 #include "client.hpp"
 #include "config.hpp"
@@ -33,6 +34,7 @@ namespace {
 constexpr int INPUT_H = 52, TITLE_H = 46, ROW_H = 40, HEAD_H = 28, PAD = 8;
 constexpr int MAX_LIST_H = 9 * ROW_H;
 constexpr int BAR_BOTTOM = 8 + 34 + 8; // bar margin + height + gap
+constexpr int BAR_EDGE   = 8 + 34;     // where the bar ends; panels start below it so it stays clickable
 constexpr int CAL_CELL_W = 42, CAL_CELL_H = 34;
 
 std::string pidfile() { return util::env_or("XDG_RUNTIME_DIR", "/tmp") + "/eclipse-launch.pid"; }
@@ -71,6 +73,17 @@ void usage() {
            "Run the same panel again to close it.\n");
 }
 
+// ECLIPSE_TIMING=1 eclipse-launch ... prints how long each startup step takes
+void mark(const char* what) {
+    static const bool on = getenv("ECLIPSE_TIMING");
+    static timespec   t0;
+    if (!on) return;
+    timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    if (!t0.tv_sec) t0 = t;
+    fprintf(stderr, "%6.1f ms  %s\n", (t.tv_sec - t0.tv_sec) * 1e3 + (t.tv_nsec - t0.tv_nsec) / 1e6, what);
+}
+
 int row_h(const Item& it) { return it.kind == Kind::Header ? HEAD_H : ROW_H; }
 
 struct Layout {
@@ -93,6 +106,7 @@ int main(int argc, char** argv) {
         else if (mode_from_flag(a, mode)) flag = a;
         else { fprintf(stderr, "eclipse-launch: unknown option %s\n\n", a.c_str()); usage(); return 1; }
     }
+    mark("start");
     util::ensure_path();
     if (take_over(flag)) return 0;
     config().load();
@@ -104,14 +118,28 @@ int main(int argc, char** argv) {
     sigprocmask(SIG_BLOCK, &mask, nullptr);
     int sig_fd = signalfd(-1, &mask, SFD_CLOEXEC);
 
+    mark("config");
+    // Build the rows (which runs system commands) while we connect and load fonts
+    Panel p;
+    p.mode = mode;
+    auto rows_job = std::async(std::launch::async, [&p] { return build_items(p); });
+
     Client client;
-    if (!client.connect()) { remove_pidfile(); return 1; }
+    if (!client.connect()) { rows_job.wait(); remove_pidfile(); return 1; }
+    mark("wayland connected");
     Output* output = nullptr;
     for (auto& o : client.outputs)
         if (o->name == out_name) output = o.get();
 
-    Panel p;
-    p.mode = mode;
+    { // load fonts now, in parallel with the row building, so the first frame is quick
+        int w, h;
+        draw::measure("Ag", {theme::font_big}, w, h);
+        draw::measure("Ag", {theme::font_bold}, w, h);
+        draw::measure("Ag", {theme::font}, w, h);
+    }
+    mark("fonts loaded");
+    p.items   = rows_job.get();
+    p.changed = false;
     std::vector<Item> rows;
     int               selected = 0, scroll = 0;
     Layout            L;
@@ -138,18 +166,25 @@ int main(int argc, char** argv) {
         if (p.mode != last_mode) { selected = 0; scroll = 0; last_mode = p.mode; }
         refresh();
     };
-    refresh();
+    mark("panel object");
+    refresh(); // rows were built in the background while we connected
     selected = std::max(0, first_selectable(0, 1));
+    mark("rows built");
 
     LayerSurface::Config cfg;
     cfg.layer     = ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY;
     cfg.anchor    = ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP | ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM |
                  ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT | ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT;
     cfg.exclusive = -1; // the whole screen, so a click anywhere outside the panel closes it
+    // Panels from the bar leave the bar uncovered, so clicking another widget switches straight to its panel
+    cfg.margin_top = at >= 0 ? BAR_EDGE : 0;
     cfg.keyboard  = ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_EXCLUSIVE;
     cfg.ns        = "eclipse-launcher";
     cfg.output    = output;
     LayerSurface surf(client, cfg);
+    int  dragging   = -1;    // slider being dragged
+    long last_apply = 0;     // ms; dragging applies at most every 40 ms
+    bool pending    = false; // a dragged value not applied yet
 
     // ---------------------------------------------------------------- layout
     auto has_input = [&] { return mode_info(p.mode).search || !p.pw_ssid.empty(); };
@@ -167,7 +202,7 @@ int main(int argc, char** argv) {
         L.h     = L.top_h + PAD + list_height() + PAD;
         if (at >= 0) {
             L.x = std::clamp((double)at - L.w / 2, 12.0, std::max(12.0, sw - L.w - 12));
-            L.y = BAR_BOTTOM;
+            L.y = BAR_BOTTOM - BAR_EDGE; // the surface already starts below the bar
         } else {
             L.x = std::round((sw - L.w) / 2);
             L.y = std::max((double)BAR_BOTTOM, std::round(sh * 0.18));
@@ -249,7 +284,16 @@ int main(int argc, char** argv) {
         draw::text_vcenter(cr, L.x + 18, L.list_y + 30 + 6 * CAL_CELL_H + 17, buf, {theme::font, theme::subtext});
     };
 
+    // Only the panel changes between frames, so only it is redrawn and sent
+    surf.damage_hint = [&](int sw, int sh, double& x, double& y, double& w, double& h) {
+        layout(sw, sh);
+        x = L.x - 4, y = L.y - 4, w = L.w + 8, h = L.h + 8;
+        return true;
+    };
+
     surf.on_draw = [&](cairo_t* cr, int sw, int sh) {
+        static bool first = true;
+        if (first) mark("first draw starts");
         layout(sw, sh);
         ensure_visible();
         if (at < 0) { // the launcher dims what's behind it a little
@@ -304,7 +348,7 @@ int main(int argc, char** argv) {
         draw::color(cr, theme::surface0);
         cairo_fill(cr);
 
-        if (p.mode == Mode::Calendar) { draw_calendar(cr); return; }
+        if (p.mode == Mode::Calendar) { draw_calendar(cr); if (first) mark("first draw done"); first = false; return; }
         if (rows.empty()) {
             draw::text_vcenter(cr, L.x + 22, L.list_y + ROW_H / 2.0, p.query.empty() ? "Nothing here yet." : "Nothing matches.",
                                {theme::font, theme::overlay0});
@@ -358,6 +402,8 @@ int main(int argc, char** argv) {
             y += h;
         }
         cairo_restore(cr);
+        if (first) mark("first draw done");
+        first = false;
     };
 
     // ---------------------------------------------------------------- actions
@@ -394,6 +440,27 @@ int main(int argc, char** argv) {
         surf.request_redraw();
     };
     auto month = [&](int d) { p.cal_offset += d; surf.request_redraw(); };
+    auto now_ms = [] {
+        timespec t;
+        clock_gettime(CLOCK_MONOTONIC, &t);
+        return (long)t.tv_sec * 1000 + t.tv_nsec / 1000000;
+    };
+    auto value_at = [&](double x) {
+        double tx, tw;
+        slider_track(tx, tw);
+        return (int)std::lround(std::clamp((x - tx) / tw, 0.0, 1.0) * 100);
+    };
+    auto apply_drag = [&](bool force) {
+        if (dragging < 0 || dragging >= (int)rows.size()) return;
+        long t = now_ms();
+        if (force || t - last_apply >= 40) {
+            if (rows[dragging].set) rows[dragging].set(rows[dragging].value);
+            last_apply = t;
+            pending    = false;
+        } else {
+            pending = true;
+        }
+    };
 
     surf.on_key = [&](xkb_keysym_t sym, const std::string& utf8, bool ctrl) {
         const bool typing = has_input();
@@ -449,6 +516,15 @@ int main(int argc, char** argv) {
     };
 
     surf.on_motion = [&](double x, double y) {
+        if (dragging >= 0) { // follow the pointer along the slider
+            int v = value_at(x);
+            if (v != rows[dragging].value) {
+                rows[dragging].value = v;
+                apply_drag(false);
+                surf.request_redraw();
+            }
+            return;
+        }
         if (x < L.x || x >= L.x + L.w) return;
         int i = row_at(y);
         if (i >= 0 && rows[i].selectable() && i != selected) {
@@ -470,16 +546,19 @@ int main(int argc, char** argv) {
         int i = row_at(y);
         if (i < 0 || !rows[i].selectable()) return;
         selected = i;
-        if (rows[i].kind == Kind::Slider) {
-            double tx, tw;
-            slider_track(tx, tw);
-            if (x >= tx - 10 && x <= tx + tw + 10) {
-                int v = (int)std::lround(std::clamp((x - tx) / tw, 0.0, 1.0) * 100);
-                nudge(i, v - rows[i].value);
-            }
+        if (rows[i].kind == Kind::Slider) { // click anywhere on the row and drag
+            dragging       = i;
+            rows[i].value  = value_at(x);
+            apply_drag(true);
+            surf.request_redraw();
             return;
         }
         activate(i);
+    };
+    surf.on_release = [&](uint32_t, double, double) {
+        if (dragging < 0) return;
+        if (pending) apply_drag(true); // make sure the final position sticks
+        dragging = -1;
     };
     surf.on_scroll = [&](int dir, double x, double y) {
         if (x < L.x || x >= L.x + L.w || y < L.y || y >= L.y + L.h) return;

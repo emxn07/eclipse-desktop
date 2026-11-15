@@ -23,9 +23,6 @@ end
 ---- Window rules ----
 ----------------------
 
--- Ignore apps asking to maximise themselves
-hl.window_rule({ name = "suppress-maximize", match = { class = ".*" }, suppress_event = "maximize" })
-
 -- Center all floating windows except xwayland windows (xwayland popups count as windows)
 hl.window_rule({ match = { float = true, xwayland = false }, center = true })
 

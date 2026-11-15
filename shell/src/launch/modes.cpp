@@ -8,6 +8,7 @@
 #include <ctime>
 #include <filesystem>
 #include <fstream>
+#include <future>
 #include <nlohmann/json.hpp>
 #include <set>
 #include <sstream>
@@ -34,6 +35,16 @@ void tell_eclipsed(const char* sig) { util::capture(std::string("pkill -") + sig
 namespace {
 
 std::string cap(const std::string& cmd) { return util::capture(cmd).value_or(""); }
+
+// Run several commands at once and wait for all of them: a panel that needs four readings
+// takes as long as the slowest one instead of all four added up.
+std::vector<std::string> cap_all(const std::vector<std::string>& cmds) {
+    std::vector<std::future<std::string>> jobs;
+    for (auto& c : cmds) jobs.push_back(std::async(std::launch::async, [c] { return cap(c); }));
+    std::vector<std::string> out;
+    for (auto& j : jobs) out.push_back(j.get());
+    return out;
+}
 bool        have(const std::string& prog) { return !cap("command -v " + prog).empty(); }
 
 std::vector<std::string> lines_of(const std::string& s) {
@@ -73,9 +84,8 @@ std::string with_result(const std::string& cmd, const std::string& ok, const std
 }
 
 // "Volume: 0.45 [MUTED]" from wpctl
-void wpctl_volume(const char* target, int& percent, bool& muted) {
-    std::string out = cap(std::string("wpctl get-volume ") + target);
-    double      v   = 0;
+void parse_volume(const std::string& out, int& percent, bool& muted) {
+    double v = 0;
     percent         = sscanf(out.c_str(), "Volume: %lf", &v) == 1 ? (int)std::lround(v * 100) : -1;
     muted           = out.find("MUTED") != std::string::npos;
 }
@@ -254,7 +264,9 @@ std::vector<std::string> nmcli_fields(const std::string& line) {
 
 std::vector<Item> wifi_items(Panel& p) {
     std::vector<Item> items;
-    bool on = cap("nmcli radio wifi") == "enabled";
+    auto r = cap_all({"nmcli radio wifi", "nmcli -t -f NAME,TYPE connection show",
+                      "nmcli -t -f IN-USE,SSID,SIGNAL,SECURITY device wifi list --rescan no"});
+    bool on = r[0] == "enabled";
     items.push_back(toggle("Wi-Fi", "", icon::wifi[3], on, [&p](bool v) {
         cap(std::string("nmcli radio wifi ") + (v ? "on" : "off"));
         if (v) usleep(1500000); // give it a moment to find networks
@@ -269,13 +281,13 @@ std::vector<Item> wifi_items(Panel& p) {
     }
 
     std::set<std::string> saved;
-    for (auto& l : lines_of(cap("nmcli -t -f NAME,TYPE connection show"))) {
+    for (auto& l : lines_of(r[1])) {
         auto f = nmcli_fields(l);
         if (f.size() >= 2 && f[1] == "802-11-wireless") saved.insert(f[0]);
     }
     struct Net { std::string ssid, security; int signal = 0; bool in_use = false; };
     std::vector<Net> nets;
-    for (auto& l : lines_of(cap("nmcli -t -f IN-USE,SSID,SIGNAL,SECURITY device wifi list --rescan no"))) {
+    for (auto& l : lines_of(r[2])) {
         auto f = nmcli_fields(l);
         if (f.size() < 4 || f[1].empty()) continue; // hidden networks have no name
         Net  n{f[1], f[3], std::atoi(f[2].c_str()), f[0] == "*"};
@@ -319,7 +331,9 @@ std::vector<Item> wifi_items(Panel& p) {
 // ------------------------------------------------------------------ bluetooth
 std::vector<Item> bluetooth_items(Panel& p) {
     std::vector<Item> items;
-    std::string       show = cap("bluetoothctl show");
+    auto r = cap_all({"bluetoothctl show", "bluetoothctl devices Connected", "bluetoothctl devices Paired",
+                      "command -v blueman-manager"});
+    std::string& show = r[0];
     if (show.empty() || show.find("Controller") == std::string::npos) {
         items.push_back(info("No Bluetooth adapter found", "Is Bluetooth turned on in the BIOS / service running?", icon::bt_off));
         return items;
@@ -329,12 +343,13 @@ std::vector<Item> bluetooth_items(Panel& p) {
         cap(std::string("bluetoothctl power ") + (v ? "on" : "off"));
         p.rebuild();
     }));
-    std::string pair_cmd = have("blueman-manager") ? "blueman-manager" : "foot --app-id eclipse-float bluetoothctl";
+    bool        blueman  = !r[3].empty();
+    std::string pair_cmd = blueman ? "blueman-manager" : "foot --app-id eclipse-float bluetoothctl";
     if (powered) {
         std::set<std::string> connected;
-        for (auto& l : lines_of(cap("bluetoothctl devices Connected")))
+        for (auto& l : lines_of(r[1]))
             if (l.rfind("Device ", 0) == 0) connected.insert(l.substr(7, 17));
-        auto paired = lines_of(cap("bluetoothctl devices Paired"));
+        auto paired = lines_of(r[2]);
         items.push_back(header(paired.empty() ? "No paired devices yet" : "Your devices"));
         for (auto& l : paired) {
             if (l.rfind("Device ", 0) != 0 || l.size() < 25) continue;
@@ -347,7 +362,7 @@ std::vector<Item> bluetooth_items(Panel& p) {
                                                      "Is it switched on and nearby?")));
         }
     }
-    items.push_back(command("Pair a new device", have("blueman-manager") ? "" : "type: scan on, then pair <address>", icon::plus,
+    items.push_back(command("Pair a new device", blueman ? "" : "type: scan on, then pair <address>", icon::plus,
                             theme::subtext, pair_cmd));
     return items;
 }
@@ -357,8 +372,10 @@ std::vector<Item> audio_items(Panel& p) {
     std::vector<Item> items;
     int  vol, micv;
     bool muted, micm;
-    wpctl_volume("@DEFAULT_AUDIO_SINK@", vol, muted);
-    wpctl_volume("@DEFAULT_AUDIO_SOURCE@", micv, micm);
+    auto r = cap_all({"wpctl get-volume @DEFAULT_AUDIO_SINK@", "wpctl get-volume @DEFAULT_AUDIO_SOURCE@",
+                      "pactl -f json list sinks", "pactl get-default-sink"});
+    parse_volume(r[0], vol, muted);
+    parse_volume(r[1], micv, micm);
 
     if (vol >= 0) {
         items.push_back(slider("Volume", muted ? icon::vol_mute : icon::vol_hi, vol, [](int v) {
@@ -385,8 +402,8 @@ std::vector<Item> audio_items(Panel& p) {
 
     // Output devices, with the long shared part of their names trimmed off
     try {
-        auto        sinks = nlohmann::json::parse(cap("pactl -f json list sinks"));
-        std::string def   = cap("pactl get-default-sink");
+        auto        sinks = nlohmann::json::parse(r[2]);
+        std::string def   = r[3];
         std::vector<std::pair<std::string, std::string>> outs; // name, description
         for (auto& s : sinks) outs.push_back({s.value("name", ""), s.value("description", "")});
         if (outs.size() > 1) {
@@ -483,20 +500,26 @@ std::vector<Item> battery_items(Panel& p) {
         items.push_back(info(std::to_string(pct) + "%", sub, status == "Discharging" ? icon::bat_full : icon::plug,
                              pct <= 15 && status == "Discharging" ? theme::red : theme::green));
     }
-    if (have("powerprofilesctl")) {
-        std::string cur  = cap("powerprofilesctl get");
-        std::string list = cap("powerprofilesctl list");
+    // Power modes straight from power-profiles-daemon over D-Bus (powerprofilesctl takes ~0.2 s to start)
+    std::string bus;
+    for (const char* b : {"org.freedesktop.UPower.PowerProfiles /org/freedesktop/UPower/PowerProfiles org.freedesktop.UPower.PowerProfiles",
+                          "net.hadess.PowerProfiles /net/hadess/PowerProfiles net.hadess.PowerProfiles"})
+        if (!cap(std::string("busctl get-property ") + b + " ActiveProfile").empty()) { bus = b; break; }
+    if (!bus.empty()) {
+        std::string cur = cap("busctl get-property " + bus + " ActiveProfile"); // s "balanced"
+        cur = cur.size() > 3 ? cur.substr(3, cur.size() - 4) : "";
+        std::string list = cap("busctl --json=short get-property " + bus + " Profiles");
         items.push_back(header("Power mode"));
         struct P { const char* id; const char* name; const char* sub; const char* ic; };
         for (P m : {P{"power-saver", "Power saver", "Longest battery life", icon::leaf},
                     P{"balanced", "Balanced", "The usual", icon::balance},
                     P{"performance", "Performance", "Fastest, uses more power", icon::rocket}}) {
-            if (list.find(std::string(m.id) + ":") == std::string::npos) continue;
+            if (list.find(std::string("\"") + m.id + "\"") == std::string::npos) continue;
             bool        on = cur == m.id;
             std::string id = m.id;
             items.push_back(action(m.name, on ? std::string("on · ") + m.sub : m.sub, on ? icon::check_circle : m.ic,
-                                   on ? theme::green : theme::blue, [&p, id] {
-                                       cap("powerprofilesctl set " + id);
+                                   on ? theme::green : theme::blue, [&p, id, bus] {
+                                       cap("busctl set-property " + bus + " ActiveProfile s " + id);
                                        p.rebuild();
                                        return true;
                                    }));

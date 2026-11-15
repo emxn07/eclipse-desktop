@@ -47,8 +47,12 @@ void ptr_motion(void* data, wl_pointer*, uint32_t, wl_fixed_t x, wl_fixed_t y) {
 }
 void ptr_button(void* data, wl_pointer*, uint32_t, uint32_t, uint32_t button, uint32_t state) {
     auto* c = static_cast<Client*>(data);
-    if (state != WL_POINTER_BUTTON_STATE_PRESSED) return;
-    if (c->pointer_focus && c->pointer_focus->on_click) c->pointer_focus->on_click(button, c->ptr_x, c->ptr_y);
+    if (!c->pointer_focus) return;
+    if (state != WL_POINTER_BUTTON_STATE_PRESSED) {
+        if (c->pointer_focus->on_release) c->pointer_focus->on_release(button, c->ptr_x, c->ptr_y);
+        return;
+    }
+    if (c->pointer_focus->on_click) c->pointer_focus->on_click(button, c->ptr_x, c->ptr_y);
 }
 void ptr_axis(void* data, wl_pointer*, uint32_t, uint32_t axis, wl_fixed_t value) {
     auto* c = static_cast<Client*>(data);

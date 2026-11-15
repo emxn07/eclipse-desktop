@@ -10,7 +10,14 @@ struct Config {
     std::string launcher     = "eclipse-launch";
     std::string claude       = "foot --app-id eclipse-claude claude";
     std::string system_mon   = "foot --app-id eclipse-float btop";
-    std::string network      = "foot --app-id eclipse-float nmtui";
+    // nmtui in dark colours instead of its default cyan
+    std::string network      = "foot --app-id eclipse-float env NEWT_COLORS='root=white,black;window=white,black;"
+                               "border=magenta,black;shadow=black,black;title=magenta,black;textbox=white,black;"
+                               "acttextbox=black,magenta;button=black,magenta;actbutton=black,brightmagenta;"
+                               "compactbutton=white,black;listbox=white,black;actlistbox=black,magenta;"
+                               "sellistbox=black,magenta;actsellistbox=black,brightmagenta;checkbox=white,black;"
+                               "actcheckbox=black,magenta;entry=white,black;disentry=gray,black;label=white,black;"
+                               "helpline=white,black;roottext=white,black;emptyscale=,black;fullscale=,magenta' nmtui";
     std::string bluetooth    = "foot --app-id eclipse-float bluetoothctl";
     std::string audio        = "pavucontrol";
     std::string clipboard    = "~/.config/hypr/scripts/clipboard.sh";

@@ -378,7 +378,9 @@ void Bar::click(uint32_t button, double x) {
             }
             break;
         case Hit::Clipboard: util::spawn(cfg.clipboard); break;
-        case Hit::Net: util::spawn(cfg.network); break;
+        case Hit::Net: // left: pick a network; right: full network settings
+            util::spawn(button == BTN_RIGHT ? cfg.network : cfg.launcher + " --wifi");
+            break;
         case Hit::Bluetooth:
             if (button == BTN_RIGHT && s.status) {
                 s.status->bluetooth_toggle();

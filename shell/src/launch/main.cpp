@@ -13,6 +13,8 @@
 #include <ctime>
 #include <filesystem>
 #include <fstream>
+#include <set>
+#include <sstream>
 
 #include "apps.hpp"
 #include "client.hpp"
@@ -30,9 +32,13 @@ struct Item {
     const char* icon = nullptr; // Nerd Font glyph, optional
     theme::Color icon_color = theme::subtext;
     std::string wallpaper;      // wallpaper picker: the file to switch to
+    std::string ssid;           // Wi-Fi: a network that needs a password typed in first
+    bool        submit_password = false;
 };
 
-enum class Mode { Apps, Power, Wallpaper, Notifications };
+enum class Mode { Apps, Power, Wallpaper, Notifications, Wifi };
+
+const char* WIFI_ICON[4] = {"\U000F091F", "\U000F0922", "\U000F0925", "\U000F0928"};
 
 std::string shell_quote(const std::string& s) {
     std::string out = "'";
@@ -146,6 +152,96 @@ std::vector<Item> notification_items() {
     return items;
 }
 
+// nmcli -t separates fields with ':' and escapes ':' and '\' inside them with '\'.
+std::vector<std::string> nmcli_fields(const std::string& line) {
+    std::vector<std::string> f(1);
+    for (size_t i = 0; i < line.size(); i++) {
+        if (line[i] == '\\' && i + 1 < line.size()) f.back() += line[++i];
+        else if (line[i] == ':') f.emplace_back();
+        else f.back() += line[i];
+    }
+    return f;
+}
+
+// Runs a connect command in the background and reports how it went as a notification.
+std::string wifi_cmd(const std::string& cmd, const std::string& ssid) {
+    return "if " + cmd + " >/dev/null 2>&1; then notify-send -a Wi-Fi " + shell_quote("Connected to " + ssid) +
+           "; else notify-send -u critical -a Wi-Fi " + shell_quote("Couldn't connect to " + ssid) +
+           " 'Wrong password, or the network turned it down.'; fi; pkill -USR1 -x eclipsed";
+}
+
+// Networks NetworkManager can see, strongest first, one row per name.
+std::vector<Item> wifi_items() {
+    std::vector<Item> items;
+    Item settings{"Network settings", "nmtui: hidden networks, eduroam-style logins, editing", config().network, "",
+                  "\U000F0493", theme::subtext};
+    auto radio = util::capture("nmcli radio wifi");
+    if (!radio || *radio != "enabled") {
+        items.push_back({"Turn Wi-Fi on", "", "nmcli radio wifi on; sleep 3; pkill -USR1 -x eclipsed", "", WIFI_ICON[3], theme::teal});
+        items.push_back(settings);
+        return items;
+    }
+
+    std::set<std::string> saved;
+    if (auto out = util::capture("nmcli -t -f NAME,TYPE connection show")) {
+        std::istringstream in(*out);
+        for (std::string line; std::getline(in, line);) {
+            auto f = nmcli_fields(line);
+            if (f.size() >= 2 && f[1] == "802-11-wireless") saved.insert(f[0]);
+        }
+    }
+
+    struct Net { std::string ssid, security; int signal = 0; bool in_use = false; };
+    std::vector<Net> nets;
+    if (auto out = util::capture("nmcli -t -f IN-USE,SSID,SIGNAL,SECURITY device wifi list --rescan no")) {
+        std::istringstream in(*out);
+        for (std::string line; std::getline(in, line);) {
+            auto f = nmcli_fields(line);
+            if (f.size() < 4 || f[1].empty()) continue; // hidden networks have no name
+            Net n{f[1], f[3], std::atoi(f[2].c_str()), f[0] == "*"};
+            auto it = std::find_if(nets.begin(), nets.end(), [&](auto& x) { return x.ssid == n.ssid; });
+            if (it == nets.end()) nets.push_back(n);
+            else { // the same network from several access points: keep the best
+                it->signal = std::max(it->signal, n.signal);
+                it->in_use |= n.in_use;
+            }
+        }
+    }
+    std::stable_sort(nets.begin(), nets.end(), [](auto& a, auto& b) {
+        return a.in_use != b.in_use ? a.in_use : a.signal > b.signal;
+    });
+
+    for (auto& n : nets) {
+        bool  open       = n.security.empty() || n.security == "--";
+        bool  enterprise = n.security.find("802.1X") != std::string::npos;
+        Item  it;
+        it.title      = n.ssid;
+        it.icon       = WIFI_ICON[std::clamp(n.signal / 25, 0, 3)];
+        it.icon_color = n.in_use ? theme::green : theme::teal;
+        std::string sig = std::to_string(n.signal) + "%";
+        if (n.in_use) {
+            it.subtitle = "connected · " + sig; // Enter does nothing here, so it can't knock you offline by accident
+        } else if (saved.count(n.ssid)) {
+            it.subtitle = "saved · " + sig;
+            it.command  = wifi_cmd("nmcli connection up id " + shell_quote(n.ssid), n.ssid);
+        } else if (open) {
+            it.subtitle = "open · " + sig;
+            it.command  = wifi_cmd("nmcli device wifi connect " + shell_quote(n.ssid), n.ssid);
+        } else if (enterprise) {
+            it.subtitle = "needs a username · " + sig + " · opens network settings";
+            it.command  = config().network;
+        } else {
+            it.subtitle = "password · " + sig;
+            it.ssid     = n.ssid;
+        }
+        items.push_back(std::move(it));
+    }
+    items.push_back({"Turn Wi-Fi off", "", "nmcli radio wifi off; pkill -USR1 -x eclipsed", "", "\U000F092D", theme::overlay0});
+    items.push_back(settings);
+    util::spawn("nmcli device wifi rescan"); // fresher list next time it opens
+    return items;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -154,11 +250,13 @@ int main(int argc, char** argv) {
         if (!strcmp(argv[1], "--power")) mode = Mode::Power;
         else if (!strcmp(argv[1], "--wallpaper")) mode = Mode::Wallpaper;
         else if (!strcmp(argv[1], "--notifications")) mode = Mode::Notifications;
+        else if (!strcmp(argv[1], "--wifi")) mode = Mode::Wifi;
         else {
             printf("eclipse-launch                  open the app launcher (type ? to ask Claude)\n"
                    "eclipse-launch --power          open the power menu\n"
                    "eclipse-launch --wallpaper      pick a wallpaper (from wallpaper_dir in eclipse.conf)\n"
                    "eclipse-launch --notifications  recent notifications; Enter copies one\n"
+                   "eclipse-launch --wifi           pick a Wi-Fi network (asks for the password if it needs one)\n"
                    "Run it again while it's open to close it.\n");
             return strcmp(argv[1], "--help") && strcmp(argv[1], "-h") ? 1 : 0;
         }
@@ -189,16 +287,23 @@ int main(int argc, char** argv) {
                         "settings config keybinds binds", config().editor + " " + shell_quote(util::home() + "/.config/hypr"), false});
     } else if (mode == Mode::Power) fixed = power_items();
     else if (mode == Mode::Wallpaper) fixed = wallpaper_items();
+    else if (mode == Mode::Wifi) fixed = wifi_items();
     else fixed = notification_items();
 
     std::vector<Item> results;
     std::string       query;
+    std::string       pw_ssid; // Wi-Fi: typing the password for this network
     int               selected = 0, scroll = 0;
     bool              running  = true;
 
     auto refilter = [&] {
         results.clear();
-        if (mode != Mode::Apps) {
+        if (!pw_ssid.empty()) {
+            Item it{"Connect to " + pw_ssid, query.empty() ? "type the password · Esc goes back" : "Enter to connect", "", "",
+                    "\U000F033E", theme::lavender};
+            it.submit_password = true;
+            results.push_back(it);
+        } else if (mode != Mode::Apps) {
             std::string q = lower(util::trim(query));
             for (auto& it : fixed)
                 if (lower(it.title + " " + it.subtitle).find(q) != std::string::npos) results.push_back(it);
@@ -231,6 +336,18 @@ int main(int argc, char** argv) {
     refilter();
 
     auto launch = [&](const Item& it) {
+        if (!it.ssid.empty()) { // ask for the password in the same box
+            pw_ssid = it.ssid;
+            query.clear();
+            refilter();
+            return;
+        }
+        if (it.submit_password) {
+            if (query.empty()) return;
+            util::spawn(wifi_cmd("nmcli device wifi connect " + shell_quote(pw_ssid) + " password " + shell_quote(query), pw_ssid));
+            running = false;
+            return;
+        }
         if (!it.wallpaper.empty()) { // eclipsed sees eclipse.conf change and redraws
             if (!config_set("wallpaper", it.wallpaper)) fprintf(stderr, "eclipse: couldn't write %s\n", Config::path().c_str());
             util::spawn("pkill -USR2 -x eclipsed");
@@ -262,15 +379,23 @@ int main(int argc, char** argv) {
 
         // input line
         const double icy = INPUT_H / 2.0 + 4;
-        draw::text_vcenter(cr, 20, icy, mode == Mode::Power ? "\U000F0425" : mode == Mode::Wallpaper ? "\U000F02F9" : mode == Mode::Notifications ? "\U000F009A" : "", {theme::font_big, theme::lavender});
+        draw::text_vcenter(cr, 20, icy, !pw_ssid.empty() ? "\U000F033E" : mode == Mode::Power ? "\U000F0425" : mode == Mode::Wallpaper ? "\U000F02F9" : mode == Mode::Notifications ? "\U000F009A" : mode == Mode::Wifi ? WIFI_ICON[3] : "", {theme::font_big, theme::lavender});
         if (query.empty()) {
-            const char* placeholder = mode == Mode::Power ? "Power"
+            std::string placeholder = !pw_ssid.empty() ? "Password for " + pw_ssid
+                                    : mode == Mode::Power ? "Power"
                                     : mode == Mode::Wallpaper ? "Pick a wallpaper"
                                     : mode == Mode::Notifications ? "Notifications (Enter copies one)"
+                                    : mode == Mode::Wifi ? "Wi-Fi"
                                     : "Search apps, or type ? to ask Claude";
-            draw::text_vcenter(cr, 48, icy, placeholder, {theme::font_big, theme::overlay0});
+            draw::text_vcenter(cr, 48, icy, placeholder, {theme::font_big, theme::overlay0, w - 70});
         } else {
-            int tw = draw::text_vcenter(cr, 48, icy, query, {theme::font_big, theme::text, w - 70});
+            std::string shown = query;
+            if (!pw_ssid.empty()) { // never draw the password itself
+                shown.clear();
+                for (unsigned char c : query)
+                    if ((c & 0xC0) != 0x80) shown += "•";
+            }
+            int tw = draw::text_vcenter(cr, 48, icy, shown, {theme::font_big, theme::text, w - 70});
             draw::fill_rounded(cr, 48 + tw + 2, icy - 9, 2, 18, 1, theme::lavender); // caret
         }
         cairo_rectangle(cr, 14, INPUT_H + 2, w - 28, 1);
@@ -313,10 +438,18 @@ int main(int argc, char** argv) {
 
     surf.on_key = [&](xkb_keysym_t sym, const std::string& utf8, bool ctrl) {
         switch (sym) {
-            case XKB_KEY_Escape: running = false; return;
+            case XKB_KEY_Escape:
+                if (!pw_ssid.empty()) { // back to the network list
+                    pw_ssid.clear();
+                    query.clear();
+                    break;
+                }
+                running = false;
+                return;
             case XKB_KEY_Return:
             case XKB_KEY_KP_Enter:
                 if (!results.empty()) launch(results[selected]);
+                surf.request_redraw();
                 return;
             case XKB_KEY_Up:
             case XKB_KEY_ISO_Left_Tab: move(-1); return;
@@ -351,7 +484,10 @@ int main(int argc, char** argv) {
     surf.on_click = [&](uint32_t button, double, double y) {
         int row = (int)((y - INPUT_H - PAD) / ROW_H);
         if (button == BTN_LEFT && y > INPUT_H + PAD && row >= 0 && scroll + row < (int)results.size())
+        {
             launch(results[scroll + row]);
+            surf.request_redraw();
+        }
     };
     surf.on_scroll         = [&](int dir, double, double) { move(dir); };
     surf.on_keyboard_leave = [&] { running = false; }; // clicked elsewhere

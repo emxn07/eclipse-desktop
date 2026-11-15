@@ -17,6 +17,22 @@ one 1920x1200@60 display at scale 1.
   the space back and the bar's buffers are freed; it stays hidden through a config reload
   until shown again (a restart shows it). Tested in a nested Hyprland
   (`shell/tests/bar-test.sh`, 14 checks) and on the real two-screen desktop.
+- **Emoji in the launcher** (SUPER + ., `eclipse-launch --emoji`, or `:` in the app search):
+  1,913 emoji searchable by name and keyword, most used first; Enter copies one. The list is
+  Noctalia's (MIT; notice and licence in `shell/third_party/noctalia/`), compiled into the
+  launcher (60 KB; `shell/tools/make-emoji.py` regenerates it), so no package or file is
+  needed. Replaces the fuzzel script on SUPER + . (still there for other setups).
+- **dmenu mode:** `eclipse-launch --dmenu [--prompt TEXT]` shows stdin's lines and prints the
+  one chosen (or what was typed, if nothing matches); Escape exits with status 1.
+- **System panel** (click CPU or memory on the bar; right-click still opens btop): processor,
+  memory, temperature and network, each with the last minute drawn beside it, disks and
+  uptime. Sampled once a second only while the panel is open.
+- **Seek bar** in the Media panel: drag it or use Left / Right (MPRIS SetPosition); it moves
+  while the panel is open (players don't announce their position, so it is asked once a
+  second then). `tests/media-player.py` now has a 3:00 track that seeks.
+- `shell/tests/launch-test.sh` (6 checks: dmenu pick, Escape and free text; emoji copied to
+  the clipboard; the seek bar moving the stand-in player). Launcher open, measured after
+  these: median 13.6 ms (6 runs, `--gap 2`; `bench/results/2026-11-15-eclipse-launcher-after-emoji.json`).
 - **Lock screen:** shows the keyboard layout, what's playing and the weather (`lock_info`);
   Tab or the eye shows the password as typed (hidden again after each try; the drawing copy
   is wiped at once); shut down and restart buttons that need a second click within 4 s

@@ -4,6 +4,7 @@
 #include <sys/socket.h>
 #include <sys/un.h>
 #include <sys/stat.h>
+#include <sys/statvfs.h>
 #include <unistd.h>
 
 #include <algorithm>
@@ -12,10 +13,12 @@
 #include <ctime>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <memory>
 #include <nlohmann/json.hpp>
 #include <set>
 #include <sstream>
+#include <thread>
 
 #include "backlight.hpp"
 #include "calc.hpp"
@@ -272,8 +275,83 @@ std::optional<std::pair<std::string, std::string>> as_address(const std::string&
     return std::pair{"https://" + q, std::string("x-scheme-handler/https")};
 }
 
+// ------------------------------------------------------------------ emoji
+// The list is Noctalia's (MIT, see shell/third_party/noctalia), compiled in: no file to find.
+#include "emoji_data.inc"
+
+struct Emoji {
+    std::string glyph, name, keywords, category;
+};
+const std::vector<Emoji>& emoji_list() {
+    static const std::vector<Emoji> list = [] {
+        std::vector<Emoji> v;
+        std::istringstream in(EMOJI_DATA);
+        for (std::string line; std::getline(in, line);) {
+            std::vector<std::string> f;
+            std::stringstream        ss(line);
+            for (std::string x; std::getline(ss, x, '\t');) f.push_back(x);
+            if (f.size() >= 2) v.push_back({f[0], f[1], f.size() > 2 ? f[2] : "", f.size() > 3 ? f[3] : ""});
+        }
+        return v;
+    }();
+    return list;
+}
+
+// Best first: the name starts with it, a word of the name does, a keyword does, it's anywhere.
+// What you pick often rises (launch history, "emoji:😀").
+std::vector<Item> emoji_results(Panel& p, const std::string& query) {
+    const std::string q = lower(util::trim(query));
+    std::vector<std::pair<int, const Emoji*>> hits;
+    for (auto& e : emoji_list()) {
+        int s = 0;
+        if (q.empty()) s = 1;
+        else if (e.name == q) s = 500; // "fire" is 🔥 before 🧑‍🚒
+        else if (e.name.rfind(q, 0) == 0) s = 400;
+        else if (e.name.find(" " + q) != std::string::npos) s = 300;
+        else if (e.keywords.rfind(q, 0) == 0 || e.keywords.find(" " + q) != std::string::npos) s = 200;
+        else if ((e.name + " " + e.keywords + " " + e.category).find(q) != std::string::npos) s = 100;
+        if (s) hits.push_back({s + p.history.count("emoji:" + e.glyph) * 25, &e});
+    }
+    std::stable_sort(hits.begin(), hits.end(), [](auto& a, auto& b) { return a.first > b.first; });
+    if (hits.size() > 80) hits.resize(80);
+    std::vector<Item> out;
+    for (auto& [score, e] : hits) {
+        Item it;
+        it.title    = e->glyph + "   " + e->name;
+        it.subtitle = e->keywords;
+        it.run      = [&p, g = e->glyph] {
+            p.history.bump("emoji:" + g);
+            util::spawn("printf '%s' " + shell_quote(g) + " | wl-copy && notify-send -a Emoji -t 3000 " + shell_quote(g + " copied") +
+                        " 'Paste it with Ctrl+V (Ctrl+Shift+V in a terminal)'");
+            return false;
+        };
+        out.push_back(std::move(it));
+    }
+    if (out.empty()) out.push_back(info("No emoji called that", "Try a simpler word: heart, smile, fire", icon::info));
+    return out;
+}
+
+// ------------------------------------------------------------------ dmenu
+// `printf 'a\nb\n' | eclipse-launch --dmenu`: the lines as rows; the one chosen (or, if
+// nothing matches, what was typed) is printed on stdout. Escape prints nothing, exit status 1.
+std::vector<Item> dmenu_items(Panel& p) {
+    std::vector<Item> out;
+    for (auto& line : p.dmenu_lines) {
+        Item it;
+        it.title = line;
+        it.run   = [&p, line] {
+            p.dmenu_choice = line;
+            p.dmenu_chosen = true;
+            return false;
+        };
+        out.push_back(std::move(it));
+    }
+    return out;
+}
+
 std::vector<Item> app_results(Panel& p) {
     std::vector<Item> out;
+    if (!p.query.empty() && p.query[0] == ':') return emoji_results(p, p.query.substr(1)); // ":fire"
     auto open = [&] { // Claude Code with no prompt
         out.push_back(action("Claude", "Open Claude Code", icon::claude, theme::peach, [] {
             open_claude();
@@ -910,6 +988,134 @@ std::vector<Item> battery_items(Panel& p) {
     return items;
 }
 
+// ------------------------------------------------------------------ system
+// Live readings, once a second while the panel is open (nothing is sampled otherwise), each
+// with the last minute beside it. Straight from /proc and /sys.
+struct SysSample {
+    double cpu = -1, mem_used = 0, mem_total = 0, swap_used = 0, temp = -1, rx = -1, tx = -1;
+};
+SysSample sample_system() {
+    SysSample          s;
+    static long long   last_busy = -1, last_total = -1, last_rx = -1, last_tx = -1;
+    static timespec    last_t{};
+    timespec           now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    const double       dt = last_t.tv_sec ? (now.tv_sec - last_t.tv_sec) + (now.tv_nsec - last_t.tv_nsec) / 1e9 : 0;
+    last_t             = now;
+    {   // processor: the share of time not idle since the last look
+        std::istringstream in(util::read_file("/proc/stat").value_or(""));
+        std::string        cpu;
+        long long          v[8] = {0};
+        in >> cpu >> v[0] >> v[1] >> v[2] >> v[3] >> v[4] >> v[5] >> v[6] >> v[7];
+        long long total = 0;
+        for (auto x : v) total += x;
+        const long long busy = total - v[3] - v[4];
+        if (last_total >= 0 && total > last_total) s.cpu = 100.0 * (busy - last_busy) / (total - last_total);
+        last_busy = busy, last_total = total;
+    }
+    {   // memory, as `free` counts it: total minus available
+        std::istringstream in(util::read_file("/proc/meminfo").value_or(""));
+        std::map<std::string, double> kb;
+        std::string k, unit;
+        double      v;
+        while (in >> k >> v) { kb[k] = v; std::getline(in, unit); }
+        s.mem_total = kb["MemTotal:"] / 1048576.0;
+        s.mem_used  = (kb["MemTotal:"] - kb["MemAvailable:"]) / 1048576.0;
+        s.swap_used = (kb["SwapTotal:"] - kb["SwapFree:"]) / 1048576.0;
+    }
+    {   // temperature: the processor package if the kernel names it, else the first zone
+        static std::string zone = [] {
+            std::error_code ec;
+            std::string     first;
+            for (auto& e : fs::directory_iterator("/sys/class/thermal", ec)) {
+                const std::string n = e.path().filename().string();
+                if (n.rfind("thermal_zone", 0) != 0) continue;
+                const std::string type = util::trim(util::read_file(e.path().string() + "/type").value_or(""));
+                if (type == "x86_pkg_temp" || type == "TCPU" || type == "cpu-thermal" || type == "k10temp") return e.path().string();
+                if (first.empty()) first = e.path().string();
+            }
+            return first;
+        }();
+        if (auto t = util::read_file(zone + "/temp"); !zone.empty() && t) s.temp = std::atof(t->c_str()) / 1000.0;
+    }
+    {   // network: bytes in and out on everything but loopback, per second
+        std::istringstream in(util::read_file("/proc/net/dev").value_or(""));
+        std::string        line;
+        long long          rx = 0, tx = 0;
+        while (std::getline(in, line)) {
+            auto c = line.find(':');
+            if (c == std::string::npos || util::trim(line.substr(0, c)) == "lo") continue;
+            std::istringstream f(line.substr(c + 1));
+            long long          v[9] = {0};
+            for (auto& x : v) f >> x;
+            rx += v[0], tx += v[8];
+        }
+        if (last_rx >= 0 && dt > 0) s.rx = (rx - last_rx) / dt, s.tx = (tx - last_tx) / dt;
+        last_rx = rx, last_tx = tx;
+    }
+    return s;
+}
+
+std::string bytes_per_s(double b) {
+    char buf[32];
+    if (b < 1024) snprintf(buf, sizeof buf, "%.0f B/s", b);
+    else if (b < 1048576) snprintf(buf, sizeof buf, "%.0f KB/s", b / 1024);
+    else snprintf(buf, sizeof buf, "%.1f MB/s", b / 1048576);
+    return buf;
+}
+
+std::vector<Item> system_items(Panel& p) {
+    p.live_ms = 1000;
+    struct History { std::vector<float> cpu, mem, temp, net; double net_peak = 1; };
+    static History h;
+    auto push = [](std::vector<float>& v, float x) { v.push_back(x); if (v.size() > 60) v.erase(v.begin()); };
+    const SysSample s = sample_system();
+    if (s.cpu >= 0) push(h.cpu, (float)(s.cpu / 100));
+    if (s.mem_total > 0) push(h.mem, (float)(s.mem_used / s.mem_total));
+    if (s.temp >= 0) push(h.temp, (float)std::clamp((s.temp - 30) / 70, 0.0, 1.0)); // 30-100 °C
+    if (s.rx >= 0) {
+        h.net_peak = std::max({h.net_peak * 0.98, s.rx + s.tx, 65536.0}); // the scale follows the busiest moment, slowly
+        push(h.net, (float)((s.rx + s.tx) / h.net_peak));
+    }
+    auto graph = [](const std::string& title, const std::string& sub, const char* ic, theme::Color c, const std::vector<float>& g) {
+        Item it;
+        it.kind = Kind::Graph, it.title = title, it.subtitle = sub, it.icon = ic, it.icon_color = c, it.graph = g;
+        return it;
+    };
+    std::vector<Item> items;
+    char              buf[96];
+    const std::string load = util::trim(util::read_file("/proc/loadavg").value_or("")).substr(0, 14);
+    items.push_back(graph(s.cpu >= 0 ? "Processor " + std::to_string((int)std::lround(s.cpu)) + "%" : "Processor",
+                          std::to_string(std::thread::hardware_concurrency()) + " threads · load " + load.substr(0, load.find(' ')),
+                          icon::gauge, theme::peach, h.cpu));
+    snprintf(buf, sizeof buf, "Memory %.1f of %.1f GB", s.mem_used, s.mem_total);
+    std::string swap;
+    if (s.swap_used >= 0.05) { char b2[32]; snprintf(b2, sizeof b2, "swap %.1f GB", s.swap_used); swap = b2; }
+    items.push_back(graph(buf, swap, icon::memory, theme::mauve, h.mem));
+    if (s.temp >= 0) {
+        snprintf(buf, sizeof buf, "Temperature %.0f °C", s.temp);
+        items.push_back(graph(buf, "", "\U000F050F", s.temp >= 85 ? theme::red : theme::yellow, h.temp));
+    }
+    items.push_back(graph("Network", s.rx >= 0 ? "↓ " + bytes_per_s(s.rx) + "  ↑ " + bytes_per_s(s.tx) : "", icon::ethernet, theme::teal, h.net));
+    // disks: / and home if it is somewhere else
+    std::set<std::pair<unsigned long, unsigned long>> seen; // size and free space: btrfs subvolumes share them, not their ids
+    for (std::string where : {std::string("/"), util::home()}) {
+        struct statvfs v{};
+        if (statvfs(where.c_str(), &v) != 0 || !seen.insert({v.f_blocks * v.f_frsize, v.f_bavail * v.f_frsize}).second) continue;
+        const double total = (double)v.f_blocks * v.f_frsize / 1e9, free = (double)v.f_bavail * v.f_frsize / 1e9;
+        snprintf(buf, sizeof buf, "%.0f of %.0f GB used", total - free, total);
+        items.push_back(info(where == "/" ? "Disk" : "Home", buf, "\U000F02CA", (total - free) / total > 0.9 ? theme::red : theme::blue));
+    }
+    {
+        const double up = std::atof(util::read_file("/proc/uptime").value_or("0").c_str());
+        const int    d = (int)(up / 86400), hr = (int)(up / 3600) % 24, mi = (int)(up / 60) % 60;
+        items.push_back(info("Up", (d ? std::to_string(d) + " d " : "") + std::to_string(hr) + " h " + std::to_string(mi) + " min", icon::clock));
+    }
+    items.push_back(command("Open the system monitor", "every process (" + config().system_mon.substr(config().system_mon.rfind(' ') + 1) + ")",
+                            icon::tune, theme::blue, config().system_mon));
+    return items;
+}
+
 // ------------------------------------------------------------------ weather
 // What eclipsed last fetched for the bar's `weather` widget (core/weather).
 std::vector<Item> weather_items() {
@@ -999,6 +1205,25 @@ std::vector<Item> media_items(Panel& p) {
         cover.cover      = local_art(p, m.art);
         cover.run        = ctl(m.player, "PlayPause");
         items.push_back(std::move(cover));
+        if (i == 0 && m.can_seek && m.length > 0) { // how far through: drag it, or Left / Right
+            const int64_t pos = p.status.media_position(m.player);
+            if (pos >= 0) {
+                auto clock = [](int64_t us) {
+                    const long s = std::max(0L, (long)(us / 1000000));
+                    char       b[48];
+                    snprintf(b, sizeof b, "%ld:%02ld", s / 60, s % 60);
+                    return std::string(b);
+                };
+                auto want = std::make_shared<int>((int)(pos * 100 / m.length));
+                Item seek = slider(clock(pos), icon::clock, *want, [want](int v) { *want = v; });
+                seek.note = clock(m.length);
+                seek.done = [&p, want, player = m.player, track = m.track, len = m.length] {
+                    p.status.media_seek(player, track, len * *want / 100);
+                };
+                items.push_back(std::move(seek));
+                if (m.playing) p.live_ms = 1000; // keep it moving while the panel is open
+            }
+        }
         if (i == 0) { // the first (playing) one gets the buttons; others play/pause from their cover
             items.push_back(action("Next", "", icon::next, theme::subtext, ctl(m.player, "Next")));
             items.push_back(action("Previous", "", icon::prev, theme::subtext, ctl(m.player, "Previous")));
@@ -1538,6 +1763,9 @@ const std::vector<ModeInfo>& all_modes() {
         {Mode::TrayMenu, "--tray-menu", "Menu", icon::app, false, 320},
         {Mode::Windows, "--windows", "Windows · release Alt to switch", icon::window, false, 560},
         {Mode::Weather, "--weather", "Weather", weather::icon(2, true), false, 460},
+        {Mode::Emoji, "--emoji", "Search emoji · Enter copies it", "\U000F0785", true, 520},
+        {Mode::Dmenu, "--dmenu", "Choose", "\U000F0349", true, 580},
+        {Mode::System, "--system", "System", icon::gauge, false, 560},
     };
     return m;
 }
@@ -1575,6 +1803,9 @@ std::vector<Item> build_items(Panel& p) {
         case Mode::TrayMenu: return tray_menu_items(p);
         case Mode::Windows: return window_items(p);
         case Mode::Weather: return weather_items();
+        case Mode::Emoji: return {};
+        case Mode::Dmenu: return dmenu_items(p);
+        case Mode::System: return system_items(p);
     }
     return {};
 }
@@ -1595,6 +1826,7 @@ std::vector<Item> filter_items(Panel& p) {
         return {it};
     }
     if (p.mode == Mode::Apps) return app_results(p);
+    if (p.mode == Mode::Emoji) return emoji_results(p, p.query);
     if (!mode_info(p.mode).search || p.query.empty()) return p.items;
     std::string       q = lower(util::trim(p.query));
     std::vector<Item> out;

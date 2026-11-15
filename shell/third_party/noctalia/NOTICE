@@ -1,0 +1,5 @@
+Parts of Eclipse come from Noctalia (https://github.com/noctalia-dev/noctalia), used under
+the MIT licence in LICENSE next to this file (Copyright (c) 2026 noctalia-dev):
+
+- shell/src/launch/emoji_data.inc: the emoji list (emoji, name, keywords, category) from
+  Noctalia 5.4.1's assets/emoji.json, converted by shell/tools/make-emoji.py.

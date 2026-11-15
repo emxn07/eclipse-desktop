@@ -352,10 +352,10 @@ std::string Bar::tip_for(const Piece& p) const {
             else if (b.minutes) t += "  ·  about " + hm(b.minutes) + " left";
             return t + "  ·  click: power modes";
         }
-        case Hit::Cpu: return "Processor " + pct(s.cpu) + " busy  ·  click: system monitor";
+        case Hit::Cpu: return "Processor " + pct(s.cpu) + " busy  ·  click: system  ·  right-click: system monitor";
         case Hit::Mem: {
             char buf[96];
-            snprintf(buf, sizeof buf, "Memory: %.1f of %.1f GB in use  ·  click: system monitor", s.mem_used, s.mem_total);
+            snprintf(buf, sizeof buf, "Memory: %.1f of %.1f GB in use  ·  click: system  ·  right-click: system monitor", s.mem_used, s.mem_total);
             return buf;
         }
         case Hit::Power: return "Lock, log out, suspend, restart, shut down";
@@ -645,7 +645,10 @@ void Bar::click(uint32_t button, double x) {
         case Hit::Brightness: open_panel("--brightness", *p); break;
         case Hit::Battery: open_panel("--battery", *p); break;
         case Hit::Cpu:
-        case Hit::Mem: util::spawn(cfg.system_mon); break;
+        case Hit::Mem: // the system panel; right-click: the full system monitor
+            if (left) open_panel("--system", *p);
+            else util::spawn(cfg.system_mon);
+            break;
         case Hit::Power: open_panel("--power", *p); break;
         case Hit::Task:
             if (!s.taskbar) break;

@@ -19,6 +19,7 @@
 #include <cstring>
 #include <ctime>
 #include <fstream>
+#include <iostream>
 #include <future>
 #include <map>
 #include <sys/stat.h>
@@ -85,6 +86,11 @@ void usage() {
     printf("\n--standby      load fonts, then wait for arguments on stdin (eclipsed keeps one ready)\n"
            "--at X         drop the panel down from the bar under this x position\n"
            "--output NAME  which monitor (as in `hyprctl monitors`)\n"
+           "--prompt TEXT  with --dmenu: what the empty search box says\n"
+           "\n--dmenu reads choices from stdin, one per line, and prints the one picked (or what was\n"
+           "typed, if nothing matches) on stdout; Escape prints nothing and exits with status 1:\n"
+           "  printf 'yes\\nno\\n' | eclipse-launch --dmenu --prompt 'Sure?'\n"
+           "In the app search, start with : for emoji (:fire).\n"
            "Run the same panel again to close it.\n");
 }
 
@@ -231,7 +237,7 @@ int main(int argc, char** argv) {
     }
 
     Mode        mode = Mode::Apps;
-    std::string flag, out_name, menu_service, menu_path;
+    std::string flag, out_name, menu_service, menu_path, prompt;
     int         at   = -1;
     bool        back = false; // the window switcher, opened with Shift: start from the far end
     for (size_t i = 0; i < args.size(); i++) {
@@ -242,6 +248,7 @@ int main(int argc, char** argv) {
         else if (a == "--back") back = true;
         else if (a == "--service" && i + 1 < args.size()) menu_service = args[++i];
         else if (a == "--menu" && i + 1 < args.size()) menu_path = args[++i];
+        else if (a == "--prompt" && i + 1 < args.size()) prompt = args[++i];
         else if (mode_from_flag(a, mode)) flag = a;
         else { fprintf(stderr, "eclipse-launch: unknown option %s\n\n", a.c_str()); usage(); return 1; }
     }
@@ -263,6 +270,11 @@ int main(int argc, char** argv) {
     // Build the rows (which runs system commands) while we connect and load fonts
     Panel p;
     p.mode = mode;
+    if (mode == Mode::Dmenu) { // the choices come on stdin, the answer goes to stdout
+        for (std::string line; std::getline(std::cin, line);)
+            if (!util::trim(line).empty()) p.dmenu_lines.push_back(line);
+        p.dmenu_prompt = prompt;
+    }
     p.apps = std::move(warm_apps);
     p.menu_service = menu_service, p.menu_path = menu_path;
     p.output       = out_name;
@@ -526,7 +538,7 @@ int main(int argc, char** argv) {
         if (has_input()) {
             draw::text_vcenter(cr, L.x + 20, icy, p.pw_ssid.empty() ? info.icon : icon::lock, {theme::font_big, theme::lavender});
             if (p.query.empty()) {
-                std::string ph = !p.pw_ssid.empty() ? "Password for " + p.pw_ssid : info.title;
+                std::string ph = !p.pw_ssid.empty() ? "Password for " + p.pw_ssid : !p.dmenu_prompt.empty() ? p.dmenu_prompt : info.title;
                 draw::text_vcenter(cr, L.x + 48, icy, ph, {theme::font_big, theme::overlay0, (int)L.w - 70});
             } else {
                 std::string shown = p.query;
@@ -683,14 +695,36 @@ int main(int argc, char** argv) {
                 cairo_arc(cr, tx + fill, cy, sel ? 8 : 7, 0, 2 * M_PI);
                 draw::color(cr, theme::text);
                 cairo_fill(cr);
-                draw::text_vcenter(cr, tx + tw + 14, cy, std::to_string(it.value) + "%", {theme::font, theme::subtext});
+                draw::text_vcenter(cr, tx + tw + 14, cy, it.note.empty() ? std::to_string(it.value) + "%" : it.note, {theme::font, theme::subtext});
                 y += h;
                 continue;
             }
-            int right = it.kind == Kind::Toggle ? 60 : 16; // room for the switch
+            int right = it.kind == Kind::Toggle ? 60 : it.kind == Kind::Graph ? 196 : 16; // room for the switch or the graph
+            if (it.kind == Kind::Graph) { // the box the last minute is drawn in
+                draw::fill_rounded(cr, L.x + L.w - 18 - 170 - 4, y + 6, 178, h - 12, 6, theme::fade(theme::surface0, 0.6));
+            }
+            if (it.kind == Kind::Graph && it.graph.size() > 1) { // the last minute, newest on the right
+                const double gw = 170, gh = h - 20, gx = L.x + L.w - 18 - gw, gy = y + 10;
+                const size_t n  = 60;
+                const double step = gw / (n - 1);
+                const double x0   = gx + gw - step * (it.graph.size() - 1);
+                cairo_move_to(cr, x0, gy + gh);
+                for (size_t k = 0; k < it.graph.size(); k++)
+                    cairo_line_to(cr, x0 + k * step, gy + gh - gh * std::clamp(it.graph[k], 0.0f, 1.0f));
+                cairo_line_to(cr, gx + gw, gy + gh);
+                cairo_close_path(cr);
+                draw::color(cr, theme::fade(it.icon_color, 0.25));
+                cairo_fill_preserve(cr);
+                cairo_new_path(cr);
+                for (size_t k = 0; k < it.graph.size(); k++)
+                    cairo_line_to(cr, x0 + k * step, gy + gh - gh * std::clamp(it.graph[k], 0.0f, 1.0f));
+                draw::color(cr, it.icon_color);
+                cairo_set_line_width(cr, 1.5);
+                cairo_stroke(cr);
+            }
             int nw = draw::text_vcenter(cr, x, cy, it.title,
-                                        {it.faded ? theme::font : sel || it.kind == Kind::Info ? theme::font_bold : theme::font,
-                                         it.faded ? theme::overlay0 : sel || it.kind == Kind::Info ? theme::text : theme::subtext,
+                                        {it.faded ? theme::font : sel || it.kind == Kind::Info || it.kind == Kind::Graph ? theme::font_bold : theme::font,
+                                         it.faded ? theme::overlay0 : sel || it.kind == Kind::Info || it.kind == Kind::Graph ? theme::text : theme::subtext,
                                          std::min(280, (int)(L.x + L.w - right - x))});
             if (!it.subtitle.empty()) {
                 int room = (int)(L.x + L.w - right - (x + nw + 12));
@@ -774,6 +808,12 @@ int main(int argc, char** argv) {
                 return;
             case XKB_KEY_Return:
             case XKB_KEY_KP_Enter:
+                if (p.mode == Mode::Dmenu && rows.empty() && !p.query.empty()) { // nothing matches: what was typed is the answer
+                    p.dmenu_choice = p.query;
+                    p.dmenu_chosen = true;
+                    p.running      = false;
+                    return;
+                }
                 if (ctrl && selected < (int)rows.size() && rows[selected].run_ctrl) { // the other way: e.g. just this screen
                     if (!rows[selected].run_ctrl()) p.running = false;
                     if (p.running) after_change();
@@ -916,7 +956,9 @@ int main(int argc, char** argv) {
         client.before_poll();
         const bool idle_work = (p.mode == Mode::Apps && warm < p.apps.size()) || (thumbs && thumbs->pending()) || (covers && covers->pending());
         pollfd fds[4] = {{client.fd(), POLLIN, 0}, {client.repeat_fd(), POLLIN, 0}, {sig_fd, POLLIN, 0}, {p.audio.fd(), POLLIN, 0}};
-        int n = poll(fds, 4, idle_work ? 0 : p.recheck_ms > 0 && rechecks < 20 ? p.recheck_ms : -1);
+        int wait = p.recheck_ms > 0 && rechecks < 20 ? p.recheck_ms : -1;
+        if (p.live_ms > 0 && (wait < 0 || p.live_ms < wait)) wait = p.live_ms;
+        int n = poll(fds, 4, idle_work ? 0 : wait);
         if (n < 0 && errno != EINTR) break;
         client.after_poll(fds[0].revents & POLLIN);
         if (fds[0].revents & (POLLERR | POLLHUP)) break;
@@ -933,6 +975,11 @@ int main(int argc, char** argv) {
         if (p.audio_changed && dragging < 0) { // something else changed the volume or the devices
             p.audio_changed = false;
             if (p.mode == Mode::Audio) { p.rebuild(); refresh(); surf.request_redraw(); }
+        }
+        if (n == 0 && !idle_work && p.live_ms > 0 && p.recheck_ms <= 0 && dragging < 0) { // live readings: the next one (not mid-drag)
+            p.rebuild();
+            refresh();
+            surf.request_redraw();
         }
         if (n == 0 && !idle_work && p.recheck_ms > 0) { // rows were waiting on something: see if it has arrived
             p.recheck_ms = 0;
@@ -961,5 +1008,9 @@ int main(int argc, char** argv) {
         on_close();
     }
     remove_pidfile();
+    if (p.mode == Mode::Dmenu) {
+        if (!p.dmenu_chosen) return 1;
+        printf("%s\n", p.dmenu_choice.c_str());
+    }
     return 0;
 }

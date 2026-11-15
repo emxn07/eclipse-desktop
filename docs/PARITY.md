@@ -1,8 +1,8 @@
 # Feature parity with Noctalia v5
 
 What Noctalia offers, and where Eclipse stands on each item. Noctalia is used here as a list
-of what a desktop shell should be able to do, not as code: Eclipse is written independently
-and none of Noctalia's source is used.
+of what a desktop shell should be able to do. Eclipse is written independently; the one
+thing taken from Noctalia so far is its emoji list (MIT, see `shell/third_party/noctalia/`).
 
 The Noctalia column was compiled on 2026-11-15 from the installed package (5.4.1: its
 README, `noctalia --help`, `noctalia msg --help`) and the documentation at
@@ -12,7 +12,7 @@ OpenGL ES; it is not the Quickshell/QML shell that v4 was.
 
 **Status:** ✅ done · 🟡 partly (the note says what is missing) · ⬜ planned · ➖ not planned
 
-Counted on 2026-11-15: 82 done, 38 partly, 23 planned, 5 not planned.
+Counted on 2026-11-15: 85 done, 37 partly, 21 planned, 5 not planned.
 
 ## Bar
 
@@ -69,13 +69,13 @@ Counted on 2026-11-15: 82 done, 38 partly, 23 planned, 5 not planned.
 | Desktop actions ("New private window") | ✅ | searchable from the main box |
 | Flatpak / Snap / Nix / AppImage origin badge | ⬜ | Flatpak apps are listed, without a badge |
 | Calculator (`/calc`, units, currency) | 🟡 | arithmetic and functions; no units or currency |
-| Emoji (`/emo`) | 🟡 | a separate picker on SUPER + . |
+| Emoji (`/emo`) | ✅ | in the launcher: SUPER + . or `:` in the search; names and keywords (Noctalia's list), most used first; Enter copies |
 | Clipboard history | ✅ | its own panel |
 | Wallpaper (`/wall`) | ✅ | its own panel |
 | Windows (`/win`) | ✅ | in the main search, no prefix needed; restores minimised windows |
 | Panels and settings (`/pan`) | ✅ | Settings, Wi-Fi, Bluetooth, Sound, Power are launcher entries |
 | Session actions (`/session`) | ✅ | Power entry |
-| dmenu mode and custom providers | ⬜ | |
+| dmenu mode and custom providers | 🟡 | `eclipse-launch --dmenu [--prompt]`; no custom providers |
 | Ask an assistant | ✅ | `?` asks Claude; not in Noctalia |
 | Open files, folders and web addresses by type | ✅ | type a path (`/`, `~`) or an address; opens with the app xdg-open would pick, and says which; an extra, not from Noctalia's list |
 
@@ -87,11 +87,11 @@ bar or the launcher.
 | Noctalia | Eclipse | Notes |
 | --- | --- | --- |
 | Home: user card, date, shortcuts grid | ⬜ | |
-| Media: players, artwork, controls, visualizer | 🟡 | every player with album art, play/pause, next/previous; no visualizer or seek bar |
+| Media: players, artwork, controls, visualizer | ✅ | every player with album art, play/pause, next/previous, a seek bar; visualizer on the bar and the desktop card |
 | Audio: output and input volume, mute, devices | ✅ | native PipeWire |
 | Audio: per-application streams | ✅ | a volume slider per app that is playing |
 | Monitor: brightness per display | 🟡 | the laptop panel; no external monitors (DDC) |
-| System: hardware, uptime, load, graphs | ⬜ | opens btop |
+| System: hardware, uptime, load, graphs | ✅ | processor, memory, temperature, network with the last minute drawn, disks, uptime; btop a click away |
 | Network: Wi-Fi list, connect, password | ✅ | NetworkManager over D-Bus |
 | Network: details, 802.1X, VPN, cellular, hotspot | 🟡 | handed to nmtui |
 | Bluetooth: power, paired devices, connect | ✅ | BlueZ over D-Bus |

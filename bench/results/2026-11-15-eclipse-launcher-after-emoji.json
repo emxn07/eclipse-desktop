@@ -1,0 +1,22 @@
+{
+  "mode": "latency",
+  "layer": "^eclipse-launcher$",
+  "command": [
+    "eclipse-msg",
+    "launch"
+  ],
+  "runs": 6,
+  "seen": 6,
+  "ms": [
+    12.7,
+    13.4,
+    13.5,
+    13.6,
+    13.9,
+    14.8
+  ],
+  "median_ms": 13.6,
+  "min_ms": 12.7,
+  "max_ms": 14.8,
+  "note": "after emoji/dmenu/system/seek; launcher binary includes the emoji list; --gap 2"
+}

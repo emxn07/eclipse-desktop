@@ -180,7 +180,7 @@ create_bind(vars.kbRecordRegion, run(s .. "/record.sh area"), nil, "Start / stop
 create_bind(vars.kbColorPicker, run("hyprpicker -a"), nil, "Pick a colour from the screen (copies it)")
 create_bind({ vars.kbClipboard, vars.kbClipboardDel, "SUPER + SHIFT + V" }, panel("clipboard"), nil,
 	"Clipboard history (Delete removes an entry)")
-create_bind(vars.kbEmoji, run(s .. "/emoji.sh"), nil, "Emoji picker")
+create_bind(vars.kbEmoji, panel("emoji"), nil, "Emoji picker (Enter copies one)")
 create_bind(
 	vars.kbClipboardPasteLatest,
 	run('sleep 0.5s && ydotool type -d 1 "$(cliphist list | head -1 | cliphist decode)"'),

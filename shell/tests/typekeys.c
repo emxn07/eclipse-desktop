@@ -1,7 +1,7 @@
 /* typekeys: type text into the compositor named by WAYLAND_DISPLAY, through a virtual
  * keyboard. Test tool only (see lock-test.sh); never installed.
  *
- *   typekeys "hello" enter      words are typed; "enter", "backspace", "escape", "up", "down", "capslock", "tab" are keys;
+ *   typekeys "hello" enter      words are typed; "enter", "backspace", "escape", "up", "down", "capslock", "tab", "left", "right" are keys;
  *                               "pause" waits two seconds with the keyboard still there
  */
 #define _GNU_SOURCE
@@ -65,7 +65,7 @@ int main(int argc, char** argv) {
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "pause")) { wl_display_roundtrip(dpy); sleep(2); continue; } // keep this keyboard (and its Caps Lock) a while
         int single = !strcmp(argv[i], "enter") ? KEY_ENTER : !strcmp(argv[i], "backspace") ? KEY_BACKSPACE
-                   : !strcmp(argv[i], "escape") ? KEY_ESC : !strcmp(argv[i], "down") ? KEY_DOWN : !strcmp(argv[i], "up") ? KEY_UP : !strcmp(argv[i], "capslock") ? KEY_CAPSLOCK : !strcmp(argv[i], "tab") ? KEY_TAB : -1;
+                   : !strcmp(argv[i], "escape") ? KEY_ESC : !strcmp(argv[i], "down") ? KEY_DOWN : !strcmp(argv[i], "up") ? KEY_UP : !strcmp(argv[i], "capslock") ? KEY_CAPSLOCK : !strcmp(argv[i], "tab") ? KEY_TAB : !strcmp(argv[i], "left") ? KEY_LEFT : !strcmp(argv[i], "right") ? KEY_RIGHT : -1;
         for (const char* p = argv[i]; single >= 0 ? p == argv[i] : *p; p++) {
             int code = single >= 0 ? single : keycode(*p);
             if (code < 0) continue;

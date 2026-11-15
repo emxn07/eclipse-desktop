@@ -25,7 +25,7 @@ Where it stands today (ThinkPad X13 Gen 3, one 1920x1200 display, details [below
 | Start to first surface | 136 ms | 843 ms |
 
 Noctalia does far more than Eclipse does yet: of 148 capabilities listed in
-[docs/PARITY.md](docs/PARITY.md), Eclipse has 82, has part of 38, and lacks 23. The numbers
+[docs/PARITY.md](docs/PARITY.md), Eclipse has 85, has part of 37, and lacks 21. The numbers
 above compare the two shells as they are, not like for like.
 
 ## Features
@@ -46,14 +46,15 @@ above compare the two shells as they are, not like for like.
 - **System tray**: icons of background apps (StatusNotifierItem). Click for the app,
   right-click for its menu, which opens as a panel in the shell's own style.
 - **Launcher**: apps, their extra actions (New Private Window...), open windows, app
-  categories, a calculator, and files, folders and web addresses (type `/`, `~` or an
+  categories, a calculator, emoji (SUPER + . or `:fire`), and files, folders and web addresses (type `/`, `~` or an
   address; each opens in the app set for its type, and the row says which), all from one search box; ranking by use, icons from your icon
   theme, keyboard navigation, `?` to ask Claude.
 - **Panels**: Wi-Fi, Bluetooth, sound (volume, microphone, each app's volume, output and
   input devices),
-  brightness (laptop, external monitors through DDC/CI, keyboard light) and night light, battery (with its health and charge cycles, and the batteries
+  brightness (laptop, external monitors through DDC/CI, keyboard light) and night light, system
+  (processor, memory, temperature and network with live graphs), battery (with its health and charge cycles, and the batteries
   of mice, keyboards and headsets) and power profiles, media (every player, with album
-  art), calendar, clipboard
+  art and a seek bar), calendar, clipboard
   history, notifications, power menu, wallpaper picker, settings, keyboard shortcuts.
   Wi-Fi, Bluetooth, sound, brightness, battery and power profiles talk to their services
   directly (NetworkManager, BlueZ, PipeWire, logind, UPower, power-profiles-daemon).
@@ -77,7 +78,8 @@ above compare the two shells as they are, not like for like.
   "stay awake" switch (`eclipse-msg awake on`).
 - **Alt+Tab window switcher** with app icons, most recent first.
 - **Screenshots**: area, screen, window or annotated; copied, saved, and shown with buttons.
-- **`eclipse-msg`**: control from keybinds and scripts.
+- **`eclipse-msg`**: control from keybinds and scripts; `eclipse-launch --dmenu` gives scripts
+  a menu in the shell's own style (`printf 'a\nb' | eclipse-launch --dmenu`).
 - Settings file with live reload; `eclipse-switch` to move between this and another
   Hyprland setup.
 
@@ -216,6 +218,7 @@ shell/tests/bar-test.sh shell/build
 shell/tests/open-test.sh shell/build
 shell/tests/privacy-test.sh shell/build
 shell/tests/notify-test.sh shell/build
+shell/tests/launch-test.sh shell/build
 shell/tests/weather-test.sh shell/build   # needs the internet
 ```
 
@@ -500,4 +503,6 @@ The project isn't public yet. For now:
 
 Not chosen yet. Third-party files keep their own licences: `shell/third_party/nlohmann`
 (MIT), `shell/protocols/wlr-layer-shell-unstable-v1.xml` and
-`shell/tests/virtual-keyboard-unstable-v1.xml` (MIT-style, stated in each file).
+`shell/tests/virtual-keyboard-unstable-v1.xml` (MIT-style, stated in each file). The emoji
+list (`shell/src/launch/emoji_data.inc`) comes from [Noctalia](https://github.com/noctalia-dev/noctalia),
+MIT, Copyright (c) 2026 noctalia-dev: see `shell/third_party/noctalia/`.

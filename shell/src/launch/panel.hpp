@@ -14,7 +14,7 @@
 // that drop down from the bar.
 enum class Mode {
     Apps, Power, Wallpaper, Notifications, Wifi, Bluetooth, Audio, Brightness,
-    Battery, Media, Calendar, Clipboard, Settings, Keys, TrayMenu, Windows, Weather
+    Battery, Media, Calendar, Clipboard, Settings, Keys, TrayMenu, Windows, Weather, Emoji, Dmenu, System
 };
 
 enum class Kind {
@@ -24,6 +24,7 @@ enum class Kind {
     Header,  // a small section title
     Info,    // text that can't be selected
     Cover,   // album art with the title beside it (media); Enter runs it like an action
+    Graph,   // a reading with the last minute drawn beside it (the system panel)
 };
 
 struct Item {
@@ -53,8 +54,9 @@ struct Item {
     std::string           cover;           // Cover rows: the picture (a local file once fetched)
     std::string           note;            // Cover rows: a third, smaller line
     bool faded = false;                   // Info: drawn dim (a menu entry that is switched off)
+    std::vector<float> graph;             // Graph: the last readings, oldest first, 0..1
 
-    bool selectable() const { return kind != Kind::Header && kind != Kind::Info; }
+    bool selectable() const { return kind != Kind::Header && kind != Kind::Info && kind != Kind::Graph; }
 };
 
 struct ModeInfo {
@@ -82,6 +84,7 @@ struct Panel {
     Audio       audio;        // connected only while the Sound panel is in use
     std::unique_ptr<Wifi> wifi; // made when the Wi-Fi panel first needs it
     bool        bt_search = false; // Bluetooth: looking for new devices
+    int         live_ms    = 0; // rows show live readings: build them again this often while open (the system panel)
     int         recheck_ms = 0; // rows are waiting on something (a scan, Bluetooth waking up): build them again after this long
     bool        audio_changed = false; // PipeWire reported a change; rebuild the rows when convenient
     History     history;
@@ -91,6 +94,10 @@ struct Panel {
     };
     std::vector<OpenWindow> windows;        // asked of Hyprland the first time the search needs them
     bool                    windows_read = false;
+    std::vector<std::string> dmenu_lines;   // Dmenu: the choices, read from stdin
+    std::string              dmenu_prompt;  // shown while nothing is typed
+    std::string              dmenu_choice;  // what was picked (printed on stdout)
+    bool                     dmenu_chosen = false;
     std::vector<Item> items;  // the current mode's rows, before filtering
     bool        running = true;
     bool        changed = true; // rows need rebuilding

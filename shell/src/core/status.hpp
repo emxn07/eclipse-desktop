@@ -1,6 +1,7 @@
 #pragma once
 #include <systemd/sd-bus.h>
 
+#include <cstdint>
 #include <functional>
 #include <string>
 #include <vector>
@@ -24,11 +25,17 @@ class Status {
         std::string player;          // bus name, e.g. org.mpris.MediaPlayer2.spotify
         std::string name;            // what the player calls itself: "Spotify", "Mozilla Firefox"
         std::string art;             // album art: a file:// or https:// address, or ""
+        std::string track;           // mpris:trackid (seeking needs it)
+        int64_t     length = 0;      // µs; 0: not given
+        bool        can_seek = false;
         bool operator==(const Media&) const = default;
     };
     Media              media();   // the one to show on the bar: a playing one if any
     std::vector<Media> players(); // every player, playing ones first
     void  media_command(const std::string& player, const char* method); // PlayPause, Next, Previous
+    // Where in the track a player is, µs (players don't announce it: ask while it's on show), -1 if it won't say
+    int64_t media_position(const std::string& player);
+    void    media_seek(const std::string& player, const std::string& track, int64_t us); // SetPosition
 
     struct Bluetooth {
         bool ok = false;             // an adapter exists

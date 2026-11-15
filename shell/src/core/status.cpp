@@ -155,6 +155,8 @@ std::vector<Status::Media> Status::players() {
             free(text);
         }
         if (m.name.empty()) m.name = p.substr(p.rfind('.') + 1);
+        int seekable = 0;
+        if (sd_bus_get_property_trivial(m_user, p.c_str(), MPRIS_PATH, MPRIS_PLAYER, "CanSeek", &err, 'b', &seekable) >= 0) m.can_seek = seekable;
         Msg r;
         if (sd_bus_get_property(m_user, p.c_str(), MPRIS_PATH, MPRIS_PLAYER, "Metadata", &err, &r.m, "a{sv}") >= 0 &&
             sd_bus_message_enter_container(r.m, 'a', "{sv}") > 0) {
@@ -166,6 +168,25 @@ std::vector<Status::Media> Status::players() {
                     sd_bus_message_read(r.m, "s", &t);
                     (key[0] == 'x' ? m.title : m.art) = t;
                     sd_bus_message_exit_container(r.m);
+                } else if (!strcmp(key, "mpris:trackid") && (sd_bus_message_enter_container(r.m, 'v', "o") > 0 ||
+                                                              sd_bus_message_enter_container(r.m, 'v', "s") > 0)) {
+                    const char* t = "";
+                    char        type;
+                    sd_bus_message_peek_type(r.m, &type, nullptr);
+                    sd_bus_message_read_basic(r.m, type, &t);
+                    m.track = t;
+                    sd_bus_message_exit_container(r.m);
+                } else if (!strcmp(key, "mpris:length")) { // int64 by the spec; some players send other integers
+                    const char* contents = nullptr;
+                    sd_bus_message_peek_type(r.m, nullptr, &contents);
+                    if (contents && (!strcmp(contents, "x") || !strcmp(contents, "t") || !strcmp(contents, "i") || !strcmp(contents, "u")) &&
+                        sd_bus_message_enter_container(r.m, 'v', contents) > 0) {
+                        if (contents[0] == 'i' || contents[0] == 'u') { int32_t v = 0; sd_bus_message_read_basic(r.m, contents[0], &v); m.length = v; }
+                        else { int64_t v = 0; sd_bus_message_read_basic(r.m, contents[0], &v); m.length = v; }
+                        sd_bus_message_exit_container(r.m);
+                    } else {
+                        sd_bus_message_skip(r.m, "v");
+                    }
                 } else if (!strcmp(key, "xesam:artist") && sd_bus_message_enter_container(r.m, 'v', "as") > 0) {
                     char** a = nullptr;
                     if (sd_bus_message_read_strv(r.m, &a) >= 0 && a) {
@@ -200,6 +221,22 @@ void Status::media_command(const std::string& player, const char* method) {
     if (!m_user || player.empty()) return;
     Error err;
     sd_bus_call_method(m_user, player.c_str(), MPRIS_PATH, MPRIS_PLAYER, method, &err, nullptr, "");
+    drain(m_user);
+}
+
+int64_t Status::media_position(const std::string& player) {
+    if (!m_user || player.empty()) return -1;
+    Error   err;
+    int64_t pos = -1;
+    if (sd_bus_get_property_trivial(m_user, player.c_str(), MPRIS_PATH, MPRIS_PLAYER, "Position", &err, 'x', &pos) < 0) pos = -1;
+    drain(m_user);
+    return pos;
+}
+
+void Status::media_seek(const std::string& player, const std::string& track, int64_t us) {
+    if (!m_user || player.empty() || track.empty()) return;
+    Error err;
+    sd_bus_call_method(m_user, player.c_str(), MPRIS_PATH, MPRIS_PLAYER, "SetPosition", &err, nullptr, "ox", track.c_str(), us);
     drain(m_user);
 }
 

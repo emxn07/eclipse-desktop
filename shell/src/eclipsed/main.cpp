@@ -13,6 +13,7 @@
 #include <cstring>
 #include <ctime>
 #include <filesystem>
+#include <fstream>
 #include <memory>
 #include <vector>
 
@@ -20,9 +21,12 @@
 #include "client.hpp"
 #include "config.hpp"
 #include "hypr.hpp"
+#include "icons.hpp"
 #include "notify.hpp"
+#include "osd.hpp"
 #include "status.hpp"
 #include "sysinfo.hpp"
+#include "util.hpp"
 #include "wallpaper.hpp"
 
 namespace {
@@ -85,9 +89,12 @@ int main(int argc, char** argv) {
                "Settings: ~/.config/eclipse/eclipse.conf (applied as soon as you save it)\n"
                "Signals:  SIGUSR1 re-reads volume, brightness and network now (bind it after those keys)\n"
                "          SIGUSR2 reloads eclipse.conf\n"
-               "          SIGRTMIN+1 dismisses all notifications (pkill -RTMIN+1 -x eclipsed)\n");
+               "          SIGRTMIN+1 dismisses notification popups (pkill -RTMIN+1 -x eclipsed)\n"
+               "          SIGRTMIN+2 toggles Do Not Disturb, SIGRTMIN+3 clears the notification history\n"
+               "          SIGRTMIN+4 / +5 show the volume / brightness popup (bind them after those keys)\n");
         return 0;
     }
+    util::ensure_path();
     config().load();
 
     // Signals arrive as readable events instead of interrupting us.
@@ -97,7 +104,7 @@ int main(int argc, char** argv) {
     sigaddset(&mask, SIGTERM);
     sigaddset(&mask, SIGUSR1);
     sigaddset(&mask, SIGUSR2);
-    sigaddset(&mask, SIGRTMIN + 1);
+    for (int i = 1; i <= 5; i++) sigaddset(&mask, SIGRTMIN + i);
     sigprocmask(SIG_BLOCK, &mask, nullptr);
     int sig_fd = signalfd(-1, &mask, SFD_CLOEXEC | SFD_NONBLOCK);
     signal(SIGPIPE, SIG_IGN);
@@ -131,6 +138,17 @@ int main(int argc, char** argv) {
     notifier.start();
     notifier.on_change = redraw_all;
     state.notes        = &notifier;
+    Osd osd(client);
+
+    // First login: say hello and point at the essentials
+    std::string welcomed = std::filesystem::path(Config::path()).parent_path() / ".welcomed";
+    if (!std::filesystem::exists(welcomed)) {
+        notifier.post("Eclipse", "Welcome to Eclipse",
+                      "Tap the SUPER (Windows) key to open apps. Click anything on the bar for its menu. "
+                      "SUPER + / lists every shortcut, SUPER + K opens Settings. Click to dismiss.",
+                      0);
+        std::ofstream(welcomed) << "shown\n";
+    }
 
     // Readings, each on its own schedule. Returns true if anything the bar shows changed.
     auto read_net = [&] {
@@ -195,7 +213,7 @@ int main(int argc, char** argv) {
         notifier.process();
         client.before_poll();
 
-        enum { WL, REPEAT, TICK, SIG, HYPR, BUS, WATCH, N };
+        enum { WL, REPEAT, TICK, SIG, HYPR, BUS, WATCH, OSD, N };
         pollfd fds[N] = {
             {client.fd(), POLLIN, 0},
             {client.repeat_fd(), POLLIN, 0},
@@ -204,6 +222,7 @@ int main(int argc, char** argv) {
             {hypr.events_fd(), POLLIN, 0},
             {notifier.fd(), notifier.events(), 0},
             {watch_fd, POLLIN, 0},
+            {osd.fd(), POLLIN, 0},
         };
         if (poll(fds, N, -1) < 0 && errno != EINTR) {
             perror("eclipse: poll");
@@ -229,12 +248,26 @@ int main(int argc, char** argv) {
                     reload_config();
                 } else if ((int)si.ssi_signo == SIGRTMIN + 1) {
                     notifier.dismiss_all();
+                } else if ((int)si.ssi_signo == SIGRTMIN + 2) {
+                    notifier.set_dnd(!notifier.dnd());
+                } else if ((int)si.ssi_signo == SIGRTMIN + 3) {
+                    notifier.clear_history();
+                    notifier.dismiss_all();
+                } else if ((int)si.ssi_signo == SIGRTMIN + 4) { // volume key pressed
+                    state.vol = sys.volume();
+                    if (state.vol.ok) osd.show(state.vol.muted ? icon::vol_mute : icon::vol_hi, state.vol.percent, state.vol.muted);
+                    redraw_all();
+                } else if ((int)si.ssi_signo == SIGRTMIN + 5) { // brightness key pressed
+                    state.bright = sys.brightness();
+                    if (state.bright.ok) osd.show(icon::sun, state.bright.percent, false);
+                    redraw_all();
                 } else {
                     running = false;
                 }
             }
         }
 
+        if (fds[OSD].revents & POLLIN) osd.on_timer();
         if ((fds[WATCH].revents & POLLIN) && config_touched(watch_fd)) reload_config();
 
         if (fds[HYPR].revents & POLLIN) {
@@ -258,6 +291,7 @@ int main(int argc, char** argv) {
             notifier.tick();
         }
         notifier.collect();
+        osd.collect();
     }
 
     bars.clear();

@@ -4,7 +4,8 @@ local fn   = require("utils.functions")
 
 hl.config({
     input = {
-        kb_layout          = "gb",
+        kb_layout          = vars.keyboardLayout,
+        kb_variant         = vars.keyboardVariant,
         numlock_by_default = false,
         repeat_delay       = 250,
         repeat_rate        = 35,

@@ -46,6 +46,7 @@ add_library(eclipse_core STATIC
   src/core/draw.cpp
   src/core/util.cpp
   src/core/config.cpp
+  src/core/status.cpp
   ${PROTO_SRC})
 target_include_directories(eclipse_core PUBLIC src/core ${GEN})
 target_link_libraries(eclipse_core PUBLIC PkgConfig::DEPS)
@@ -57,12 +58,13 @@ add_executable(eclipsed
   src/eclipsed/sysinfo.cpp
   src/eclipsed/notify.cpp
   src/eclipsed/wallpaper.cpp
-  src/eclipsed/status.cpp)
+  src/eclipsed/osd.cpp)
 target_link_libraries(eclipsed PRIVATE eclipse_core nlohmann_json::nlohmann_json)
 
 add_executable(eclipse-launch
   src/launch/main.cpp
+  src/launch/modes.cpp
   src/launch/apps.cpp)
-target_link_libraries(eclipse-launch PRIVATE eclipse_core)
+target_link_libraries(eclipse-launch PRIVATE eclipse_core nlohmann_json::nlohmann_json)
 
 install(TARGETS eclipsed eclipse-launch RUNTIME DESTINATION bin)

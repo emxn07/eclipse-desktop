@@ -4,6 +4,7 @@
 #include <fstream>
 #include <map>
 #include <sstream>
+#include <unistd.h>
 
 #include "util.hpp"
 
@@ -26,12 +27,12 @@ void Config::load() {
     *this = Config{}; // a deleted line goes back to its default on reload
     std::string path = Config::path();
     auto        text = util::read_file(path);
-    if (!text) return;
+    if (!text) { fill_in_defaults(); return; }
 
     std::map<std::string, std::string*> strings = {
         {"terminal", &terminal},       {"editor", &editor},          {"launcher", &launcher},
         {"claude", &claude},           {"system_monitor", &system_mon}, {"network", &network},
-        {"bluetooth", &bluetooth},     {"audio", &audio},            {"clipboard", &clipboard},
+        {"bluetooth", &bluetooth},     {"audio", &audio},
         {"power_menu", &power_menu},   {"clock_format", &clock_format}, {"wallpaper", &wallpaper},
         {"wallpaper_dir", &wallpaper_dir}, {"bar_left", &bar_left},  {"bar_center", &bar_center},
         {"bar_right", &bar_right},
@@ -63,9 +64,34 @@ void Config::load() {
                 fprintf(stderr, "eclipse: %s:%d: `%s` needs a number\n", path.c_str(), lineno, key.c_str());
             }
         } else {
-            fprintf(stderr, "eclipse: %s:%d: unknown setting `%s`\n", path.c_str(), lineno, key.c_str());
+            if (key != "clipboard") // retired setting, ignore quietly
+                fprintf(stderr, "eclipse: %s:%d: unknown setting `%s`\n", path.c_str(), lineno, key.c_str());
         }
     }
+    fill_in_defaults();
+}
+
+namespace {
+bool on_path(const std::string& cmd) {
+    std::string bin = cmd.substr(0, cmd.find(' '));
+    std::string path = util::env_or("PATH", "/usr/local/bin:/usr/bin");
+    std::stringstream ss(path);
+    for (std::string dir; std::getline(ss, dir, ':');)
+        if (!dir.empty() && access((dir + "/" + bin).c_str(), X_OK) == 0) return true;
+    return false;
+}
+std::string first_of(std::initializer_list<const char*> cmds, const std::string& fallback) {
+    for (auto* c : cmds)
+        if (on_path(c)) return c;
+    return fallback;
+}
+} // namespace
+
+// Settings left empty get whatever is installed, so the same file works on any machine.
+void Config::fill_in_defaults() {
+    if (editor.empty())
+        editor = first_of({"code", "codium", "zeditor", "kate", "gnome-text-editor", "mousepad", "geany"}, terminal + " nano");
+    if (audio.empty()) audio = first_of({"pwvucontrol", "pavucontrol"}, "pavucontrol");
 }
 
 bool config_set(const std::string& key, const std::string& value) {

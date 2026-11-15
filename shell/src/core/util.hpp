@@ -16,4 +16,8 @@ std::string                trim(std::string s);
 std::string                home();
 std::string                env_or(const char* name, const std::string& fallback);
 
+// Make sure our own folder and ~/.local/bin are on PATH, so commands like `eclipse-launch`
+// resolve even if we were started from somewhere with a bare PATH.
+void ensure_path();
+
 } // namespace util

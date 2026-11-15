@@ -166,5 +166,6 @@ hl.layer_rule({ match = { namespace = "launcher" }, animation = "popin 80%", blu
 for _, ns in ipairs({ "^eclipse-bar$", "^eclipse-launcher$", "^eclipse-notifications$" }) do
     hl.layer_rule({ match = { namespace = ns }, blur = true, ignore_alpha = 0.3 })
 end
-hl.layer_rule({ match = { namespace = "^eclipse-launcher$" }, animation = "popin 90%" })
+hl.layer_rule({ match = { namespace = "^eclipse-launcher$" }, animation = "fade" })
+hl.layer_rule({ match = { namespace = "^eclipse-osd$" }, animation = "fade", blur = true, ignore_alpha = 0.3 })
 hl.layer_rule({ match = { namespace = "^eclipse-wallpaper$" }, no_anim = true })

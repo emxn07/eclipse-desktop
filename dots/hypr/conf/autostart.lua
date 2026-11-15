@@ -12,10 +12,12 @@ hl.on("hyprland.start", function()
     hl.exec_cmd("trash-empty -f 30 </dev/null")              -- delete trash older than 30 days, then exit
     hl.exec_cmd("mpris-proxy")                               -- Bluetooth headset buttons control media
 
-    -- Cursor
-    hl.exec_cmd("hyprctl setcursor " .. vars.cursorTheme .. " " .. vars.cursorSize)
-    hl.exec_cmd("gsettings set org.gnome.desktop.interface cursor-theme " .. vars.cursorTheme)
-    hl.exec_cmd("gsettings set org.gnome.desktop.interface cursor-size " .. vars.cursorSize)
+    -- Cursor (only if you picked a theme in ~/.config/eclipse/user.lua)
+    if vars.cursorTheme then
+        hl.exec_cmd("hyprctl setcursor " .. vars.cursorTheme .. " " .. vars.cursorSize)
+        hl.exec_cmd("gsettings set org.gnome.desktop.interface cursor-theme " .. vars.cursorTheme)
+        hl.exec_cmd("gsettings set org.gnome.desktop.interface cursor-size " .. vars.cursorSize)
+    end
 end)
 
 -------------------------------------------------- floating window sizing (from the old setup)

@@ -82,6 +82,7 @@ bool Notifier::start() {
         m_bus = nullptr;
         return false;
     }
+    save_state();
     return true;
 }
 
@@ -206,6 +207,7 @@ void Notifier::save_history() const {
 void Notifier::set_dnd(bool on) {
     if (on == m_dnd) return;
     m_dnd = on;
+    save_state();
     if (on) { // hide what's showing, except critical ones
         std::vector<uint32_t> ids;
         for (auto& n : m_notes)
@@ -213,6 +215,25 @@ void Notifier::set_dnd(bool on) {
         for (auto id : ids) remove(id, 2);
     }
     changed();
+}
+
+void Notifier::save_state() const {
+    std::string path = util::env_or("XDG_RUNTIME_DIR", "/tmp") + "/eclipse-state";
+    if (FILE* f = fopen(path.c_str(), "w")) {
+        fprintf(f, "dnd=%d\n", m_dnd ? 1 : 0);
+        fclose(f);
+    }
+}
+
+void Notifier::post(const std::string& app, const std::string& summary, const std::string& body, int timeout_ms) {
+    Note n;
+    n.id      = m_next_id++;
+    n.app     = app;
+    n.summary = summary;
+    n.body    = body;
+    if (timeout_ms > 0) n.expires = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout_ms);
+    m_notes.insert(m_notes.begin(), n);
+    layout();
 }
 
 void Notifier::mark_read() {

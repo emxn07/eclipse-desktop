@@ -1,18 +1,19 @@
--- Eclipse: a Hyprland setup for emxn. Needs Hyprland 0.57+ (Lua config).
+-- Eclipse: a light Hyprland desktop. Needs Hyprland 0.57+ (Lua config).
 --
--- Your keybinds and window behaviour are carried over from the caelestia/Noctalia
--- setup; the look, bar, wallpaper, launcher and notifications are Eclipse.
---
---   variables.lua       your apps and every keybind (change keys here)
+--   variables.lua       apps and every keybind
 --   conf/binds.lua      what each key does
 --   conf/look.lua       gaps, borders, blur, animations
 --   conf/rules.lua      window rules
 --   conf/autostart.lua  what starts with the session
 --
+-- Your own changes are safest in ~/.config/eclipse/ (an update never overwrites them):
+--   user.lua      overrides for variables.lua, e.g.  return { keyboardLayout = "gb" }
+--   hyprland.lua  extra Hyprland config: monitors, extra binds, env
+--
 -- After editing, reload with SUPER + SHIFT + R, then run `hyprctl configerrors`.
 
 local home = os.getenv("HOME")
-package.path = package.path .. ";" .. home .. "/.config/caelestia/?.lua"
+local mine = (os.getenv("XDG_CONFIG_HOME") or (home .. "/.config")) .. "/eclipse/"
 
 local function exists(path)
     local f = io.open(path)
@@ -20,9 +21,9 @@ local function exists(path)
     return f ~= nil
 end
 
--- Optional overrides kept from the caelestia setup
-if exists(home .. "/.config/caelestia/hypr-vars.lua") then
-    local overrides = require("hypr-vars")
+-- Personal overrides for variables.lua
+if exists(mine .. "user.lua") then
+    local overrides = dofile(mine .. "user.lua")
     if type(overrides) == "table" then
         local vars = require("variables")
         for k, v in pairs(overrides) do vars[k] = v end
@@ -38,4 +39,5 @@ require("conf.binds")
 require("conf.rules")
 require("conf.autostart")
 
-if exists(home .. "/.config/caelestia/hypr-user.lua") then require("hypr-user") end
+-- Personal extra Hyprland config (monitors etc.)
+if exists(mine .. "hyprland.lua") then dofile(mine .. "hyprland.lua") end

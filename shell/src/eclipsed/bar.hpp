@@ -64,6 +64,7 @@ class Bar {
     void               paint(cairo_t* cr, const Piece& p, double cy);
     void               draw(cairo_t* cr, int w, int h);
     void               click(uint32_t button, double x);
+    void               open_panel(const char* panel, const Piece& p);
     void               scroll(int dir, double x);
     const Piece*       at(double x) const;
 

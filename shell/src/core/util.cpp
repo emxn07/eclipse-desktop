@@ -74,4 +74,20 @@ std::string env_or(const char* name, const std::string& fallback) {
     return v && *v ? v : fallback;
 }
 
+void ensure_path() {
+    std::string path = env_or("PATH", "/usr/local/bin:/usr/bin");
+    auto add = [&](const std::string& dir) {
+        if (dir.empty() || (":" + path + ":").find(":" + dir + ":") != std::string::npos) return;
+        path = dir + ":" + path;
+    };
+    add(home() + "/.local/bin");
+    char    self[4096];
+    ssize_t n = readlink("/proc/self/exe", self, sizeof self - 1);
+    if (n > 0) {
+        std::string exe(self, n);
+        add(exe.substr(0, exe.rfind('/')));
+    }
+    setenv("PATH", path.c_str(), 1);
+}
+
 } // namespace util

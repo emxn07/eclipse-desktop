@@ -1,0 +1,72 @@
+#pragma once
+// Nerd Font glyphs, each checked against JetBrainsMono Nerd Font's glyph names.
+namespace icon {
+
+inline constexpr const char* claude      = "\U000F0674"; // md-creation (sparkles)
+inline constexpr const char* arch        = "";     // linux-archlinux
+inline constexpr const char* search      = "\U000F0349"; // md-magnify
+inline constexpr const char* images      = "\U000F02F9"; // md-image_multiple
+inline constexpr const char* image       = "\U000F02E9";
+inline constexpr const char* music       = "\U000F075A";
+inline constexpr const char* music_off   = "\U000F075B";
+inline constexpr const char* play        = "\U000F040A";
+inline constexpr const char* pause       = "\U000F03E4";
+inline constexpr const char* prev        = "\U000F04AE";
+inline constexpr const char* next        = "\U000F04AD";
+inline constexpr const char* bell        = "\U000F009A";
+inline constexpr const char* bell_outline = "\U000F009C";
+inline constexpr const char* bell_badge  = "\U000F116B";
+inline constexpr const char* bell_off    = "\U000F0A91";
+inline constexpr const char* broom       = "\U000F00E2";
+inline constexpr const char* clipboard   = "\U000F014C";
+inline constexpr const char* copy        = "\U000F018F";
+inline constexpr const char* trash       = "\U000F09E7";
+inline constexpr const char* ethernet    = "\U000F0200";
+inline constexpr const char* wifi_off    = "\U000F092D";
+inline constexpr const char* wifi[4]     = {"\U000F091F", "\U000F0922", "\U000F0925", "\U000F0928"};
+inline constexpr const char* bt          = "\U000F00AF";
+inline constexpr const char* bt_on       = "\U000F00B1";
+inline constexpr const char* bt_off      = "\U000F00B2";
+inline constexpr const char* headphones  = "\U000F02CB";
+inline constexpr const char* vol_hi      = "\U000F057E";
+inline constexpr const char* vol_mid     = "\U000F0580";
+inline constexpr const char* vol_lo      = "\U000F057F";
+inline constexpr const char* vol_mute    = "\U000F075F";
+inline constexpr const char* mic         = "\U000F036C";
+inline constexpr const char* mic_off     = "\U000F036D";
+inline constexpr const char* speaker     = "\U000F04C3";
+inline constexpr const char* monitor     = "\U000F0379";
+inline constexpr const char* sun         = "\U000F05A8";
+inline constexpr const char* night       = "\U000F0594";
+inline constexpr const char* plug        = "\U000F06A5";
+inline constexpr const char* bat_full    = "\U000F0079";
+inline constexpr const char* bat_chg     = "\U000F0084";
+inline constexpr const char* bat_empty   = "\U000F008E";
+inline constexpr const char* leaf        = "\U000F032A";
+inline constexpr const char* balance     = "\U000F05D1";
+inline constexpr const char* rocket      = "\U000F14DE";
+inline constexpr const char* gauge       = "\U000F029A";
+inline constexpr const char* memory      = "\U000F035B";
+inline constexpr const char* power       = "\U000F0425";
+inline constexpr const char* lock        = "\U000F033E";
+inline constexpr const char* logout      = "\U000F0343";
+inline constexpr const char* sleep       = "\U000F0904";
+inline constexpr const char* restart     = "\U000F0709";
+inline constexpr const char* check       = "\U000F012C";
+inline constexpr const char* check_circle = "\U000F05E0";
+inline constexpr const char* plus        = "\U000F0415";
+inline constexpr const char* cog         = "\U000F0493";
+inline constexpr const char* tune        = "\U000F062E";
+inline constexpr const char* pencil      = "\U000F03EB";
+inline constexpr const char* keyboard    = "\U000F030C";
+inline constexpr const char* calendar    = "\U000F0E17";
+inline constexpr const char* clock       = "\U000F0150";
+inline constexpr const char* left        = "\U000F0141";
+inline constexpr const char* right       = "\U000F0142";
+inline constexpr const char* info        = "\U000F02FD";
+inline constexpr const char* help        = "\U000F0625";
+inline constexpr const char* dock_top    = "\U000F1513";
+inline constexpr const char* palette     = "\U000F03D8";
+inline constexpr const char* file_edit   = "\U000F0DC9";
+
+} // namespace icon

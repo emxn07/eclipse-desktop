@@ -1,5 +1,11 @@
-// eclipse-launch: app launcher, "ask Claude" box and power menu.
-// It only runs while it's open. Running it again while it's open closes it.
+// eclipse-launch: the app launcher and every panel the bar opens.
+// It only runs while something is open, so it costs nothing the rest of the time.
+//
+//   eclipse-launch                      app launcher (type ? to ask Claude)
+//   eclipse-launch --audio --at 1500    a panel, dropped down under x = 1500 on the bar
+//   eclipse-launch --help               every panel
+//
+// Opening the same panel again closes it; opening a different one swaps over.
 
 #include <linux/input-event-codes.h>
 #include <poll.h>
@@ -8,261 +14,87 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <ctime>
-#include <filesystem>
 #include <fstream>
-#include <set>
-#include <sstream>
 
-#include "apps.hpp"
 #include "client.hpp"
 #include "config.hpp"
 #include "draw.hpp"
+#include "icons.hpp"
+#include "panel.hpp"
 #include "surface.hpp"
 #include "util.hpp"
 
 namespace {
 
-constexpr int WIDTH = 580, INPUT_H = 52, ROW_H = 40, ROWS = 8, PAD = 10;
+constexpr int INPUT_H = 52, TITLE_H = 46, ROW_H = 40, HEAD_H = 28, PAD = 8;
+constexpr int MAX_LIST_H = 9 * ROW_H;
+constexpr int BAR_BOTTOM = 8 + 34 + 8; // bar margin + height + gap
+constexpr int CAL_CELL_W = 42, CAL_CELL_H = 34;
 
-struct Item {
-    std::string title, subtitle, command, history_id;
-    const char* icon = nullptr; // Nerd Font glyph, optional
-    theme::Color icon_color = theme::subtext;
-    std::string wallpaper;      // wallpaper picker: the file to switch to
-    std::string ssid;           // Wi-Fi: a network that needs a password typed in first
-    bool        submit_password = false;
-};
+std::string pidfile() { return util::env_or("XDG_RUNTIME_DIR", "/tmp") + "/eclipse-launch.pid"; }
 
-enum class Mode { Apps, Power, Wallpaper, Notifications, Wifi };
-
-const char* WIFI_ICON[4] = {"\U000F091F", "\U000F0922", "\U000F0925", "\U000F0928"};
-
-std::string shell_quote(const std::string& s) {
-    std::string out = "'";
-    for (char c : s) {
-        if (c == '\'') out += "'\\''";
-        else out += c;
-    }
-    return out + "'";
-}
-
-// Only one launcher at a time: if one is open, close it and exit (so the key toggles).
-bool toggle_existing() {
-    std::string path = util::env_or("XDG_RUNTIME_DIR", "/tmp") + "/eclipse-launch.pid";
-    std::ifstream in(path);
+// One panel at a time. Returns true if the same panel was open (so this call just closes it).
+bool take_over(const std::string& flag) {
+    std::ifstream in(pidfile());
     pid_t         pid = 0;
-    if (in >> pid && pid > 0 && pid != getpid()) {
+    std::string   open_flag;
+    if (in >> pid) std::getline(in >> std::ws, open_flag);
+    if (pid > 0 && pid != getpid()) {
         auto comm = util::read_file("/proc/" + std::to_string(pid) + "/comm");
-        if (comm && util::trim(*comm) == "eclipse-launch" && kill(pid, SIGTERM) == 0) return true;
+        if (comm && util::trim(*comm) == "eclipse-launch" && kill(pid, SIGTERM) == 0) {
+            if (open_flag == flag) return true;
+            for (int i = 0; i < 50 && kill(pid, 0) == 0; i++) usleep(10000); // let it go first
+        }
     }
-    std::ofstream(path, std::ios::trunc) << getpid();
+    std::ofstream(pidfile(), std::ios::trunc) << getpid() << ' ' << flag << '\n';
     return false;
 }
 
-void remove_pidfile() { unlink((util::env_or("XDG_RUNTIME_DIR", "/tmp") + "/eclipse-launch.pid").c_str()); }
-
-std::vector<Item> power_items() {
-    return {
-        {"Lock", "Lock the screen", "loginctl lock-session", "", "\U000F033E", theme::lavender},
-        {"Log out", "End the Hyprland session", "hyprctl dispatch 'hl.dsp.exit()'", "", "\U000F0343", theme::blue},
-        {"Suspend", "Sleep, keeping your work open", "systemctl suspend", "", "\U000F04B2", theme::teal},
-        {"Reboot", "Restart the computer", "systemctl reboot", "", "\U000F0709", theme::peach},
-        {"Shut down", "Turn the computer off", "systemctl poweroff", "", "\U000F0425", theme::red},
-    };
+void remove_pidfile() {
+    std::ifstream in(pidfile());
+    pid_t         pid = 0;
+    if (in >> pid && pid == getpid()) unlink(pidfile().c_str());
 }
 
-std::string short_home(const std::string& p) {
-    std::string h = util::home();
-    return p.rfind(h, 0) == 0 ? "~" + p.substr(h.size()) : p;
+void usage() {
+    printf("eclipse-launch [panel] [--at X] [--output NAME]\n\n"
+           "Panels:\n"
+           "  (none)           app launcher; type ? to ask Claude\n");
+    for (auto& m : all_modes())
+        if (*m.flag) printf("  %-16s %s\n", m.flag, m.title);
+    printf("\n--at X         drop the panel down from the bar under this x position\n"
+           "--output NAME  which monitor (as in `hyprctl monitors`)\n"
+           "Run the same panel again to close it.\n");
 }
 
-// Images in the wallpaper folder (eclipse.conf: wallpaper_dir) and Eclipse's own.
-std::vector<Item> wallpaper_items() {
-    namespace fs = std::filesystem;
-    std::vector<Item> items;
-    std::string       current = expand_home(config().wallpaper);
-    for (std::string dir : {expand_home(config().wallpaper_dir), util::home() + "/.config/hypr/wallpapers"}) {
-        std::error_code         ec;
-        std::vector<fs::path>   files;
-        for (auto& e : fs::directory_iterator(dir, ec)) {
-            std::string ext = lower(e.path().extension().string());
-            if (e.is_regular_file(ec) && (ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".webp" || ext == ".bmp"))
-                files.push_back(e.path());
-        }
-        std::sort(files.begin(), files.end());
-        for (auto& f : files) {
-            fs::path canon = fs::weakly_canonical(f, ec);
-            bool     now   = canon == fs::weakly_canonical(current, ec);
-            Item     it;
-            it.title      = f.filename().string();
-            it.subtitle   = now ? "current" : short_home(f.parent_path().string());
-            it.wallpaper  = canon.string();
-            it.icon       = now ? "\U000F012C" : "\U000F02E9"; // check / image
-            it.icon_color = now ? theme::green : theme::blue;
-            if (std::none_of(items.begin(), items.end(), [&](auto& x) { return x.wallpaper == it.wallpaper; }))
-                items.push_back(std::move(it));
-        }
-    }
-    return items;
-}
+int row_h(const Item& it) { return it.kind == Kind::Header ? HEAD_H : ROW_H; }
 
-// What eclipsed has shown, newest first (it keeps the last 50 while you're logged in).
-std::vector<Item> notification_items() {
-    std::vector<Item> items;
-    std::ifstream     f(util::env_or("XDG_RUNTIME_DIR", "/tmp") + "/eclipse-notifications");
-    std::string       line;
-    auto unescape = [](const std::string& s) {
-        std::string o;
-        for (size_t i = 0; i < s.size(); i++) {
-            if (s[i] == '\\' && i + 1 < s.size()) {
-                char n = s[++i];
-                o += n == 't' ? '\t' : n == 'n' ? '\n' : n;
-            } else {
-                o += s[i];
-            }
-        }
-        return o;
-    };
-    long now = time(nullptr);
-    while (std::getline(f, line)) {
-        std::vector<std::string> col;
-        size_t start = 0, tab;
-        while ((tab = line.find('\t', start)) != std::string::npos) {
-            col.push_back(line.substr(start, tab - start));
-            start = tab + 1;
-        }
-        col.push_back(line.substr(start));
-        if (col.size() < 4) continue;
-        long        ago = now - std::atol(col[0].c_str());
-        std::string when = ago < 60 ? "now" : ago < 3600 ? std::to_string(ago / 60) + "m" : ago < 86400 ? std::to_string(ago / 3600) + "h" : std::to_string(ago / 86400) + "d";
-        std::string app = unescape(col[1]), summary = unescape(col[2]), body = unescape(col[3]);
-        std::string flat_body = body;
-        std::replace(flat_body.begin(), flat_body.end(), '\n', ' ');
-        Item it;
-        it.title      = summary.empty() ? app : summary;
-        it.subtitle   = (app.empty() ? "" : app + " · ") + when + (flat_body.empty() ? "" : " · " + flat_body);
-        it.command    = "printf '%s' " + shell_quote(summary + (body.empty() ? "" : "\n" + body)) + " | wl-copy";
-        it.icon       = "\U000F009A";
-        it.icon_color = theme::peach;
-        items.push_back(std::move(it));
-    }
-    return items;
-}
-
-// nmcli -t separates fields with ':' and escapes ':' and '\' inside them with '\'.
-std::vector<std::string> nmcli_fields(const std::string& line) {
-    std::vector<std::string> f(1);
-    for (size_t i = 0; i < line.size(); i++) {
-        if (line[i] == '\\' && i + 1 < line.size()) f.back() += line[++i];
-        else if (line[i] == ':') f.emplace_back();
-        else f.back() += line[i];
-    }
-    return f;
-}
-
-// Runs a connect command in the background and reports how it went as a notification.
-std::string wifi_cmd(const std::string& cmd, const std::string& ssid) {
-    return "if " + cmd + " >/dev/null 2>&1; then notify-send -a Wi-Fi " + shell_quote("Connected to " + ssid) +
-           "; else notify-send -u critical -a Wi-Fi " + shell_quote("Couldn't connect to " + ssid) +
-           " 'Wrong password, or the network turned it down.'; fi; pkill -USR1 -x eclipsed";
-}
-
-// Networks NetworkManager can see, strongest first, one row per name.
-std::vector<Item> wifi_items() {
-    std::vector<Item> items;
-    Item settings{"Network settings", "nmtui: hidden networks, eduroam-style logins, editing", config().network, "",
-                  "\U000F0493", theme::subtext};
-    auto radio = util::capture("nmcli radio wifi");
-    if (!radio || *radio != "enabled") {
-        items.push_back({"Turn Wi-Fi on", "", "nmcli radio wifi on; sleep 3; pkill -USR1 -x eclipsed", "", WIFI_ICON[3], theme::teal});
-        items.push_back(settings);
-        return items;
-    }
-
-    std::set<std::string> saved;
-    if (auto out = util::capture("nmcli -t -f NAME,TYPE connection show")) {
-        std::istringstream in(*out);
-        for (std::string line; std::getline(in, line);) {
-            auto f = nmcli_fields(line);
-            if (f.size() >= 2 && f[1] == "802-11-wireless") saved.insert(f[0]);
-        }
-    }
-
-    struct Net { std::string ssid, security; int signal = 0; bool in_use = false; };
-    std::vector<Net> nets;
-    if (auto out = util::capture("nmcli -t -f IN-USE,SSID,SIGNAL,SECURITY device wifi list --rescan no")) {
-        std::istringstream in(*out);
-        for (std::string line; std::getline(in, line);) {
-            auto f = nmcli_fields(line);
-            if (f.size() < 4 || f[1].empty()) continue; // hidden networks have no name
-            Net n{f[1], f[3], std::atoi(f[2].c_str()), f[0] == "*"};
-            auto it = std::find_if(nets.begin(), nets.end(), [&](auto& x) { return x.ssid == n.ssid; });
-            if (it == nets.end()) nets.push_back(n);
-            else { // the same network from several access points: keep the best
-                it->signal = std::max(it->signal, n.signal);
-                it->in_use |= n.in_use;
-            }
-        }
-    }
-    std::stable_sort(nets.begin(), nets.end(), [](auto& a, auto& b) {
-        return a.in_use != b.in_use ? a.in_use : a.signal > b.signal;
-    });
-
-    for (auto& n : nets) {
-        bool  open       = n.security.empty() || n.security == "--";
-        bool  enterprise = n.security.find("802.1X") != std::string::npos;
-        Item  it;
-        it.title      = n.ssid;
-        it.icon       = WIFI_ICON[std::clamp(n.signal / 25, 0, 3)];
-        it.icon_color = n.in_use ? theme::green : theme::teal;
-        std::string sig = std::to_string(n.signal) + "%";
-        if (n.in_use) {
-            it.subtitle = "connected · " + sig; // Enter does nothing here, so it can't knock you offline by accident
-        } else if (saved.count(n.ssid)) {
-            it.subtitle = "saved · " + sig;
-            it.command  = wifi_cmd("nmcli connection up id " + shell_quote(n.ssid), n.ssid);
-        } else if (open) {
-            it.subtitle = "open · " + sig;
-            it.command  = wifi_cmd("nmcli device wifi connect " + shell_quote(n.ssid), n.ssid);
-        } else if (enterprise) {
-            it.subtitle = "needs a username · " + sig + " · opens network settings";
-            it.command  = config().network;
-        } else {
-            it.subtitle = "password · " + sig;
-            it.ssid     = n.ssid;
-        }
-        items.push_back(std::move(it));
-    }
-    items.push_back({"Turn Wi-Fi off", "", "nmcli radio wifi off; pkill -USR1 -x eclipsed", "", "\U000F092D", theme::overlay0});
-    items.push_back(settings);
-    util::spawn("nmcli device wifi rescan"); // fresher list next time it opens
-    return items;
-}
+struct Layout {
+    double x = 0, y = 0, w = 0, h = 0; // the panel, in surface coordinates
+    double top_h = 0;                  // input line or title
+    double list_y = 0;
+};
 
 } // namespace
 
 int main(int argc, char** argv) {
-    Mode mode = Mode::Apps;
-    if (argc > 1) {
-        if (!strcmp(argv[1], "--power")) mode = Mode::Power;
-        else if (!strcmp(argv[1], "--wallpaper")) mode = Mode::Wallpaper;
-        else if (!strcmp(argv[1], "--notifications")) mode = Mode::Notifications;
-        else if (!strcmp(argv[1], "--wifi")) mode = Mode::Wifi;
-        else {
-            printf("eclipse-launch                  open the app launcher (type ? to ask Claude)\n"
-                   "eclipse-launch --power          open the power menu\n"
-                   "eclipse-launch --wallpaper      pick a wallpaper (from wallpaper_dir in eclipse.conf)\n"
-                   "eclipse-launch --notifications  recent notifications; Enter copies one\n"
-                   "eclipse-launch --wifi           pick a Wi-Fi network (asks for the password if it needs one)\n"
-                   "Run it again while it's open to close it.\n");
-            return strcmp(argv[1], "--help") && strcmp(argv[1], "-h") ? 1 : 0;
-        }
+    Mode        mode = Mode::Apps;
+    std::string flag, out_name;
+    int         at   = -1;
+    for (int i = 1; i < argc; i++) {
+        std::string a = argv[i];
+        if (a == "--help" || a == "-h") { usage(); return 0; }
+        else if (a == "--at" && i + 1 < argc) at = std::atoi(argv[++i]);
+        else if (a == "--output" && i + 1 < argc) out_name = argv[++i];
+        else if (mode_from_flag(a, mode)) flag = a;
+        else { fprintf(stderr, "eclipse-launch: unknown option %s\n\n", a.c_str()); usage(); return 1; }
     }
-    const bool power = mode == Mode::Power;
-    if (toggle_existing()) return 0;
+    util::ensure_path();
+    if (take_over(flag)) return 0;
     config().load();
 
     sigset_t mask;
@@ -274,233 +106,406 @@ int main(int argc, char** argv) {
 
     Client client;
     if (!client.connect()) { remove_pidfile(); return 1; }
+    Output* output = nullptr;
+    for (auto& o : client.outputs)
+        if (o->name == out_name) output = o.get();
 
-    History           history;
-    std::vector<App>  apps;
-    std::vector<Item> fixed; // power, wallpaper and notification lists
-    if (mode == Mode::Apps) {
-        apps = load_apps();
-        // Settings live in plain files; these open them in your editor.
-        apps.push_back({"eclipse-settings", "Eclipse settings", "", "Bar widgets, wallpaper, clock and commands",
-                        "settings config preferences bar widgets", config().editor + " " + shell_quote(Config::path()), false});
-        apps.push_back({"hyprland-settings", "Hyprland settings", "", "Keybinds, window rules, look and autostart",
-                        "settings config keybinds binds", config().editor + " " + shell_quote(util::home() + "/.config/hypr"), false});
-    } else if (mode == Mode::Power) fixed = power_items();
-    else if (mode == Mode::Wallpaper) fixed = wallpaper_items();
-    else if (mode == Mode::Wifi) fixed = wifi_items();
-    else fixed = notification_items();
-
-    std::vector<Item> results;
-    std::string       query;
-    std::string       pw_ssid; // Wi-Fi: typing the password for this network
+    Panel p;
+    p.mode = mode;
+    std::vector<Item> rows;
     int               selected = 0, scroll = 0;
-    bool              running  = true;
+    Layout            L;
 
-    auto refilter = [&] {
-        results.clear();
-        if (!pw_ssid.empty()) {
-            Item it{"Connect to " + pw_ssid, query.empty() ? "type the password · Esc goes back" : "Enter to connect", "", "",
-                    "\U000F033E", theme::lavender};
-            it.submit_password = true;
-            results.push_back(it);
-        } else if (mode != Mode::Apps) {
-            std::string q = lower(util::trim(query));
-            for (auto& it : fixed)
-                if (lower(it.title + " " + it.subtitle).find(q) != std::string::npos) results.push_back(it);
-        } else if (!query.empty() && query[0] == '?') {
-            std::string prompt = util::trim(query.substr(1));
-            results.push_back({"Ask Claude", prompt.empty() ? "Type what you want done, e.g. ? download the Arch ISO"
-                                                            : prompt,
-                               prompt.empty() ? "" : config().claude + " " + shell_quote(prompt), "",
-                               "\U000F0674", theme::peach});
-        } else {
-            std::string q = lower(util::trim(query));
-            std::vector<std::pair<int, const App*>> scored;
-            for (auto& a : apps)
-                if (int s = score(a, q)) scored.push_back({s + history.count(a.id) * 25, &a});
-            std::stable_sort(scored.begin(), scored.end(), [](auto& x, auto& y) {
-                if (x.first != y.first) return x.first > y.first;
-                return lower(x.second->name) < lower(y.second->name);
-            });
-            for (auto& [s, a] : scored) {
-                std::string cmd = a->terminal ? config().terminal + " " + a->exec : a->exec;
-                results.push_back({a->name, a->comment.empty() ? a->generic : a->comment, cmd, a->id});
-            }
-            if (!q.empty()) // always offer Claude as the last option
-                results.push_back({"Ask Claude", util::trim(query), config().claude + " " + shell_quote(util::trim(query)),
-                                   "", "\U000F0674", theme::peach});
-        }
-        selected = 0;
-        scroll   = 0;
+    auto first_selectable = [&](int from, int dir) {
+        for (int i = from; i >= 0 && i < (int)rows.size(); i += dir)
+            if (rows[i].selectable()) return i;
+        return -1;
     };
-    refilter();
-
-    auto launch = [&](const Item& it) {
-        if (!it.ssid.empty()) { // ask for the password in the same box
-            pw_ssid = it.ssid;
-            query.clear();
-            refilter();
-            return;
+    auto refresh = [&] {
+        if (p.changed) {
+            p.items   = build_items(p);
+            p.changed = false;
         }
-        if (it.submit_password) {
-            if (query.empty()) return;
-            util::spawn(wifi_cmd("nmcli device wifi connect " + shell_quote(pw_ssid) + " password " + shell_quote(query), pw_ssid));
-            running = false;
-            return;
+        rows = filter_items(p);
+        if (selected >= (int)rows.size() || selected < 0 || !rows[selected].selectable()) {
+            int s = first_selectable(std::min(selected, (int)rows.size() - 1), -1);
+            selected = s >= 0 ? s : std::max(0, first_selectable(0, 1));
         }
-        if (!it.wallpaper.empty()) { // eclipsed sees eclipse.conf change and redraws
-            if (!config_set("wallpaper", it.wallpaper)) fprintf(stderr, "eclipse: couldn't write %s\n", Config::path().c_str());
-            util::spawn("pkill -USR2 -x eclipsed");
-            running = false;
-            return;
-        }
-        if (it.command.empty()) return;
-        if (!it.history_id.empty()) history.bump(it.history_id);
-        util::spawn(it.command);
-        running = false;
+        if (scroll > selected) scroll = 0;
     };
+    Mode last_mode = p.mode;
+    auto after_change = [&] { // a row may have switched panels or changed the list
+        if (p.mode != last_mode) { selected = 0; scroll = 0; last_mode = p.mode; }
+        refresh();
+    };
+    refresh();
+    selected = std::max(0, first_selectable(0, 1));
 
     LayerSurface::Config cfg;
-    cfg.layer    = ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY;
-    cfg.anchor   = 0; // centred
-    cfg.width    = WIDTH;
-    cfg.height   = INPUT_H + PAD + (power ? 5 : ROWS) * ROW_H + PAD;
-    cfg.keyboard = ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_EXCLUSIVE;
-    cfg.ns       = "eclipse-launcher";
+    cfg.layer     = ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY;
+    cfg.anchor    = ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP | ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM |
+                 ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT | ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT;
+    cfg.exclusive = -1; // the whole screen, so a click anywhere outside the panel closes it
+    cfg.keyboard  = ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_EXCLUSIVE;
+    cfg.ns        = "eclipse-launcher";
+    cfg.output    = output;
     LayerSurface surf(client, cfg);
-    const int    visible = power ? 5 : ROWS;
 
-    surf.on_draw = [&](cairo_t* cr, int w, int h) {
-        draw::fill_rounded(cr, 0, 0, w, h, 14, theme::hex(0x1e1e2e, 0.97));
-        draw::rounded_rect(cr, 0.5, 0.5, w - 1, h - 1, 14);
-        draw::color(cr, theme::lavender);
-        cairo_set_line_width(cr, 1.5);
+    // ---------------------------------------------------------------- layout
+    auto has_input = [&] { return mode_info(p.mode).search || !p.pw_ssid.empty(); };
+    auto list_height = [&] {
+        if (p.mode == Mode::Calendar) return 30.0 + 6 * CAL_CELL_H + 34;
+        if (rows.empty()) return (double)ROW_H;
+        double h = 0;
+        for (auto& r : rows) h += row_h(r);
+        return std::min(h, (double)MAX_LIST_H);
+    };
+    auto layout = [&](int sw, int sh) {
+        const auto& info = mode_info(p.mode);
+        L.w     = info.width;
+        L.top_h = has_input() ? INPUT_H : TITLE_H;
+        L.h     = L.top_h + PAD + list_height() + PAD;
+        if (at >= 0) {
+            L.x = std::clamp((double)at - L.w / 2, 12.0, std::max(12.0, sw - L.w - 12));
+            L.y = BAR_BOTTOM;
+        } else {
+            L.x = std::round((sw - L.w) / 2);
+            L.y = std::max((double)BAR_BOTTOM, std::round(sh * 0.18));
+        }
+        L.list_y = L.y + L.top_h + PAD;
+    };
+    // keep the selected row on screen
+    auto ensure_visible = [&] {
+        if (selected < scroll) scroll = selected;
+        for (;;) {
+            double h = 0;
+            for (int i = scroll; i <= selected && i < (int)rows.size(); i++) h += row_h(rows[i]);
+            if (h <= MAX_LIST_H || scroll >= selected) break;
+            scroll++;
+        }
+    };
+    // which row is at surface y (or -1)
+    auto row_at = [&](double y) {
+        double ry = L.list_y;
+        for (int i = scroll; i < (int)rows.size(); i++) {
+            double h = row_h(rows[i]);
+            if (ry + h > L.list_y + MAX_LIST_H + 0.5) break;
+            if (y >= ry && y < ry + h) return i;
+            ry += h;
+        }
+        return -1;
+    };
+    auto slider_track = [&](double& tx, double& tw) {
+        tx = L.x + 150;
+        tw = L.w - 150 - 64;
+    };
+
+    // ---------------------------------------------------------------- drawing
+    auto draw_switch = [](cairo_t* cr, double x, double cy, bool on) {
+        draw::fill_rounded(cr, x, cy - 10, 36, 20, 10, on ? theme::lavender : theme::surface1);
+        cairo_arc(cr, on ? x + 26 : x + 10, cy, 7, 0, 2 * M_PI);
+        draw::color(cr, on ? theme::crust : theme::overlay0);
+        cairo_fill(cr);
+    };
+
+    auto draw_calendar = [&](cairo_t* cr) {
+        time_t now = time(nullptr);
+        tm     t;
+        localtime_r(&now, &t);
+        int today_d = t.tm_mday, today_m = t.tm_mon, today_y = t.tm_year;
+        tm  first{};
+        first.tm_year  = t.tm_year;
+        first.tm_mon   = t.tm_mon + p.cal_offset;
+        first.tm_mday  = 1;
+        first.tm_isdst = -1;
+        mktime(&first); // normalises month/year and fills in the weekday
+        tm last = first;
+        last.tm_mon += 1;
+        last.tm_mday = 0;
+        mktime(&last);
+        int days = last.tm_mday, start = (first.tm_wday + 6) % 7; // Monday first
+
+        double gx = L.x + (L.w - 7 * CAL_CELL_W) / 2, y = L.list_y;
+        const char* wd[] = {"Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"};
+        for (int i = 0; i < 7; i++) {
+            int tw, th;
+            draw::measure(wd[i], {theme::font, theme::overlay0}, tw, th);
+            draw::text_vcenter(cr, gx + i * CAL_CELL_W + (CAL_CELL_W - tw) / 2.0, y + 14, wd[i], {theme::font, i >= 5 ? theme::peach : theme::overlay0});
+        }
+        y += 30;
+        for (int d = 1; d <= days; d++) {
+            int    cell = start + d - 1, col = cell % 7, row = cell / 7;
+            double cx = gx + col * CAL_CELL_W, cy = y + row * CAL_CELL_H;
+            bool   is_today = d == today_d && first.tm_mon == today_m && first.tm_year == today_y;
+            std::string s = std::to_string(d);
+            int    tw, th;
+            draw::measure(s, {is_today ? theme::font_bold : theme::font}, tw, th);
+            if (is_today) draw::fill_rounded(cr, cx + 4, cy + 3, CAL_CELL_W - 8, CAL_CELL_H - 6, 8, theme::lavender);
+            draw::text_vcenter(cr, cx + (CAL_CELL_W - tw) / 2.0, cy + CAL_CELL_H / 2.0, s,
+                               {is_today ? theme::font_bold : theme::font, is_today ? theme::crust : col >= 5 ? theme::peach : theme::text});
+        }
+        char buf[64];
+        strftime(buf, sizeof buf, "Today: %A %d %B", &t);
+        draw::text_vcenter(cr, L.x + 18, L.list_y + 30 + 6 * CAL_CELL_H + 17, buf, {theme::font, theme::subtext});
+    };
+
+    surf.on_draw = [&](cairo_t* cr, int sw, int sh) {
+        layout(sw, sh);
+        ensure_visible();
+        if (at < 0) { // the launcher dims what's behind it a little
+            draw::color(cr, theme::hex(0x11111b, 0.25));
+            cairo_paint(cr);
+        }
+        draw::fill_rounded(cr, L.x, L.y, L.w, L.h, 14, theme::hex(0x1e1e2e, 0.97));
+        draw::rounded_rect(cr, L.x + 0.5, L.y + 0.5, L.w - 1, L.h - 1, 14);
+        draw::color(cr, at < 0 ? theme::lavender : theme::surface1);
+        cairo_set_line_width(cr, at < 0 ? 1.5 : 1);
         cairo_stroke(cr);
 
-        // input line
-        const double icy = INPUT_H / 2.0 + 4;
-        draw::text_vcenter(cr, 20, icy, !pw_ssid.empty() ? "\U000F033E" : mode == Mode::Power ? "\U000F0425" : mode == Mode::Wallpaper ? "\U000F02F9" : mode == Mode::Notifications ? "\U000F009A" : mode == Mode::Wifi ? WIFI_ICON[3] : "", {theme::font_big, theme::lavender});
-        if (query.empty()) {
-            std::string placeholder = !pw_ssid.empty() ? "Password for " + pw_ssid
-                                    : mode == Mode::Power ? "Power"
-                                    : mode == Mode::Wallpaper ? "Pick a wallpaper"
-                                    : mode == Mode::Notifications ? "Notifications (Enter copies one)"
-                                    : mode == Mode::Wifi ? "Wi-Fi"
-                                    : "Search apps, or type ? to ask Claude";
-            draw::text_vcenter(cr, 48, icy, placeholder, {theme::font_big, theme::overlay0, w - 70});
-        } else {
-            std::string shown = query;
-            if (!pw_ssid.empty()) { // never draw the password itself
-                shown.clear();
-                for (unsigned char c : query)
-                    if ((c & 0xC0) != 0x80) shown += "•";
+        // top line: search box, or the panel's title
+        const auto& info = mode_info(p.mode);
+        const double icy = L.y + L.top_h / 2.0 + 2;
+        if (has_input()) {
+            draw::text_vcenter(cr, L.x + 20, icy, p.pw_ssid.empty() ? info.icon : icon::lock, {theme::font_big, theme::lavender});
+            if (p.query.empty()) {
+                std::string ph = !p.pw_ssid.empty() ? "Password for " + p.pw_ssid : info.title;
+                draw::text_vcenter(cr, L.x + 48, icy, ph, {theme::font_big, theme::overlay0, (int)L.w - 70});
+            } else {
+                std::string shown = p.query;
+                if (!p.pw_ssid.empty()) { // never draw the password itself
+                    shown.clear();
+                    for (unsigned char c : p.query)
+                        if ((c & 0xC0) != 0x80) shown += "•";
+                }
+                int tw = draw::text_vcenter(cr, L.x + 48, icy, shown, {theme::font_big, theme::text, (int)L.w - 70});
+                draw::fill_rounded(cr, L.x + 48 + tw + 2, icy - 9, 2, 18, 1, theme::lavender); // caret
             }
-            int tw = draw::text_vcenter(cr, 48, icy, shown, {theme::font_big, theme::text, w - 70});
-            draw::fill_rounded(cr, 48 + tw + 2, icy - 9, 2, 18, 1, theme::lavender); // caret
+        } else {
+            std::string title = info.title;
+            if (p.mode == Mode::Calendar) {
+                time_t now = time(nullptr);
+                tm     m;
+                localtime_r(&now, &m);
+                m.tm_mday = 1;
+                m.tm_mon += p.cal_offset;
+                m.tm_isdst = -1;
+                mktime(&m);
+                char buf[64];
+                strftime(buf, sizeof buf, "%B %Y", &m);
+                title = buf;
+                // month arrows on the right
+                draw::text_vcenter(cr, L.x + L.w - 64, icy, icon::left, {theme::font_big, theme::subtext});
+                draw::text_vcenter(cr, L.x + L.w - 34, icy, icon::right, {theme::font_big, theme::subtext});
+            }
+            draw::text_vcenter(cr, L.x + 18, icy, info.icon, {theme::font_big, theme::lavender});
+            draw::text_vcenter(cr, L.x + 46, icy, title, {theme::font_bold, theme::text});
         }
-        cairo_rectangle(cr, 14, INPUT_H + 2, w - 28, 1);
+        cairo_rectangle(cr, L.x + 14, L.y + L.top_h + 1, L.w - 28, 1);
         draw::color(cr, theme::surface0);
         cairo_fill(cr);
 
-        if (results.empty()) {
-            const char* msg = !query.empty() ? "Nothing matches."
-                            : mode == Mode::Notifications ? "No notifications yet."
-                            : mode == Mode::Wallpaper ? "No images found. Set wallpaper_dir in eclipse.conf."
-                            : "Nothing matches.";
-            draw::text(cr, 22, INPUT_H + PAD + 12, msg, {theme::font, theme::overlay0});
+        if (p.mode == Mode::Calendar) { draw_calendar(cr); return; }
+        if (rows.empty()) {
+            draw::text_vcenter(cr, L.x + 22, L.list_y + ROW_H / 2.0, p.query.empty() ? "Nothing here yet." : "Nothing matches.",
+                               {theme::font, theme::overlay0});
             return;
         }
-        for (int i = 0; i < visible && scroll + i < (int)results.size(); i++) {
-            const Item& it  = results[scroll + i];
-            double      y   = INPUT_H + PAD + i * ROW_H;
-            bool        sel = scroll + i == selected;
-            if (sel) draw::fill_rounded(cr, 8, y + 2, w - 16, ROW_H - 4, 9, theme::surface0);
-            double x = 22;
-            if (it.icon) {
-                draw::text_vcenter(cr, x, y + ROW_H / 2.0, it.icon, {theme::font_big, it.icon_color});
-                x += 28;
+
+        cairo_save(cr);
+        cairo_rectangle(cr, L.x, L.list_y, L.w, MAX_LIST_H);
+        cairo_clip(cr);
+        double y = L.list_y;
+        for (int i = scroll; i < (int)rows.size() && y < L.list_y + MAX_LIST_H; i++) {
+            const Item& it  = rows[i];
+            const int   h   = row_h(it);
+            const double cy = y + h / 2.0;
+            if (it.kind == Kind::Header) {
+                draw::text_vcenter(cr, L.x + 18, cy + 3, it.title, {theme::font_bold, theme::overlay0});
+                y += h;
+                continue;
             }
-            int nw = draw::text_vcenter(cr, x, y + ROW_H / 2.0, it.title,
-                                        {sel ? theme::font_bold : theme::font, sel ? theme::text : theme::subtext, 240});
-            if (!it.subtitle.empty())
-                draw::text_vcenter(cr, x + nw + 14, y + ROW_H / 2.0, it.subtitle,
-                                   {theme::font, theme::overlay0, (int)(w - x - nw - 40)});
+            bool sel = i == selected && it.selectable();
+            if (sel) draw::fill_rounded(cr, L.x + 8, y + 2, L.w - 16, h - 4, 9, theme::surface0);
+            double x = L.x + 20;
+            if (it.icon) {
+                draw::text_vcenter(cr, x, cy, it.icon, {theme::font_big, it.icon_color});
+                x += 30;
+            }
+            if (it.kind == Kind::Slider) {
+                draw::text_vcenter(cr, x, cy, it.title, {sel ? theme::font_bold : theme::font, theme::text, 100});
+                double tx, tw;
+                slider_track(tx, tw);
+                double fill = tw * it.value / 100.0;
+                draw::fill_rounded(cr, tx, cy - 3, tw, 6, 3, theme::surface1);
+                draw::fill_rounded(cr, tx, cy - 3, std::max(6.0, fill), 6, 3, theme::lavender);
+                cairo_arc(cr, tx + fill, cy, sel ? 8 : 7, 0, 2 * M_PI);
+                draw::color(cr, theme::text);
+                cairo_fill(cr);
+                draw::text_vcenter(cr, tx + tw + 14, cy, std::to_string(it.value) + "%", {theme::font, theme::subtext});
+                y += h;
+                continue;
+            }
+            int right = it.kind == Kind::Toggle ? 60 : 16; // room for the switch
+            int nw = draw::text_vcenter(cr, x, cy, it.title,
+                                        {sel || it.kind == Kind::Info ? theme::font_bold : theme::font,
+                                         sel || it.kind == Kind::Info ? theme::text : theme::subtext,
+                                         std::min(280, (int)(L.x + L.w - right - x))});
+            if (!it.subtitle.empty()) {
+                int room = (int)(L.x + L.w - right - (x + nw + 12));
+                if (room > 30) draw::text_vcenter(cr, x + nw + 12, cy, it.subtitle, {theme::font, theme::overlay0, room});
+            }
+            if (it.kind == Kind::Toggle) draw_switch(cr, L.x + L.w - 54, cy, it.on);
+            y += h;
         }
+        cairo_restore(cr);
     };
 
-    auto move = [&](int d) {
-        if (results.empty()) return;
-        selected = std::clamp(selected + d, 0, (int)results.size() - 1);
-        if (selected < scroll) scroll = selected;
-        if (selected >= scroll + visible) scroll = selected - visible + 1;
+    // ---------------------------------------------------------------- actions
+    auto activate = [&](int i) {
+        if (i < 0 || i >= (int)rows.size()) return;
+        Item it = rows[i]; // copy: the row list may be rebuilt underneath us
+        if (it.kind == Kind::Toggle) {
+            if (it.toggle) it.toggle(!it.on);
+            p.rebuild();
+        } else if (it.kind == Kind::Action) {
+            if (it.run) {
+                if (!it.run()) p.running = false;
+            } else if (!it.command.empty()) {
+                if (!it.history_id.empty()) p.history.bump(it.history_id);
+                util::spawn(it.command);
+                p.running = false;
+            }
+        }
+        if (p.running) after_change();
         surf.request_redraw();
     };
+    auto nudge = [&](int i, int delta) { // sliders
+        if (i < 0 || i >= (int)rows.size() || rows[i].kind != Kind::Slider) return false;
+        rows[i].value = std::clamp(rows[i].value + delta, 0, 100);
+        if (rows[i].set) rows[i].set(rows[i].value);
+        surf.request_redraw();
+        return true;
+    };
+    auto move = [&](int d) {
+        if (rows.empty()) return;
+        int s = first_selectable(std::clamp(selected + d, 0, (int)rows.size() - 1), d > 0 ? 1 : -1);
+        if (s < 0) s = first_selectable(std::clamp(selected + d, 0, (int)rows.size() - 1), d > 0 ? -1 : 1);
+        if (s >= 0) selected = s;
+        surf.request_redraw();
+    };
+    auto month = [&](int d) { p.cal_offset += d; surf.request_redraw(); };
 
     surf.on_key = [&](xkb_keysym_t sym, const std::string& utf8, bool ctrl) {
+        const bool typing = has_input();
         switch (sym) {
             case XKB_KEY_Escape:
-                if (!pw_ssid.empty()) { // back to the network list
-                    pw_ssid.clear();
-                    query.clear();
-                    break;
-                }
-                running = false;
+                if (!p.pw_ssid.empty()) { p.pw_ssid.clear(); p.query.clear(); break; }
+                p.running = false;
                 return;
             case XKB_KEY_Return:
-            case XKB_KEY_KP_Enter:
-                if (!results.empty()) launch(results[selected]);
-                surf.request_redraw();
-                return;
+            case XKB_KEY_KP_Enter: activate(selected); return;
             case XKB_KEY_Up:
             case XKB_KEY_ISO_Left_Tab: move(-1); return;
             case XKB_KEY_Down:
             case XKB_KEY_Tab: move(1); return;
-            case XKB_KEY_Page_Up: move(-visible); return;
-            case XKB_KEY_Page_Down: move(visible); return;
+            case XKB_KEY_Page_Up: move(-8); return;
+            case XKB_KEY_Page_Down: move(8); return;
+            case XKB_KEY_Left:
+            case XKB_KEY_Right: {
+                int d = sym == XKB_KEY_Left ? -1 : 1;
+                if (p.mode == Mode::Calendar) month(d);
+                else nudge(selected, 5 * d);
+                return;
+            }
+            case XKB_KEY_Home:
+                if (p.mode == Mode::Calendar) { p.cal_offset = 0; surf.request_redraw(); }
+                return;
+            case XKB_KEY_Delete:
+                if (selected < (int)rows.size() && rows[selected].remove) { rows[selected].remove(); after_change(); surf.request_redraw(); }
+                return;
+            case XKB_KEY_space:
+                if (!typing) { activate(selected); return; }
+                p.query += " ";
+                break;
             case XKB_KEY_BackSpace:
-                if (ctrl) query.clear();
+                if (!typing) return;
+                if (ctrl) p.query.clear();
                 else {
-                    while (!query.empty() && (query.back() & 0xC0) == 0x80) query.pop_back(); // UTF-8 tail bytes
-                    if (!query.empty()) query.pop_back();
+                    while (!p.query.empty() && (p.query.back() & 0xC0) == 0x80) p.query.pop_back(); // UTF-8 tail bytes
+                    if (!p.query.empty()) p.query.pop_back();
                 }
                 break;
             default:
-                if (ctrl && (sym == XKB_KEY_u || sym == XKB_KEY_U)) query.clear();
-                else if (ctrl && (sym == XKB_KEY_n || sym == XKB_KEY_j)) { move(1); return; }
-                else if (ctrl && (sym == XKB_KEY_p || sym == XKB_KEY_k)) { move(-1); return; }
-                else if (!ctrl && !utf8.empty() && (unsigned char)utf8[0] >= 0x20 && utf8[0] != 0x7f) query += utf8;
-                else return;
+                if (ctrl && (sym == XKB_KEY_n || sym == XKB_KEY_j)) { move(1); return; }
+                if (ctrl && (sym == XKB_KEY_p || sym == XKB_KEY_k)) { move(-1); return; }
+                if (ctrl && (sym == XKB_KEY_u || sym == XKB_KEY_U) && typing) { p.query.clear(); break; }
+                if (typing && !ctrl && !utf8.empty() && (unsigned char)utf8[0] >= 0x20 && utf8[0] != 0x7f) { p.query += utf8; break; }
+                return;
         }
-        refilter();
+        selected = 0;
+        scroll   = 0;
+        refresh();
         surf.request_redraw();
     };
-    surf.on_motion = [&](double, double y) {
-        int row = (int)((y - INPUT_H - PAD) / ROW_H);
-        if (y > INPUT_H + PAD && row >= 0 && row < visible && scroll + row < (int)results.size() && scroll + row != selected) {
-            selected = scroll + row;
-            surf.request_redraw();
-        }
-    };
-    surf.on_click = [&](uint32_t button, double, double y) {
-        int row = (int)((y - INPUT_H - PAD) / ROW_H);
-        if (button == BTN_LEFT && y > INPUT_H + PAD && row >= 0 && scroll + row < (int)results.size())
-        {
-            launch(results[scroll + row]);
-            surf.request_redraw();
-        }
-    };
-    surf.on_scroll         = [&](int dir, double, double) { move(dir); };
-    surf.on_keyboard_leave = [&] { running = false; }; // clicked elsewhere
-    surf.on_closed         = [&] { running = false; };
 
-    while (running) {
+    surf.on_motion = [&](double x, double y) {
+        if (x < L.x || x >= L.x + L.w) return;
+        int i = row_at(y);
+        if (i >= 0 && rows[i].selectable() && i != selected) {
+            selected = i;
+            surf.request_redraw();
+        }
+    };
+    surf.on_click = [&](uint32_t button, double x, double y) {
+        if (x < L.x || x >= L.x + L.w || y < L.y || y >= L.y + L.h) { p.running = false; return; } // clicked outside
+        if (button != BTN_LEFT) return;
+        if (p.mode == Mode::Calendar) {
+            if (y < L.y + L.top_h) {
+                if (x >= L.x + L.w - 70 && x < L.x + L.w - 42) month(-1);
+                else if (x >= L.x + L.w - 42) month(1);
+                else { p.cal_offset = 0; surf.request_redraw(); }
+            }
+            return;
+        }
+        int i = row_at(y);
+        if (i < 0 || !rows[i].selectable()) return;
+        selected = i;
+        if (rows[i].kind == Kind::Slider) {
+            double tx, tw;
+            slider_track(tx, tw);
+            if (x >= tx - 10 && x <= tx + tw + 10) {
+                int v = (int)std::lround(std::clamp((x - tx) / tw, 0.0, 1.0) * 100);
+                nudge(i, v - rows[i].value);
+            }
+            return;
+        }
+        activate(i);
+    };
+    surf.on_scroll = [&](int dir, double x, double y) {
+        if (x < L.x || x >= L.x + L.w || y < L.y || y >= L.y + L.h) return;
+        if (p.mode == Mode::Calendar) { month(dir); return; }
+        int i = row_at(y);
+        if (i >= 0 && rows[i].kind == Kind::Slider) { nudge(i, dir > 0 ? -5 : 5); return; }
+        // the wheel scrolls the list
+        int last = (int)rows.size() - 1;
+        scroll   = std::clamp(scroll + dir, 0, std::max(0, last));
+        double h = 0;
+        for (int k = scroll; k <= last; k++) h += row_h(rows[k]);
+        while (scroll > 0 && h < MAX_LIST_H) h += row_h(rows[--scroll]); // don't scroll past the end
+        if (selected < scroll) selected = std::max(0, first_selectable(scroll, 1));
+        surf.request_redraw();
+    };
+    surf.on_keyboard_leave = [&] { p.running = false; };
+    surf.on_closed         = [&] { p.running = false; };
+
+    while (p.running) {
         client.before_poll();
         pollfd fds[3] = {{client.fd(), POLLIN, 0}, {client.repeat_fd(), POLLIN, 0}, {sig_fd, POLLIN, 0}};
         if (poll(fds, 3, -1) < 0 && errno != EINTR) break;
         client.after_poll(fds[0].revents & POLLIN);
         if (fds[0].revents & (POLLERR | POLLHUP)) break;
         if (fds[1].revents & POLLIN) client.on_repeat_timer();
-        if (fds[2].revents & POLLIN) running = false;
+        if (fds[2].revents & POLLIN) p.running = false;
     }
     remove_pidfile();
     return 0;

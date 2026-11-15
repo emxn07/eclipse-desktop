@@ -30,6 +30,8 @@ class Notifier {
     int  unread() const { return m_unread; }
     void mark_read();              // the history was opened
     void clear_history();
+    // Show a notification from eclipsed itself (timeout_ms 0: stays until clicked)
+    void post(const std::string& app, const std::string& summary, const std::string& body, int timeout_ms);
     std::function<void()> on_change; // bell state changed
 
     // History lives at $XDG_RUNTIME_DIR/eclipse-notifications for `eclipse-launch --notifications`
@@ -60,6 +62,7 @@ class Notifier {
     void click(uint32_t button, double y);
     void remove(uint32_t id, uint32_t reason);
     void save_history() const;
+    void save_state() const; // $XDG_RUNTIME_DIR/eclipse-state, read by the panels
     void changed() { if (on_change) on_change(); }
 
     static constexpr int WIDTH = 380, GAP = 8, MAX_SHOWN = 4, HISTORY = 50;

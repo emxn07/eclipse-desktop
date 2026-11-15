@@ -6,7 +6,7 @@
 struct Config {
     // commands
     std::string terminal     = "foot";   // must accept a command after it, like `foot btop`
-    std::string editor       = "foot nvim";
+    std::string editor       = "";        // empty: the first text editor that's installed
     std::string launcher     = "eclipse-launch";
     std::string claude       = "foot --app-id eclipse-claude claude";
     std::string system_mon   = "foot --app-id eclipse-float btop";
@@ -19,8 +19,7 @@ struct Config {
                                "actcheckbox=black,magenta;entry=white,black;disentry=gray,black;label=white,black;"
                                "helpline=white,black;roottext=white,black;emptyscale=,black;fullscale=,magenta' nmtui";
     std::string bluetooth    = "foot --app-id eclipse-float bluetoothctl";
-    std::string audio        = "pavucontrol";
-    std::string clipboard    = "~/.config/hypr/scripts/clipboard.sh";
+    std::string audio        = "";        // empty: pwvucontrol or pavucontrol
     std::string power_menu   = "eclipse-launch --power";
 
     // look
@@ -34,6 +33,7 @@ struct Config {
     int         notify_timeout_ms     = 5000;
 
     void load();
+    void fill_in_defaults();
     static std::string path();
 };
 

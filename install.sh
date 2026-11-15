@@ -49,8 +49,10 @@ packages=(
     # the desktop (eclipsed draws the wallpaper itself, so no hyprpaper)
     hyprland hyprlock hypridle hyprpicker polkit-gnome xdg-desktop-portal-hyprland
     foot fuzzel ttf-jetbrains-mono-nerd
-    # tools the binds and bar use
-    grim slurp swappy wl-clipboard cliphist libnotify brightnessctl playerctl wireplumber pavucontrol btop networkmanager thunar
+    # what the bar, panels and keys use
+    grim slurp swappy wl-clipboard cliphist libnotify brightnessctl playerctl wireplumber libpulse pavucontrol
+    btop networkmanager bluez bluez-utils blueman power-profiles-daemon hyprsunset wf-recorder
+    unicode-emoji noto-fonts-emoji gnome-keyring thunar nano
 )
 if [ "$do_packages" -eq 1 ]; then
     say "Checking packages"
@@ -61,6 +63,20 @@ if [ "$do_packages" -eq 1 ]; then
     done
     say "Installing anything missing (sudo will ask for your password)"
     sudo pacman -S --needed --noconfirm "${available[@]}"
+
+    # Services the panels talk to. NetworkManager is left alone: if you use something
+    # else for networking, turning it on could fight with that.
+    services=(bluetooth)
+    if pacman -Qi tlp >/dev/null 2>&1; then
+        warn "TLP is installed, so power-profiles-daemon is left off (they conflict); the battery panel won't offer power modes"
+    else
+        services+=(power-profiles-daemon)
+    fi
+    for svc in "${services[@]}"; do
+        systemctl is-enabled "$svc" >/dev/null 2>&1 || { sudo systemctl enable --now "$svc" && say "Turned on $svc"; }
+    done
+    systemctl is-active NetworkManager >/dev/null 2>&1 ||
+        warn "NetworkManager isn't running, so the Wi-Fi panel can't list networks (sudo systemctl enable --now NetworkManager)"
 fi
 
 # ------------------------------------------------------------------ build the shell
@@ -91,14 +107,41 @@ if [ -d "$cfg/hypr.eclipse" ]; then
     mv "$cfg/hypr.eclipse" "$cfg/hypr.eclipse.bak-$stamp"
     say "Previous Eclipse config saved as hypr.eclipse.bak-$stamp"
 fi
+mkdir -p "$cfg"
 cp -r "$here/dots/hypr" "$cfg/hypr.eclipse"
 chmod +x "$cfg/hypr.eclipse/scripts/"*.sh
 mkdir -p "$cfg/eclipse"
 [ -f "$cfg/eclipse/eclipse.conf" ] || cp "$here/dots/eclipse/eclipse.conf" "$cfg/eclipse/eclipse.conf"
+
+# Personal files: written once, never overwritten by an update
+if [ ! -f "$cfg/eclipse/user.lua" ]; then
+    layout="$(localectl status 2>/dev/null | sed -n 's/.*X11 Layout: *//p' | cut -d, -f1)"
+    variant="$(localectl status 2>/dev/null | sed -n 's/.*X11 Variant: *//p' | cut -d, -f1)"
+    cat > "$cfg/eclipse/user.lua" <<LUA
+-- Your personal settings. Anything here overrides ~/.config/hypr/variables.lua,
+-- and Eclipse updates never touch this file. Reload with SUPER + SHIFT + R.
+return {
+    keyboardLayout  = "${layout:-us}",   -- run: localectl list-x11-keymap-layouts
+    keyboardVariant = "${variant}",
+    -- browser      = "firefox",
+    -- editor       = "code",
+    -- cursorTheme  = "Bibata-Modern-Classic",
+}
+LUA
+    say "Keyboard layout: ${layout:-us} (change it in ~/.config/eclipse/user.lua)"
+fi
+if [ ! -f "$cfg/eclipse/hyprland.lua" ]; then
+    cat > "$cfg/eclipse/hyprland.lua" <<'LUA'
+-- Extra Hyprland settings just for this computer. Eclipse updates never touch this file.
+-- Every screen already gets its best mode automatically. To set one up yourself, run
+-- `hyprctl monitors` for its name and add a line like:
+-- hl.monitor({ output = "HDMI-A-1", mode = "2560x1440@144", position = "1920x0", scale = 1 })
+LUA
+fi
 say "Eclipse config installed at ~/.config/hypr.eclipse"
 
 # ------------------------------------------------------------------ Claude Code
-if ! command -v claude >/dev/null && [ ! -x "$bin/claude" ]; then
+if [ -t 0 ] && ! command -v claude >/dev/null && [ ! -x "$bin/claude" ]; then
     read -r -p "Install Claude Code (needed for SUPER + A and '?' in the launcher)? [Y/n] " yn
     if [[ ! "$yn" =~ ^[Nn] ]]; then
         curl -fsSL https://claude.ai/install.sh | bash
@@ -113,12 +156,14 @@ else
     say "Not switching. Run 'eclipse-switch eclipse' when you're ready."
 fi
 
+old="$(ls -d "$cfg"/hypr.noctalia "$cfg"/hypr.caelestia "$cfg"/hypr.previous 2>/dev/null | head -1 | sed 's#.*/hypr\.##' || true)"
 cat <<EOF
 
-Done.
-  Active setup: $("$bin/eclipse-switch" | head -1 | sed 's/^Active: //')
-  Switch any time, without logging out:
-    eclipse-switch eclipse --now
-    eclipse-switch $(ls -d "$cfg"/hypr.noctalia* "$cfg"/hypr.caelestia* "$cfg"/hypr.previous* 2>/dev/null | head -1 | sed 's#.*/hypr\.##') --now
-  If ~/.local/bin isn't on your PATH, add it so eclipse-switch works in your terminal.
+Done. Active setup: $("$bin/eclipse-switch" | head -1 | sed 's/^Active: //')
+
+  First steps: tap the SUPER (Windows) key for apps, click anything on the bar,
+  SUPER + / for every shortcut, SUPER + K for Settings.
 EOF
+[ -n "$old" ] && echo "  Your old setup is kept. Go back any time:  eclipse-switch $old --now"
+case ":$PATH:" in *":$bin:"*) ;; *) echo "  Add ~/.local/bin to your PATH so 'eclipse-switch' works in a terminal." ;; esac
+true

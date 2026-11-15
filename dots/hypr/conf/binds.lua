@@ -1,6 +1,6 @@
--- Keybinds. The keys themselves live in variables.lua and are the same as your old setup;
--- anything that used to call Noctalia now calls a small local tool instead.
--- Eclipse's own extras are at the bottom, on keys your setup didn't use.
+-- Keybinds. The keys live in variables.lua; this file says what they do.
+-- Every bind has a description: that's what SUPER + / (the shortcut list) shows.
+-- A description like "Go to workspace|SUPER + 1…0" shows the part after | as the keys.
 
 local vars = require("variables")
 local fn   = require("utils.functions")
@@ -14,8 +14,10 @@ local repeating        = { repeating = true }
 local locked_repeating = { locked = true, repeating = true }
 
 local function run(cmd) return hl.dsp.exec_cmd(cmd) end
--- Tell eclipsed to re-read the volume right away after a volume key
-local function vol(cmd) return run(cmd .. " && pkill -USR1 -x eclipsed") end
+local function panel(name) return run(apps.launcher .. " --" .. name) end
+-- After volume / brightness keys, refresh the bar and show the popup
+local function vol(cmd) return run(cmd .. " && pkill -RTMIN+4 -x eclipsed") end
+local function bright(cmd) return run(cmd .. " && pkill -RTMIN+5 -x eclipsed") end
 
 local function normalise_keybind(key)
 	return key:gsub("%s+", ""):lower()
@@ -41,12 +43,16 @@ local function flatten_keybinds(keybinds, keys)
 	return keys
 end
 
-local function create_bind(keybinds, action, flags)
+-- bind(keys, action, flags, description); keys can be one string or a list
+local function create_bind(keybinds, action, flags, desc)
 	local get_flags = type(flags) == "function" and flags or function()
 		return flags
 	end
 	for _, key in ipairs(flatten_keybinds(keybinds)) do
-		hl.bind(key, action, get_flags(key))
+		local opts = {}
+		for k, v in pairs(get_flags(key) or {}) do opts[k] = v end
+		if desc then opts.description = desc end
+		hl.bind(key, action, opts)
 	end
 end
 
@@ -54,72 +60,52 @@ local function extend_keybind(base, suffix)
 	return valid_keybind(base) and base .. " + " .. suffix or nil
 end
 
--------------------------------------------------- launcher, session, lock
--- Tapping SUPER on its own opens the launcher (type ? in it to ask Claude)
+-------------------------------------------------- the essentials
 local launcher_default = normalise_keybind("SUPER + SUPER_L")
 create_bind(vars.kbLauncher, run(apps.launcher), function(key)
 	return normalise_keybind(key) == launcher_default and release or nil
-end)
+end, "Open apps (type ? to ask Claude)")
+create_bind("SUPER + Space", run(apps.launcher), nil, "Open apps (type ? to ask Claude)")
+create_bind("SUPER + slash", panel("keys"), nil, "Show all keyboard shortcuts")
+create_bind(vars.kbShowPanels, panel("settings"), nil, "Settings")
+create_bind(vars.kbShowSidebar, panel("notifications"), nil, "Notifications")
+create_bind({ vars.kbSession, "SUPER + Escape" }, panel("power"), nil, "Power menu: lock, log out, restart, shut down")
+create_bind(vars.kbLock, run(apps.lock), locked, "Lock the screen")
+create_bind(vars.kbClearNotifs, run("pkill -RTMIN+1 -x eclipsed"), nil, "Dismiss notification popups")
+create_bind(vars.kbSleep, run(vars.sleepGestureCmd), locked, "Sleep")
+create_bind("SUPER + A", run(apps.claude), nil, "Claude, in a floating window")
 
-create_bind(vars.kbShowPanels, run(apps.editor .. " " .. os.getenv("HOME") .. "/.config/hypr"))
-create_bind(vars.kbLock, run(apps.lock), locked)
-create_bind(vars.kbSession, run(apps.power))
-create_bind(vars.kbClearNotifs, run("pkill -RTMIN+1 -x eclipsed"))
-create_bind(vars.kbSleep, run(vars.sleepGestureCmd), locked)
-
--------------------------------------------------- workspaces
-for i = 1, 10 do
-	local key = i % 10 -- 10 maps to key 0
-	create_bind(extend_keybind(vars.kbGoToWs, key), fn.wsaction("focus", "", i))
-	create_bind(extend_keybind(vars.kbMoveWinToWs, key), fn.wsaction("move", "", i))
-	create_bind(extend_keybind(vars.kbGoToWsGroup, key), fn.wsaction("focus", "group", i))
-	create_bind(extend_keybind(vars.kbMoveWinToWsGroup, key), fn.wsaction("move", "group", i))
-	create_bind(extend_keybind(vars.kbMoveWinToWsSilent, key), fn.wsaction("move_silent", "", i))
-end
-
--- Go to workspace -1/+1
-create_bind(vars.kbPrevWs, hl.dsp.focus({ workspace = "-1" }), repeating_unless_mouse)
-create_bind(vars.kbNextWs, hl.dsp.focus({ workspace = "+1" }), repeating_unless_mouse)
-
--- Go to workspace group -1/+1
-create_bind(vars.kbPrevWsGroup, hl.dsp.focus({ workspace = "-10" }), repeating_unless_mouse)
-create_bind(vars.kbNextWsGroup, hl.dsp.focus({ workspace = "+10" }), repeating_unless_mouse)
-
--- Move window to workspace -1/+1
-create_bind(vars.kbMoveWinToWsNext, hl.dsp.window.move({ workspace = "+1" }), repeating_unless_mouse)
-create_bind(vars.kbMoveWinToWsPrev, hl.dsp.window.move({ workspace = "-1" }), repeating_unless_mouse)
-
--- Move window to/from special workspace
-create_bind(vars.kbMoveWinToWsSpecial, hl.dsp.window.move({ workspace = "special:special" }))
-create_bind(vars.kbMoveWinFromWsSpecial, hl.dsp.window.move({ workspace = "e+0" }))
-
--------------------------------------------------- window groups
-create_bind(vars.kbWindowCycleNext, hl.dsp.window.cycle_next(), repeating)
-create_bind(vars.kbWindowCyclePrev, hl.dsp.window.cycle_next({ next = false }), repeating)
-create_bind(vars.kbWindowGroupCycleNext, hl.dsp.group.next(), repeating)
-create_bind(vars.kbWindowGroupCyclePrev, hl.dsp.group.prev(), repeating)
-create_bind(vars.kbToggleGroup, hl.dsp.group.toggle())
-create_bind(vars.kbUngroup, hl.dsp.window.move({ out_of_group = true }))
-create_bind(vars.kbGroupLockActive, hl.dsp.group.lock())
+-------------------------------------------------- apps
+create_bind({ vars.kbTerminal, "SUPER + Return" }, run(apps.terminal), nil, "Terminal")
+create_bind({ vars.kbBrowser, "SUPER + B" }, run(apps.browser), nil, "Web browser")
+create_bind(vars.kbFileExplorer, run(apps.fileManager), nil, "Files")
+create_bind(vars.kbEditor, run(apps.editor), nil, "Text editor")
+create_bind(vars.kbAudioSettings, panel("audio"), nil, "Sound settings")
 
 -------------------------------------------------- windows
+create_bind(vars.kbCloseWindow, hl.dsp.window.close(), nil, "Close the window")
+create_bind(vars.kbWindowFullscreen, hl.dsp.window.fullscreen({ mode = "fullscreen" }), nil, "Fullscreen")
+create_bind(vars.kbWindowBorderedFullscreen, hl.dsp.window.fullscreen({ mode = "maximized" }), nil, "Maximise")
+create_bind(vars.kbToggleWindowFloating, hl.dsp.window.float(), nil, "Float / tile the window")
+create_bind(vars.kbPinWindow, hl.dsp.window.pin(), nil, "Pin a floating window on every workspace")
+create_bind(vars.kbCenterWindow, hl.dsp.window.center(), nil, "Centre a floating window")
+create_bind("SUPER + J", hl.dsp.layout("togglesplit"), nil, "Flip the split direction")
+
 for _, dir in ipairs({ "left", "right", "up", "down" }) do
-	create_bind("SUPER + " .. dir, hl.dsp.focus({ direction = dir }))
-	create_bind("SUPER + SHIFT + " .. dir, hl.dsp.window.move({ direction = dir }))
+	create_bind("SUPER + " .. dir, hl.dsp.focus({ direction = dir }), nil, "Move focus|SUPER + arrow keys")
+	create_bind("SUPER + SHIFT + " .. dir, hl.dsp.window.move({ direction = dir }), nil, "Move the window|SUPER + SHIFT + arrow keys")
 end
 
-create_bind(vars.kbWindowDecreaseWidth, fn.resize_active_window(-10, 0), repeating)
-create_bind(vars.kbWindowIncreaseWidth, fn.resize_active_window(10, 0), repeating)
-create_bind(vars.kbWindowDecreaseHeight, fn.resize_active_window(0, -10), repeating)
-create_bind(vars.kbWindowIncreaseHeight, fn.resize_active_window(0, 10), repeating)
-
-create_bind({ vars.kbMoveWindow, "SUPER + mouse:272" }, hl.dsp.window.drag(), mouse)
-create_bind({ vars.kbResizeWindow, "SUPER + mouse:273" }, hl.dsp.window.resize(), mouse)
-create_bind(vars.kbCenterWindow, hl.dsp.window.center())
+create_bind({ vars.kbMoveWindow, "SUPER + mouse:272" }, hl.dsp.window.drag(), mouse, "Drag a window|SUPER + left-drag")
+create_bind({ vars.kbResizeWindow, "SUPER + mouse:273" }, hl.dsp.window.resize(), mouse, "Resize a window|SUPER + right-drag")
+create_bind(vars.kbWindowDecreaseWidth, fn.resize_active_window(-10, 0), repeating, "Narrower|SUPER + -")
+create_bind(vars.kbWindowIncreaseWidth, fn.resize_active_window(10, 0), repeating, "Wider|SUPER + =")
+create_bind(vars.kbWindowDecreaseHeight, fn.resize_active_window(0, -10), repeating, "Shorter|SUPER + SHIFT + -")
+create_bind(vars.kbWindowIncreaseHeight, fn.resize_active_window(0, 10), repeating, "Taller|SUPER + SHIFT + =")
 create_bind(vars.kbNormalizeWindow, function()
 	hl.dispatch(hl.dsp.window.resize(fn.resize_by_screen(55, 70)))
 	hl.dispatch(hl.dsp.window.center())
-end)
+end, nil, "Resize to a comfortable size and centre")
 create_bind(vars.kbWindowPip, function()
 	local a = hl.get_active_window()
 	if a then
@@ -132,85 +118,86 @@ create_bind(vars.kbWindowPip, function()
 			hl.dispatch(x)
 		end
 	end
-end)
-create_bind(vars.kbPinWindow, hl.dsp.window.pin())
-create_bind(vars.kbWindowFullscreen, hl.dsp.window.fullscreen({ mode = "fullscreen" }))
-create_bind(vars.kbWindowBorderedFullscreen, hl.dsp.window.fullscreen({ mode = "maximized" }))
-create_bind(vars.kbToggleWindowFloating, hl.dsp.window.float())
-create_bind(vars.kbCloseWindow, hl.dsp.window.close())
+end, nil, "Picture-in-picture: shrink to the corner")
 
--------------------------------------------------- special workspaces
-create_bind(vars.kbSpecialWs, fn.toggle("specialws"))
-create_bind(vars.kbSystemMonitorWs, fn.toggle("sysmon"))
-create_bind(vars.kbMusicWs, fn.toggle("music"))
-create_bind(vars.kbCommunicationWs, fn.toggle("communication"))
-create_bind(vars.kbTodoWs, fn.toggle("todo"))
+-- Groups (tabbed windows)
+create_bind(vars.kbWindowCycleNext, hl.dsp.window.cycle_next(), repeating, "Next window")
+create_bind(vars.kbWindowCyclePrev, hl.dsp.window.cycle_next({ next = false }), repeating, "Previous window")
+create_bind(vars.kbToggleGroup, hl.dsp.group.toggle(), nil, "Tab windows together (group)")
+create_bind(vars.kbUngroup, hl.dsp.window.move({ out_of_group = true }), nil, "Take the window out of its group")
+create_bind(vars.kbWindowGroupCycleNext, hl.dsp.group.next(), repeating, "Next tab in a group")
+create_bind(vars.kbWindowGroupCyclePrev, hl.dsp.group.prev(), repeating, "Previous tab in a group")
+create_bind(vars.kbGroupLockActive, hl.dsp.group.lock(), nil, "Lock the group")
 
--------------------------------------------------- apps
-create_bind(vars.kbTerminal, run(apps.terminal))
-create_bind(vars.kbBrowser, run(apps.browser))
-create_bind(vars.kbEditor, run(apps.editor))
-create_bind(vars.kbFileExplorer, run(apps.fileManager))
-create_bind(vars.kbAudioSettings, run(apps.audio))
+-------------------------------------------------- workspaces
+for i = 1, 10 do
+	local key = i % 10 -- 10 maps to key 0
+	local first = i == 1
+	create_bind(extend_keybind(vars.kbGoToWs, key), fn.wsaction("focus", "", i), nil,
+		first and "Go to workspace 1–10|SUPER + 1…0" or nil)
+	create_bind(extend_keybind(vars.kbMoveWinToWsSilent, key), fn.wsaction("move_silent", "", i), nil,
+		first and "Send the window to a workspace|SUPER + SHIFT + 1…0" or nil)
+	create_bind(extend_keybind(vars.kbMoveWinToWs, key), fn.wsaction("move", "", i), nil,
+		first and "Move the window to a workspace and follow it|SUPER + ALT + 1…0" or nil)
+	create_bind(extend_keybind(vars.kbGoToWsGroup, key), fn.wsaction("focus", "group", i), nil,
+		first and "Go to workspace group 1–10|CTRL + SUPER + 1…0" or nil)
+	create_bind(extend_keybind(vars.kbMoveWinToWsGroup, key), fn.wsaction("move", "group", i))
+end
+create_bind(vars.kbPrevWs, hl.dsp.focus({ workspace = "-1" }), repeating_unless_mouse, "Previous workspace")
+create_bind(vars.kbNextWs, hl.dsp.focus({ workspace = "+1" }), repeating_unless_mouse, "Next workspace")
+create_bind("SUPER + Tab", hl.dsp.focus({ workspace = "previous" }), nil, "Back to the last workspace")
+create_bind(vars.kbPrevWsGroup, hl.dsp.focus({ workspace = "-10" }), repeating_unless_mouse)
+create_bind(vars.kbNextWsGroup, hl.dsp.focus({ workspace = "+10" }), repeating_unless_mouse)
+create_bind(vars.kbMoveWinToWsNext, hl.dsp.window.move({ workspace = "+1" }), repeating_unless_mouse, "Move the window one workspace right")
+create_bind(vars.kbMoveWinToWsPrev, hl.dsp.window.move({ workspace = "-1" }), repeating_unless_mouse, "Move the window one workspace left")
 
--------------------------------------------------- screenshots, recording, colour
-create_bind(vars.kbScreenshot, run(s .. "/screenshot.sh area"), locked)
-create_bind(vars.kbScreenshotRegion, run(s .. "/screenshot.sh area"))
-create_bind(vars.kbScreenshotFreeze, run(s .. "/screenshot.sh annotate"))
+-- Scratchpads: hidden workspaces that pop over everything
+create_bind(vars.kbSpecialWs, fn.toggle("specialws"), nil, "Show / hide the scratchpad")
+create_bind(vars.kbMoveWinToWsSpecial, hl.dsp.window.move({ workspace = "special:special" }), nil, "Send the window to the scratchpad")
+create_bind(vars.kbMoveWinFromWsSpecial, hl.dsp.window.move({ workspace = "e+0" }), nil, "Bring the window back from the scratchpad")
+create_bind(vars.kbSystemMonitorWs, fn.toggle("sysmon"), nil, "System monitor (btop)")
+create_bind(vars.kbMusicWs, fn.toggle("music"), nil, "Music player workspace")
+create_bind(vars.kbCommunicationWs, fn.toggle("communication"), nil, "Chat apps workspace")
+create_bind(vars.kbTodoWs, fn.toggle("todo"), nil, "To-do workspace")
 
--- Recording still goes through the caelestia CLI (it works without the caelestia shell)
-create_bind(vars.kbRecord, run("caelestia record"))
-create_bind(vars.kbRecordSound, run("caelestia record -s"))
-create_bind(vars.kbRecordRegion, run("caelestia record -r"))
-
-create_bind(vars.kbColorPicker, run("hyprpicker -a"))
-
--------------------------------------------------- brightness (F5/F6 as before, plus the brightness keys)
-local bstep = tostring(vars.brightnessStep)
-create_bind({ "F5", "XF86MonBrightnessDown" }, run("brightnessctl -e4 -n2 set " .. bstep .. "%-"), locked_repeating)
-create_bind({ "F6", "XF86MonBrightnessUp" }, run("brightnessctl -e4 -n2 set " .. bstep .. "%+"), locked_repeating)
-
--------------------------------------------------- media
-create_bind({ vars.kbMediaToggle, "XF86AudioPlay", "XF86AudioPause" }, run("playerctl play-pause"), locked)
-create_bind({ vars.kbMediaNext, "XF86AudioNext" }, run("playerctl next"), locked)
-create_bind({ vars.kbMediaPrev, "XF86AudioPrev" }, run("playerctl previous"), locked)
-create_bind({ vars.kbMediaStop, "XF86AudioStop" }, run("playerctl stop"), locked)
-
--------------------------------------------------- volume
-local vstep = tostring(vars.volumeStep)
--- F1 = speaker mute, F2 = down, F3 = up, F4 = microphone mute
-create_bind({ "F1", vars.kbVolumeMute, "XF86AudioMute" }, vol("wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle"), locked)
-create_bind({ "F2", "XF86AudioLowerVolume" }, vol("wpctl set-volume @DEFAULT_AUDIO_SINK@ " .. vstep .. "%-"), locked_repeating)
-create_bind({ "F3", "XF86AudioRaiseVolume" }, vol("wpctl set-volume -l 1 @DEFAULT_AUDIO_SINK@ " .. vstep .. "%+"), locked_repeating)
-create_bind({ "F4", "XF86AudioMicMute" }, run("wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle"), locked)
-
--------------------------------------------------- clipboard and emoji (caelestia CLI + fuzzel, as before)
-create_bind(vars.kbClipboard, run("pkill fuzzel || caelestia clipboard"))
-create_bind(vars.kbClipboardDel, run("pkill fuzzel || caelestia clipboard -d"))
-create_bind(vars.kbEmoji, run("pkill fuzzel || caelestia emoji -p"))
+-------------------------------------------------- screenshots, recording, clipboard
+create_bind(vars.kbScreenshot, run(s .. "/screenshot.sh area"), locked, "Screenshot an area")
+create_bind(vars.kbScreenshotRegion, run(s .. "/screenshot.sh area"), nil, "Screenshot an area")
+create_bind(vars.kbScreenshotFreeze, run(s .. "/screenshot.sh annotate"), nil, "Screenshot an area and draw on it")
+create_bind("SHIFT + Print", run(s .. "/screenshot.sh screen"), nil, "Screenshot the whole screen")
+create_bind(vars.kbRecord, run(s .. "/record.sh screen"), nil, "Start / stop screen recording")
+create_bind(vars.kbRecordSound, run(s .. "/record.sh screen sound"), nil, "Start / stop recording with sound")
+create_bind(vars.kbRecordRegion, run(s .. "/record.sh area"), nil, "Start / stop recording an area")
+create_bind(vars.kbColorPicker, run("hyprpicker -a"), nil, "Pick a colour from the screen (copies it)")
+create_bind({ vars.kbClipboard, vars.kbClipboardDel, "SUPER + SHIFT + V" }, panel("clipboard"), nil,
+	"Clipboard history (Delete removes an entry)")
+create_bind(vars.kbEmoji, run(s .. "/emoji.sh"), nil, "Emoji picker")
 create_bind(
 	vars.kbClipboardPasteLatest,
 	run('sleep 0.5s && ydotool type -d 1 "$(cliphist list | head -1 | cliphist decode)"'),
-	locked
+	locked,
+	"Type out the last thing you copied"
 )
 
--- Test notification
+-------------------------------------------------- volume, brightness, media (work on the lock screen too)
+local vstep = tostring(vars.volumeStep)
+local bstep = tostring(vars.brightnessStep)
+create_bind({ "F1", vars.kbVolumeMute, "XF86AudioMute" }, vol("wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle"), locked, "Mute")
+create_bind({ "F2", "XF86AudioLowerVolume" }, vol("wpctl set-volume @DEFAULT_AUDIO_SINK@ " .. vstep .. "%-"), locked_repeating, "Volume down")
+create_bind({ "F3", "XF86AudioRaiseVolume" }, vol("wpctl set-volume -l 1 @DEFAULT_AUDIO_SINK@ " .. vstep .. "%+"), locked_repeating, "Volume up")
+create_bind({ "F4", "XF86AudioMicMute" }, run("wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle"), locked, "Mute the microphone")
+create_bind({ "F5", "XF86MonBrightnessDown" }, bright("brightnessctl -e4 -n2 set " .. bstep .. "%-"), locked_repeating, "Screen dimmer")
+create_bind({ "F6", "XF86MonBrightnessUp" }, bright("brightnessctl -e4 -n2 set " .. bstep .. "%+"), locked_repeating, "Screen brighter")
+create_bind({ vars.kbMediaToggle, "XF86AudioPlay", "XF86AudioPause" }, run("playerctl play-pause"), locked, "Play / pause music")
+create_bind({ vars.kbMediaNext, "XF86AudioNext" }, run("playerctl next"), locked, "Next track")
+create_bind({ vars.kbMediaPrev, "XF86AudioPrev" }, run("playerctl previous"), locked, "Previous track")
+create_bind({ vars.kbMediaStop, "XF86AudioStop" }, run("playerctl stop"), locked, "Stop music")
+
+-------------------------------------------------- session
+create_bind("SUPER + SHIFT + R", hl.dsp.reload_config(), nil, "Reload the Hyprland config")
 create_bind(
 	"SUPER + ALT + F12",
-	run(
-		"notify-send -u low -i dialog-information-symbolic 'Test notification' "
-			.. [["Here's a really long message to test truncation and wrapping\nClick to dismiss it."]]
-			.. " -a 'Shell'"
-	)
+	run("notify-send -u low -a 'Eclipse' 'Test notification' 'Notifications are working.'"),
+	nil,
+	"Send a test notification"
 )
-
--------------------------------------------------- Eclipse extras (keys you weren't using)
-create_bind("SUPER + Return", run(apps.terminal))
-create_bind("SUPER + Space", run(apps.launcher))
-create_bind("SUPER + A", run(apps.claude))          -- Claude in a floating window
-create_bind("SUPER + B", run(apps.browser))
-create_bind("SUPER + Escape", run(apps.power))      -- lock / log out / suspend / reboot / shut down
-create_bind("SUPER + Tab", hl.dsp.focus({ workspace = "previous" }))
-create_bind("SUPER + J", hl.dsp.layout("togglesplit"))
-create_bind("SHIFT + Print", run(s .. "/screenshot.sh screen"))
-create_bind("SUPER + SHIFT + R", hl.dsp.reload_config())

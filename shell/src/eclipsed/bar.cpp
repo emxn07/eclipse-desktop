@@ -218,7 +218,7 @@ std::vector<Bar::Piece> Bar::build(const std::string& names) {
 void Bar::set_label_width(Piece& p, int lw) {
     p.label_w = lw;
     if (p.hit == Hit::Title) p.w = lw;
-    else p.w = p.icon_w + (lw > 0 ? (p.icon.empty() ? 0 : 7) + lw : 0) + (p.hit == Hit::Clock ? 0 : 20);
+    else p.w = p.icon_w + (lw > 0 ? (p.icon.empty() ? 0 : 7) + lw : 0) + 20;
 }
 
 void Bar::measure(Piece& p) {
@@ -255,9 +255,9 @@ void Bar::paint(cairo_t* cr, const Piece& p, double cy) {
         return;
     }
 
-    const bool clickable = p.hit != Hit::Title && p.hit != Hit::Clock;
+    const bool clickable = p.hit != Hit::Title;
     if (hovered && clickable) draw::fill_rounded(cr, p.x, cy - PILL_H / 2, p.w, PILL_H, 7, theme::surface0);
-    double x = p.x + (p.hit == Hit::Title || p.hit == Hit::Clock ? 0 : 10);
+    double x = p.x + (p.hit == Hit::Title ? 0 : 10);
     if (!p.icon.empty()) {
         draw::text_vcenter(cr, x, cy, p.icon, {theme::font_big, p.icon_color});
         x += p.icon_w + 7;
@@ -345,26 +345,32 @@ void Bar::draw(cairo_t* cr, int w, int h) {
 }
 
 // ------------------------------------------------------------------ input
+// Open one of eclipse-launch's panels, dropped down under this widget.
+void Bar::open_panel(const char* panel, const Piece& p) {
+    int x = 12 + (int)(p.x + p.w / 2); // the bar sits 12 px in from the screen edge
+    util::spawn(config().launcher + " " + panel + " --at " + std::to_string(x) + " --output '" + m_output->name + "'");
+}
+
+// Left click opens a panel for almost everything (like Noctalia); right and middle
+// click are shortcuts for the most common action.
 void Bar::click(uint32_t button, double x) {
     const Piece* p = at(x);
     if (!p) return;
-    auto& cfg = config();
-    auto& s   = m_state;
+    auto& cfg  = config();
+    auto& s    = m_state;
+    bool  left = button == BTN_LEFT;
     switch (p->hit) {
         case Hit::Claude: util::spawn(cfg.claude); break;
-        case Hit::Logo:
-            // right click: settings (this bar, wallpaper, commands)
-            if (button == BTN_RIGHT) util::spawn(cfg.editor + " '" + Config::path() + "'");
-            else util::spawn(cfg.launcher);
-            break;
+        case Hit::Logo: open_panel(button == BTN_RIGHT ? "--settings" : "--apps", *p); break;
         case Hit::Search: util::spawn(cfg.launcher); break;
-        case Hit::Wallpaper: util::spawn(cfg.launcher + " --wallpaper"); break;
+        case Hit::Wallpaper: open_panel("--wallpaper", *p); break;
         case Hit::Workspace:
             if (s.hypr) s.hypr->focus_workspace(p->ws);
             break;
+        case Hit::Clock: open_panel("--calendar", *p); break;
         case Hit::Media:
-            if (!s.status || !s.media.ok) break;
-            s.status->media_command(s.media.player, button == BTN_RIGHT ? "Next" : button == BTN_MIDDLE ? "Previous" : "PlayPause");
+            if (left || !s.status || !s.media.ok) { open_panel("--media", *p); break; }
+            s.status->media_command(s.media.player, button == BTN_RIGHT ? "Next" : "Previous");
             s.media = s.status->media();
             m_surface->request_redraw();
             break;
@@ -374,12 +380,13 @@ void Bar::click(uint32_t button, double x) {
             else if (button == BTN_MIDDLE) s.notes->clear_history();
             else {
                 s.notes->mark_read();
-                util::spawn(cfg.launcher + " --notifications");
+                open_panel("--notifications", *p);
             }
             break;
-        case Hit::Clipboard: util::spawn(cfg.clipboard); break;
-        case Hit::Net: // left: pick a network; right: full network settings
-            util::spawn(button == BTN_RIGHT ? cfg.network : cfg.launcher + " --wifi");
+        case Hit::Clipboard: open_panel("--clipboard", *p); break;
+        case Hit::Net:
+            if (left) open_panel("--wifi", *p);
+            else util::spawn(cfg.network);
             break;
         case Hit::Bluetooth:
             if (button == BTN_RIGHT && s.status) {
@@ -387,20 +394,22 @@ void Bar::click(uint32_t button, double x) {
                 s.bt = s.status->bluetooth();
                 m_surface->request_redraw();
             } else {
-                util::spawn(cfg.bluetooth);
+                open_panel("--bluetooth", *p);
             }
             break;
         case Hit::Volume:
-            if (button == BTN_RIGHT) util::spawn(cfg.audio);
-            else if (s.sys) {
+            if (left) open_panel("--audio", *p);
+            else if (s.sys) { // right click: mute
                 s.sys->toggle_mute();
                 s.vol = s.sys->volume();
                 m_surface->request_redraw();
             }
             break;
+        case Hit::Brightness: open_panel("--brightness", *p); break;
+        case Hit::Battery: open_panel("--battery", *p); break;
         case Hit::Cpu:
         case Hit::Mem: util::spawn(cfg.system_mon); break;
-        case Hit::Power: util::spawn(cfg.power_menu); break;
+        case Hit::Power: open_panel("--power", *p); break;
         default: break;
     }
 }

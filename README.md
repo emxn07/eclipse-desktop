@@ -1,118 +1,110 @@
-# Eclipse desktop
+# Eclipse
 
-A light Hyprland setup for Arch with its own shell written in C++. Catppuccin Mocha throughout.
-Your keybinds and window behaviour come from your caelestia/Noctalia setup; the look and the shell are Eclipse.
+A light, good-looking desktop for Arch Linux on Hyprland. Catppuccin colours, a bar where
+everything is clickable, and panels for Wi-Fi, Bluetooth, sound and the rest, like a
+full desktop. It idles at a few MB of memory because the shell is a small C++ program
+and the panels only exist while they're open.
 
-- **eclipsed**: the bar, the wallpaper and notification popups, in one process that draws
-  straight onto Wayland with cairo. About 5 MB of its own memory plus one screen-sized buffer for the wallpaper.
-- **eclipse-launch**: app launcher, "ask Claude" box, power menu, wallpaper picker and notification
-  history. Runs only while it's open.
-- **Switchable**: your Noctalia setup is kept at `~/.config/hypr.noctalia` and you can swap between
-  the two at any time without logging out.
-
-Needs Hyprland 0.57 or newer (the config is Lua).
+![](dots/hypr/wallpapers/eclipse.png)
 
 ## Install
 
+You need Arch Linux and a way to log in to Hyprland (most login screens list it once
+Hyprland is installed).
+
 ```sh
-cd ~/Projects/eclipse-desktop
+git clone <this repo> ~/eclipse-desktop    # or unzip it there
+cd ~/eclipse-desktop
 ./install.sh
 ```
 
-It asks for your sudo password once to install packages, builds the shell, moves your current
-`~/.config/hypr` to `~/.config/hypr.noctalia` (untouched), installs Eclipse to `~/.config/hypr.eclipse`
-and switches to it. Options: `--no-packages`, `--no-switch`.
+It asks for your password once to install packages, builds the shell, and switches you
+over. If you already had a Hyprland setup it's kept, and you can go back any time (see
+below). Log in to Hyprland and you're in.
 
-## Switching
+## Getting around
 
-```sh
-eclipse-switch                  # which setup is active
-eclipse-switch eclipse --now    # switch right now; windows stay open
-eclipse-switch noctalia --now   # and back
-```
+| Do this | To |
+| --- | --- |
+| Tap **SUPER** (the Windows key) | open apps; type to search, Enter to launch |
+| Click anything on the bar | its panel: Wi-Fi, Bluetooth, sound, battery, calendar… |
+| **SUPER + /** | see every keyboard shortcut |
+| **SUPER + K** | Settings |
+| **SUPER + T** or **SUPER + Enter** | terminal |
+| **SUPER + Q** | close the window |
+| **SUPER + 1 … 0** | switch workspace |
+| **SUPER + L** | lock |
+| **SUPER + Escape** | power menu |
+| **Print Screen** | screenshot an area |
+| **SUPER + V** | clipboard history |
 
-Without `--now` the switch happens at your next login. `~/.config/hypr` is just a link to the
-active folder; nothing is ever deleted. If anything goes badly wrong, `eclipse-switch noctalia`
-from a TTY (CTRL + ALT + F2) and log in again.
-
-## Where to change things
-
-| What | Where | Open it with |
-| --- | --- | --- |
-| Bar widgets and their order, clock, wallpaper, what clicks open | `~/.config/eclipse/eclipse.conf` | SUPER + K, right-click the Arch logo, or "Eclipse settings" in the launcher |
-| Keybinds | `~/.config/hypr/variables.lua` (keys) and `conf/binds.lua` (actions) | "Hyprland settings" in the launcher |
-| Look: gaps, borders, blur, animations | `~/.config/hypr/conf/look.lua` | |
-| Window rules / startup apps | `~/.config/hypr/conf/rules.lua`, `conf/autostart.lua` | |
-
-`eclipse.conf` applies as soon as you save it. Hyprland files: SUPER + SHIFT + R, then `hyprctl configerrors`.
+In the launcher, start with `?` to ask Claude to do something for you
+(e.g. `? download the latest Arch ISO`). The installer offers to set up Claude Code.
 
 ## The bar
 
-Left: Claude, Arch logo, search, wallpaper picker, workspaces, window title. Centre: clock.
-Right: media, notifications, clipboard, Wi-Fi, Bluetooth, volume, brightness, battery, CPU, RAM, power.
+Left to right: Claude, apps, search, wallpaper, workspaces, window title · clock ·
+now playing, notifications, clipboard, Wi-Fi, Bluetooth, volume, brightness, battery,
+CPU, memory, power.
 
-- **Media**: click play/pause, right-click next, middle-click previous, scroll to skip.
-- **Bell**: click for history (Enter copies one), right-click Do Not Disturb, middle-click clears.
-- **Bluetooth**: click for `bluetoothctl`, right-click turns it on/off.
-- **Volume / brightness**: scroll to change; click volume to mute, right-click for the mixer.
-- **Workspaces**: click to go there, scroll to step through.
-- **CPU / RAM**: click for btop. **Wi-Fi**: click for nmtui.
+Left-click any of them for its panel. A few shortcuts: scroll on volume or brightness
+to change it, right-click volume to mute, right-click the bell for Do Not Disturb,
+right-click Bluetooth to turn it on/off, right-click the Arch logo for Settings.
 
-Hide or reorder any of them with `bar_left`, `bar_center` and `bar_right` in `eclipse.conf`.
+Panels work with the mouse or the keyboard: arrows to move, Enter to choose, Left/Right
+on a slider, Esc to close. Click outside to close.
 
-## Keybinds
+## Changing things
 
-Your old binds all work as before (SUPER on its own for the launcher, SUPER + T terminal, SUPER + W
-browser, SUPER + Q close, SUPER + 1–0 workspaces, ALT + TAB, special workspaces, F1–F6 volume and
-brightness, Print screenshots, and so on). The full list is in `variables.lua`. What changed underneath:
+Most things are in **Settings** (SUPER + K): which widgets show on the bar, 24-hour
+clock, wallpaper, Do Not Disturb. For anything else:
 
-| Keys | Now does |
+| What | Where |
 | --- | --- |
-| SUPER (tap) | Eclipse launcher (type `?` to ask Claude) |
-| SUPER + L | lock (hyprlock) |
-| CTRL + ALT + Delete | power menu |
-| CTRL + ALT + C | dismiss notifications |
-| SUPER + K | opens your config in the editor (was Noctalia settings) |
-| SUPER + N | free (was Noctalia's control centre) |
-| Print, SUPER + SHIFT + ALT + S | screenshot an area |
-| SUPER + SHIFT + S | screenshot an area and draw on it (swappy) |
-| SUPER + C | VS Code (was codium, which isn't installed) |
+| Bar, clock format, wallpaper folder, which apps things open | `~/.config/eclipse/eclipse.conf` (applies when you save) |
+| Your keyboard layout, browser, editor, cursor theme | `~/.config/eclipse/user.lua` |
+| Your monitors, extra Hyprland settings | `~/.config/eclipse/hyprland.lua` |
+| Keybinds | `~/.config/hypr/variables.lua` and `conf/binds.lua` |
+| Look: gaps, borders, blur, animations | `~/.config/hypr/conf/look.lua` |
 
-Eclipse extras, on keys you weren't using:
+Files in `~/.config/eclipse/` are yours: updates never overwrite them. After editing a
+Hyprland file press SUPER + SHIFT + R; `hyprctl configerrors` shows any mistakes.
 
-| Keys | Does |
-| --- | --- |
-| SUPER + Return | terminal |
-| SUPER + Space | launcher |
-| SUPER + A | Claude in a floating window |
-| SUPER + B | browser |
-| SUPER + Escape | power menu |
-| SUPER + Tab | previous workspace |
-| SUPER + J | flip split direction |
-| SHIFT + Print | screenshot the whole screen |
-| SUPER + SHIFT + R | reload Hyprland config |
+## Going back to your old setup
 
-## Memory
+```sh
+eclipse-switch                  # which setup is active
+eclipse-switch noctalia --now   # your old one (its name is shown above); windows stay open
+eclipse-switch eclipse --now    # and back
+```
 
-What's been done to keep idle RAM down:
+Nothing is ever deleted: `~/.config/hypr` is just a link to whichever is active. If
+anything goes badly wrong, press CTRL + ALT + F2, log in, run `eclipse-switch <old name>`
+and log in again.
 
-- The wallpaper is drawn by eclipsed (decoded at screen size, then freed) instead of hyprpaper,
-  which is now a GL toolkit app.
-- One clipboard watcher instead of two; `trash-empty -f` so it exits instead of waiting for a "y" forever.
-- No endlessly spinning border animation (it forced a redraw every frame); blur at 2 passes.
-- polkit-gnome (already installed) rather than hyprpolkitagent (Qt).
+## Updating
 
-To check: the RAM figure on the bar is the same "used" number `free` and btop show.
-
-## If something's wrong
-
-- `hyprctl configerrors` lists mistakes in the Lua config.
-- Run `eclipsed` from a terminal to see its messages.
-- If another notification daemon is running, eclipsed skips notifications and says so.
+Get the new version into the same folder and run `./install.sh` again. Your files in
+`~/.config/eclipse/` are kept.
 
 ## Uninstall
 
 ```sh
-eclipse-switch noctalia --now
-rm -rf ~/.config/hypr.eclipse ~/.config/eclipse/eclipse.conf ~/.local/bin/eclipsed ~/.local/bin/eclipse-launch ~/.local/bin/eclipse-switch
+eclipse-switch <old name> --now
+rm -rf ~/.config/hypr.eclipse ~/.config/eclipse ~/.local/bin/eclipsed ~/.local/bin/eclipse-launch ~/.local/bin/eclipse-switch
 ```
+
+## Troubleshooting
+
+- **Something on the bar doesn't respond:** run `eclipsed` in a terminal to see its messages.
+- **No notifications:** another notification program is running (mako, dunst…); eclipsed says so.
+- **Wi-Fi panel is empty:** it needs NetworkManager (`sudo systemctl enable --now NetworkManager`).
+- **Wrong keyboard layout:** set `keyboardLayout` in `~/.config/eclipse/user.lua`, then SUPER + SHIFT + R.
+- **A key does nothing:** SUPER + / shows what every key does; `hyprctl configerrors` shows config mistakes.
+
+## How it's built
+
+- `shell/`: `eclipsed` (bar, wallpaper, notifications, volume popup) and `eclipse-launch`
+  (launcher and all panels), C++20 with cairo straight on Wayland. No Qt, GTK or Electron.
+- `dots/hypr/`: the Hyprland config (Lua).
+- `bin/eclipse-switch`: swaps between setups.

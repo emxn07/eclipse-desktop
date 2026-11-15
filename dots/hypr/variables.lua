@@ -1,16 +1,36 @@
--- Your apps and keybinds, carried over unchanged from the caelestia/Noctalia setup.
--- Change a key here and conf/binds.lua follows. Each bind can be one string or a list.
--- Personal overrides can also go in ~/.config/caelestia/hypr-vars.lua, as before.
+-- Apps and keybinds. Change a key here and conf/binds.lua follows.
+-- Each bind can be one string or a list.
+--
+-- Settings for just this computer (keyboard layout, browser, monitors...) go in
+-- ~/.config/eclipse/user.lua, which overrides anything here and survives updates.
+
+-- The first of these that's installed
+local function first(candidates, fallback)
+    for _, cmd in ipairs(candidates) do
+        local bin = cmd:match("^%S+")
+        for dir in (os.getenv("PATH") or "/usr/local/bin:/usr/bin"):gmatch("[^:]+") do
+            local f = io.open(dir .. "/" .. bin)
+            if f then f:close() return cmd end
+        end
+    end
+    return fallback
+end
+
+local terminal = first({ "foot", "kitty", "alacritty", "wezterm", "konsole" }, "foot")
 
 return {
     ------------------
     ---- APPS ----
     ------------------
-    terminal                   = "foot",
-    browser                    = "firefox",
-    editor                     = "code",        -- was codium, which isn't installed
-    fileExplorer               = "thunar",
-    audioSettings              = "pwvucontrol",
+    terminal                   = terminal,
+    browser                    = first({ "zen-browser", "firefox", "librewolf", "brave", "chromium", "google-chrome-stable" }, "xdg-open https://"),
+    editor                     = first({ "code", "codium", "zeditor", "kate", "gnome-text-editor", "mousepad", "geany" }, terminal .. " nano"),
+    fileExplorer               = first({ "thunar", "nautilus", "dolphin", "nemo", "pcmanfm" }, terminal .. " yazi"),
+    audioSettings              = first({ "pwvucontrol", "pavucontrol" }, "pavucontrol"),
+
+    -- Keyboard: run `localectl list-x11-keymap-layouts` for the names ("us", "gb", "de"...)
+    keyboardLayout             = "us",
+    keyboardVariant            = "",
 
     -- Touchpad
     touchpadDisableTyping      = true,
@@ -22,9 +42,9 @@ return {
     -- Misc
     volumeStep                 = 10,
     brightnessStep             = 5,
-    cursorTheme                = "sweet-cursors",
+    cursorTheme                = nil,          -- e.g. "Bibata-Modern-Classic"; nil keeps the default
     cursorSize                 = 24,
-    sleepGestureCmd            = "systemctl suspend-then-hibernate",
+    sleepGestureCmd            = "systemctl suspend",
     specialWsCloseAny          = true,
 
     ------------------
@@ -107,9 +127,9 @@ return {
     -- Misc
     kbLauncher                 = "SUPER + SUPER_L",   -- tap SUPER on its own
     kbSession                  = "CTRL + ALT + Delete",
-    kbShowSidebar              = "SUPER + N",         -- Noctalia's control centre; Eclipse has none, so it's free
+    kbShowSidebar              = "SUPER + N",         -- notifications panel
     kbClearNotifs              = "CTRL + ALT + C",
-    kbShowPanels               = "SUPER + K",         -- was Noctalia settings; now opens your config in the editor
+    kbShowPanels               = "SUPER + K",         -- settings panel
     kbLock                     = "SUPER + L",
     kbRestoreLock              = "SUPER + ALT + L",
     kbSleep                    = "SUPER + SHIFT + L",

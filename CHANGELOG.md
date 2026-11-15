@@ -6,12 +6,19 @@ and versions follow [semantic versioning](https://semver.org/). Every number und
 
 ## [Unreleased]
 
-Work in progress towards 0.2.0 (the version the build currently reports). Measured on
-2026-11-15: ThinkPad X13 Gen 3 (i5-1250P, 16 GB), Arch Linux, kernel 7.3.4, Hyprland 0.57.2,
-one 1920x1200@60 display at scale 1.
+## [0.2.0] - 2026-11-15
+
+Measured on 2026-11-15: ThinkPad X13 Gen 3 (i5-1250P, 16 GB), Arch Linux, kernel 7.3.4,
+Hyprland 0.57.2, one 1920x1200@60 display at scale 1 (later also a 2560x1440 monitor, where
+stated). Several things still need trying by hand at the computer; `eclipse-checklist` walks
+through them (see Known Issues in the README).
 
 ### Added
 
+- `eclipse-checklist`: the checks only a person at the computer can do (Caps Lock, keyboard
+  light, monitor brightness, lock screen buttons and grace period, suspend, Wi-Fi, a Bluetooth
+  headset, tray apps, seeking, emoji, a custom widget's click), one at a time; answers saved
+  to ~/.local/state/eclipse/checklist-DATE.txt.
 - **Show and hide the bar** from a key: SUPER + SHIFT + B, or `eclipse-msg bar
   show|hide|toggle|status`. Hiding removes the bar's surfaces on every screen, so windows get
   the space back and the bar's buffers are freed; it stays hidden through a config reload

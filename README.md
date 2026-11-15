@@ -121,7 +121,9 @@ palette built from this wallpaper, dark and light.
 | ![Media panel](docs/screenshots/media-panel.jpg) Media panel: two players with album art (stand-in test players) | ![Popups](docs/screenshots/popups.jpg) Popups when switches change |
 | ![Desktop cards](docs/screenshots/desktop-cards.jpg) Now-playing card and calendar on the desktop | ![Screenshot popup](docs/screenshots/screenshot-popup.jpg) After a screenshot |
 | ![Visualizer](docs/screenshots/visualizer.jpg) The visualizer on the bar | |
-| ![Settings, light](docs/screenshots/settings-light.jpg) Settings in light mode | ![Lock screen](docs/screenshots/lock-wrong-password.jpg) Lock screen after a wrong password (in the test compositor, hence Hyprland's banner) |
+| ![Settings, light](docs/screenshots/settings-light.jpg) Settings in light mode | ![Lock screen](docs/screenshots/lock.jpg) Lock screen after a wrong password: layout, weather, restart and shut down (test compositor) |
+| ![System panel](docs/screenshots/system-panel.jpg) System panel with the last minute drawn | ![Weather](docs/screenshots/weather-panel.jpg) Weather: now and six days |
+| ![Calendar with events](docs/screenshots/calendar-events.jpg) Calendar with events from an iCal feed (a test feed) | |
 
 ## Technology
 
@@ -466,6 +468,9 @@ bench/bench.py startup eclipsed -- eclipsed      # with eclipsed stopped
 4. **Measurement.** Frame times; a longer live run (one hour done: flat); automated runs.
 
 ## Known issues
+
+- Many things can only be tried by a person at the computer; run `eclipse-checklist` to go
+  through them (about 10 minutes) and keep the answers.
 
 - Not yet tried by hand, because they need a mouse, a held key or a sound: hovering for the
   tooltips, holding Alt while pressing Tab in the switcher, choosing an area for a screenshot,

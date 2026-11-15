@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+# eclipse-checklist: the things only a person at the computer can check, one at a time.
+# It sets each one up (opens the panel, starts a test recording...), you try it, and answer
+# y (works), n (doesn't) or s (skip). Answers are saved, with a note if you like, to
+# ~/.local/state/eclipse/checklist-DATE.txt so they can be read later.
+#
+#   eclipse-checklist            all of them (about 10 minutes)
+#   eclipse-checklist 5 7        just those numbers
+set -u
+state="${XDG_STATE_HOME:-$HOME/.local/state}/eclipse"
+mkdir -p "$state"
+out="$state/checklist-$(date +%Y-%m-%d-%H%M).txt"
+echo "Eclipse checklist, $(date '+%A %d %B %Y %H:%M'), $(eclipse-lock --version 2>/dev/null)" > "$out"
+bold=$'\e[1m' dim=$'\e[2m' off=$'\e[0m'
+
+ask() { # ask N "title" "what to do" [setup command]
+    local n="$1" title="$2" todo="$3" setup="${4:-}"
+    if [ "${#only[@]}" -gt 0 ] && [[ ! " ${only[*]} " == *" $n "* ]]; then return; fi
+    printf '\n%s%2d. %s%s\n%s\n' "$bold" "$n" "$title" "$off" "$todo"
+    [ -n "$setup" ] && { printf '%s(setting it up)%s\n' "$dim" "$off"; eval "$setup"; }
+    local a note=""
+    while :; do
+        read -r -p "Did it work? [y/n/s] " a
+        case "$a" in y|Y) a=works; break;; n|N) a=BROKEN; break;; s|S|"") a=skipped; break;; esac
+    done
+    [ "$a" = BROKEN ] && read -r -p "What happened? " note
+    printf '%2d. %-38s %s%s\n' "$n" "$title" "$a" "${note:+  — $note}" >> "$out"
+}
+only=("$@")
+
+echo "${bold}Eclipse checklist${off}: try each thing, then answer y, n or s (skip)."
+echo "Answers go to $out"
+
+ask 1 "Caps Lock on the bar" \
+    "Press Caps Lock. 'CAPS' should appear on the bar with a popup; press it again and both go."
+ask 2 "Keyboard light" \
+    "In the Brightness panel that opens, choose 'Keyboard light' and press Enter a few times: off, low, high." \
+    "eclipse-msg launch --brightness"
+ask 3 "External monitor brightness" \
+    "In the same Brightness panel, move the monitor's slider (PL2793QA). The monitor should dim and brighten." \
+    "eclipse-msg launch --brightness"
+ask 4 "Recording indicator" \
+    "A test recording of the microphone runs for 8 seconds (to nowhere): a red microphone should show on the bar, then go." \
+    "pw-record /dev/null >/dev/null 2>&1 & rec=\$!; sleep 8; kill \$rec 2>/dev/null"
+ask 5 "Lock screen: unlock with your password" \
+    "The screen locks now. Try: Tab (shows what you type), the eye icon, then type your password and Enter.
+This also switches on automatic locking." \
+    "sleep 2; eclipse-lock"
+ask 6 "Lock screen: restart button needs two clicks" \
+    "The screen locks. Click the restart button ONCE: it should turn red and say 'Click again'.
+Don't click again; wait 4 seconds and it calms down. Then unlock with your password." \
+    "sleep 2; eclipse-lock"
+ask 7 "Grace period after an automatic lock" \
+    "The screen locks as it would when idle. Press any key within 5 seconds: it should unlock without the password." \
+    "sleep 2; eclipse-lock --grace 5"
+ask 8 "Lock before sleep, and waking up" \
+    "Suspends the computer now (the lock screen should already be there when you wake it). Only if you're at it!" \
+    "read -r -p 'Suspend now? [y/N] ' go; [ \"\$go\" = y ] && systemctl suspend && sleep 5"
+ask 9 "Wi-Fi off and on" \
+    "In the Wi-Fi panel, switch Wi-Fi off, then on, and let it reconnect (only if you're not relying on it)." \
+    "eclipse-msg launch --wifi"
+ask 10 "Bluetooth headset and its battery" \
+    "Switch the WH-CH520 on. In the Bluetooth panel, connect it: 'connected · battery N%' should show,
+and the Battery panel should list it under Devices." \
+    "eclipse-msg launch --bluetooth"
+ask 11 "Tray apps" \
+    "Start Discord or Steam. Its icon should appear on the bar; click it, right-click it for its menu."
+ask 12 "Media: seek bar" \
+    "Play something (Spotify, YouTube...). In the Media panel, drag the time bar or press Left/Right." \
+    "eclipse-msg launch --media"
+ask 13 "Emoji picker" \
+    "Press SUPER + . , type 'fire', press Enter, then paste somewhere with Ctrl+V."
+ask 14 "Custom widget click" \
+    "A test widget 'TEST' appears on the bar for this step. Click it: it should change to 'CLICKED'." \
+    "cp ~/.config/eclipse/eclipse.conf /tmp/eclipse.conf.checklist; f=\$(mktemp); echo TEST > \$f
+     sed -i 's/^bar_right *= */&custom.checklist /' ~/.config/eclipse/eclipse.conf
+     printf 'custom.checklist.exec = cat %s\ncustom.checklist.click = echo CLICKED > %s\n' \$f \$f >> ~/.config/eclipse/eclipse.conf
+     read -r -p '(click it, then press Enter here) ' _; cp /tmp/eclipse.conf.checklist ~/.config/eclipse/eclipse.conf"
+
+echo
+echo "${bold}Done.${off} Your answers:"
+cat "$out"

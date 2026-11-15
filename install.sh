@@ -101,6 +101,7 @@ for prog in eclipsed eclipse-launch eclipse-lock eclipse-msg; do
 done
 install -m755 "$here/bin/eclipse-switch" "$bin/eclipse-switch"
 install -m755 "$here/bin/eclipse-shell" "$bin/eclipse-shell"
+install -m755 "$here/bin/eclipse-checklist" "$bin/eclipse-checklist"
 say "Installed to $bin"
 
 # ------------------------------------------------------------------ keep the current setup

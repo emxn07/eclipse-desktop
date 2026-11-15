@@ -349,8 +349,11 @@ never overwrite files in `~/.config/eclipse`.
 
 ```
 install.sh                  installer for Arch
-CLAUDE.md                   notes for AI coding sessions: layout, commands, rules for testing on a live desktop
+CLAUDE.md                   notes for AI coding sessions: layout, commands, rules for testing on a live desktop, where things stand
 bin/eclipse-switch          switch between Hyprland setups
+bin/eclipse-shell           runs eclipsed and restarts it after a crash
+bin/eclipse-checklist       the checks a person at the computer has to do, one at a time
+bench/soak/                 the live memory sampler
 bench/bench.py              measurements
 bench/results/              raw output of every measurement quoted here
 docs/PARITY.md              feature checklist against Noctalia v5
@@ -359,7 +362,8 @@ dots/eclipse/eclipse.conf   default settings, documented
 dots/hypr/                  Hyprland config (Lua), hypridle.conf, scripts, wallpaper
 shell/CMakeLists.txt
 shell/protocols/            wlr-layer-shell XML (the others come from wayland-protocols)
-shell/third_party/          nlohmann/json
+shell/third_party/          nlohmann/json; noctalia/ (licence and notice for the emoji list)
+shell/tools/make-emoji.py   turns Noctalia's emoji.json into shell/src/launch/emoji_data.inc
 shell/src/core/             shared library
     client, surface         Wayland connection, input, surfaces and buffers
     draw, icons             cairo and pango helpers, glyphs
@@ -374,6 +378,8 @@ shell/src/core/             shared library
     icontheme               app icon lookup and cache
     apps                    .desktop files, launch history, search scoring
     calc                    the launcher's calculator
+    weather                 Open-Meteo forecast cache, weather codes
+    calendar                iCalendar reading: repeats, exceptions, time zones
     ipc                     the control socket
     util
 shell/src/eclipsed/         the daemon
@@ -385,15 +391,23 @@ shell/src/eclipsed/         the daemon
     hypr                    Hyprland sockets
     session                 idle steps, lock before sleep
     tray                    system tray (StatusNotifierWatcher and host)
+    taskbar                 the taskbar widget's windows
+    privacy                 cameras opened directly (inotify on /dev/video*)
+    forecast                fetching the weather
+    agenda                  fetching calendars, reminders, the next event
+    custom                  your own bar widgets (custom.NAME)
     sysinfo                 CPU, memory, network interface
 shell/src/launch/           launcher and panels
     main                    window, drawing, input
-    modes                   what each panel lists
+    modes                   what each panel lists (apps, files, emoji, dmenu, system, weather...)
+    emoji_data.inc          the emoji list (generated)
 shell/src/lock/             lock screen
     main                    session lock, drawing, input
     auth                    PAM
 shell/src/msg/main.c        eclipse-msg
-shell/tests/                lock screen, idle, tray and theme tests
+shell/tests/                tests in a nested Hyprland (lock, idle, tray, theme, bar, privacy,
+                            weather, notify, launch, widgets, soak), calc-test, calendar-test,
+                            open-test, and helpers (typekeys, stand-in tray app and media player)
 ```
 
 ## Performance
@@ -461,11 +475,20 @@ bench/bench.py startup eclipsed -- eclipsed      # with eclipsed stopped
 
 ## Roadmap
 
-1. **Bar, the rest.** Bar height and per-monitor layouts.
-2. **Network, the rest.** Enterprise Wi-Fi and Bluetooth pairing codes without
-   blueman and nmtui.
-3. **Wallpaper.** Fill modes other than "cover" (fit, centre, tile).
-4. **Measurement.** Frame times; a longer live run (one hour done: flat); automated runs.
+Development paused after 0.2.0 (2026-11-15). In rough order of value, if it resumes:
+
+1. **Settings for everything.** Weather town, calendar addresses, notification rules and
+   position, lock-screen options, per-screen bars, which widgets are on the bar and custom
+   widgets can so far only be set in `eclipse.conf`.
+2. **Eye candy.** Blur behind the bar and panels (Hyprland layer rules: no cost to the
+   shell); panels, popups and notifications that slide or fade (cost only while moving);
+   shadows; wallpaper transitions.
+3. **Launcher and desktop.** Pinned favourites, hot corners, grouped notifications.
+4. **Bar, the rest.** Bar height; left/right bars.
+5. **Network, the rest.** Enterprise Wi-Fi and Bluetooth pairing codes without blueman
+   and nmtui.
+6. **Wallpaper.** Fill modes other than "cover" (fit, centre, tile).
+7. **Measurement.** Frame times; a longer live run (one hour so far: flat); automated runs.
 
 ## Known issues
 

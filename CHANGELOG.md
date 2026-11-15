@@ -17,6 +17,28 @@ one 1920x1200@60 display at scale 1.
   the space back and the bar's buffers are freed; it stays hidden through a config reload
   until shown again (a restart shows it). Tested in a nested Hyprland
   (`shell/tests/bar-test.sh`, 14 checks) and on the real two-screen desktop.
+- **Lock screen:** shows the keyboard layout, what's playing and the weather (`lock_info`);
+  Tab or the eye shows the password as typed (hidden again after each try; the drawing copy
+  is wiped at once); shut down and restart buttons that need a second click within 4 s
+  (test builds only print what they would run); and a grace period after automatic idle
+  locks (`lock_grace`, 5 s; `eclipse-lock --grace N`): a key or click in that time unlocks
+  without the password. Only idle locks get it, never SUPER + L, loginctl or
+  lock-before-sleep, and it is timed on the boot clock so it can't outlast a suspend.
+  `lock-test.sh` gained 6 checks (grace in time and too late, with the build that rejects
+  every password; unlocking with the password shown). Clicking the eye and the session
+  buttons is untested: there is no pointer in the nested test.
+- **Notification rules:** `notify_position` (any corner, or top/bottom centre) and
+  `notify_app.NAME` = `silent` (history only), `ignore` (dropped) or a time in ms; critical
+  ones still show unless ignored. Ctrl+Enter on a notification in the panel silences its
+  app; a "Silenced apps" list there turns them back on. `shell/tests/notify-test.sh`
+  (10 checks, in its own D-Bus session).
+- **Caps Lock indicator** (`lock_keys` widget, only while it is on; a popup when it
+  changes) and **keyboard light** in the brightness panel (logind, so no root). Hyprland
+  announces no Caps Lock change, so its Caps Lock key runs `eclipse-msg lock-keys` (binds.lua,
+  non-consuming) and the shell asks Hyprland. 3 more checks in `bar-test.sh`; `typekeys`
+  now sends modifier state and knows `capslock`, `tab` and `pause`. The keyboard light was
+  set through logind at its current level only; Caps Lock on the real keyboard is untested.
+- Committed for the first time since 0.1.0 (branch `wip/0.2.0`).
 - **Recording indicator** (`privacy` widget, now in the default bar): red icons while an
   app uses the microphone, a camera or shares the screen, with the app's name in the
   tooltip; nothing at all otherwise. Microphones, cameras and screen casts are PipeWire

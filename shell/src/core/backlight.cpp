@@ -59,4 +59,39 @@ bool set(sd_bus* bus, int percent) {
     return r >= 0;
 }
 
+namespace {
+const std::string& keyboard_led() {
+    static const std::string name = [] {
+        std::error_code ec;
+        for (auto& e : std::filesystem::directory_iterator("/sys/class/leds", ec))
+            if (e.path().filename().string().find("kbd_backlight") != std::string::npos) return e.path().filename().string();
+        return std::string();
+    }();
+    return name;
+}
+} // namespace
+
+Keyboard keyboard() {
+    Keyboard k;
+    const std::string& n = keyboard_led();
+    if (n.empty()) return k;
+    auto cur = util::read_file("/sys/class/leds/" + n + "/brightness");
+    auto max = util::read_file("/sys/class/leds/" + n + "/max_brightness");
+    if (!cur || !max || atoi(max->c_str()) <= 0) return k;
+    k.ok    = true;
+    k.level = atoi(cur->c_str());
+    k.max   = atoi(max->c_str());
+    return k;
+}
+
+bool set_keyboard(sd_bus* bus, int level) {
+    const Keyboard k = keyboard();
+    if (!bus || !k.ok) return false;
+    sd_bus_error err = SD_BUS_ERROR_NULL;
+    int r = sd_bus_call_method(bus, "org.freedesktop.login1", "/org/freedesktop/login1/session/auto", "org.freedesktop.login1.Session",
+                               "SetBrightness", &err, nullptr, "ssu", "leds", keyboard_led().c_str(), (uint32_t)std::clamp(level, 0, k.max));
+    sd_bus_error_free(&err);
+    return r >= 0;
+}
+
 } // namespace backlight

@@ -78,6 +78,8 @@ create_bind({ vars.kbSession, "SUPER + Escape" }, panel("power"), nil, "Power me
 create_bind(vars.kbLock, run(apps.lock), locked, "Lock the screen")
 create_bind(vars.kbClearNotifs, run(apps.msg .. " notifications dismiss"), nil, "Dismiss notification popups")
 create_bind("SUPER + SHIFT + B", run(apps.msg .. " bar toggle"), nil, "Show / hide the bar")
+-- Caps Lock still works as usual; this only tells the shell to look (bar widget, popup)
+create_bind("CAPS + Caps_Lock", run(apps.msg .. " lock-keys"), { release = true, non_consuming = true })
 create_bind(vars.kbSleep, run(vars.sleepGestureCmd), locked, "Sleep")
 create_bind("SUPER + A", run(apps.msg .. " claude || " .. apps.claude), nil, "Claude, in a floating window")
 

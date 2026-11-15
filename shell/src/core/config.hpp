@@ -39,7 +39,7 @@ struct Config {
     std::string bar_center   = "clock";
     std::string bar_position = "top";       // top or bottom
     std::string bar_style    = "floating";  // floating (a rounded strip with a gap round it) or full (edge to edge)
-    std::string bar_right    = "privacy media visualizer tray notifications clipboard network bluetooth volume brightness battery awake cpu memory power";
+    std::string bar_right    = "privacy lock_keys media visualizer tray notifications clipboard network bluetooth volume brightness battery awake cpu memory power";
     // One screen's own bar: `bar_left.HDMI-A-1 = ...` (likewise bar_center., bar_right.) replaces
     // that side on that screen; `bar.HDMI-A-1 = off` leaves the screen without a bar.
     std::map<std::string, std::string> bar_on;  // "left.HDMI-A-1" -> widgets, "bar.HDMI-A-1" -> off
@@ -86,6 +86,20 @@ struct Config {
     int         persistent_workspaces = 5;   // always show 1..N
     int         notify_timeout_ms     = 5000;
     std::string notify_history        = "on";  // keep the history across restarts (off: only until logout)
+    std::string lock_info             = "on";  // what's playing and the weather on the lock screen
+    int         lock_grace            = 5;     // seconds after an automatic (idle) lock in which a key unlocks; 0: never
+    std::string notify_position       = "top-right"; // top-right, top-left, top-center, bottom-right, bottom-left, bottom-center
+    // `notify_app.Discord = silent`: per app (its name or desktop file, any case): silent (history
+    // only, no popup), ignore (not even history), a number (how long its popups stay, ms), on
+    std::map<std::string, std::string> notify_app; // keys in lower case
+    std::string notify_rule(const std::string& app, const std::string& desktop_entry = "") const {
+        for (auto* k : {&app, &desktop_entry}) {
+            std::string l;
+            for (char c : *k) l += (char)std::tolower((unsigned char)c);
+            if (auto it = notify_app.find(l); !l.empty() && it != notify_app.end() && it->second != "on") return it->second;
+        }
+        return "";
+    }
     int         volume_step           = 5;    // percent per scroll notch on the bar
 
     void load();

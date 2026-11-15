@@ -25,7 +25,7 @@ Where it stands today (ThinkPad X13 Gen 3, one 1920x1200 display, details [below
 | Start to first surface | 136 ms | 843 ms |
 
 Noctalia does far more than Eclipse does yet: of 148 capabilities listed in
-[docs/PARITY.md](docs/PARITY.md), Eclipse has 77, has part of 38, and lacks 28. The numbers
+[docs/PARITY.md](docs/PARITY.md), Eclipse has 82, has part of 38, and lacks 23. The numbers
 above compare the two shells as they are, not like for like.
 
 ## Features
@@ -41,6 +41,7 @@ above compare the two shells as they are, not like for like.
 - **Recording indicator** (`privacy` widget): red icons while an app uses the microphone, a
   camera or shares the screen, saying which app; nothing at all otherwise.
 - **Weather** (`weather` widget) from Open-Meteo, with a six-day forecast panel.
+- **Caps Lock** on the bar (`lock_keys`, only while it is on) and a popup when it changes.
   Choose and order widgets in the config; every widget is clickable.
 - **System tray**: icons of background apps (StatusNotifierItem). Click for the app,
   right-click for its menu, which opens as a panel in the shell's own style.
@@ -50,7 +51,7 @@ above compare the two shells as they are, not like for like.
   theme, keyboard navigation, `?` to ask Claude.
 - **Panels**: Wi-Fi, Bluetooth, sound (volume, microphone, each app's volume, output and
   input devices),
-  brightness (laptop and external monitors, through DDC/CI) and night light, battery (with its health and charge cycles, and the batteries
+  brightness (laptop, external monitors through DDC/CI, keyboard light) and night light, battery (with its health and charge cycles, and the batteries
   of mice, keyboards and headsets) and power profiles, media (every player, with album
   art), calendar, clipboard
   history, notifications, power menu, wallpaper picker, settings, keyboard shortcuts.
@@ -61,7 +62,7 @@ above compare the two shells as they are, not like for like.
   font. Changing one applies at once in the shell, Hyprland's borders and new terminals,
   and light/dark is passed on to GTK, libadwaita and Qt apps.
 - **Notifications**: popups with the app's icon or picture and action buttons, history that
-  survives a restart, Do Not Disturb.
+  survives a restart, Do Not Disturb; choose the corner, and silence or ignore single apps.
 - **Volume and brightness** keys and popups, handled inside the shell, and popups when Wi-Fi,
   Bluetooth, Do Not Disturb or stay-awake is switched.
 - **Wallpaper** (PNG, JPEG, WebP), drawn by the shell, one per screen if you like; a picker
@@ -69,7 +70,9 @@ above compare the two shells as they are, not like for like.
 - **Crash recovery**: if the shell ever crashes it is back a second later, and says so.
 - **Clock on the wallpaper**, coloured to suit the wallpaper under it; a now-playing card and a
   month calendar can sit on the desktop too.
-- **Lock screen** held by the compositor (`ext-session-lock-v1`), authenticated by PAM.
+- **Lock screen** held by the compositor (`ext-session-lock-v1`), authenticated by PAM: shows
+  the keyboard layout, what's playing and the weather; Tab shows the password; shut down and
+  restart buttons (two clicks); after an automatic lock, a key in the first 5 s unlocks.
 - **Locking when idle and before sleep**, screen off and optional suspend, with a
   "stay awake" switch (`eclipse-msg awake on`).
 - **Alt+Tab window switcher** with app icons, most recent first.
@@ -212,6 +215,7 @@ shell/tests/theme-test.sh shell/build
 shell/tests/bar-test.sh shell/build
 shell/tests/open-test.sh shell/build
 shell/tests/privacy-test.sh shell/build
+shell/tests/notify-test.sh shell/build
 shell/tests/weather-test.sh shell/build   # needs the internet
 ```
 
@@ -313,6 +317,10 @@ ones:
 | `volume_sound` | freedesktop "volume change" | `off` for silence |
 | `notify_timeout_ms` | `5000` | |
 | `notify_history` | `on` | keep the history across restarts |
+| `notify_position` | `top-right` | or top-left, top-center, bottom-right, bottom-left, bottom-center |
+| `notify_app.NAME` | none | `silent` (history only), `ignore`, or how long its popups stay (ms) |
+| `lock_info` | `on` | what's playing and the weather on the lock screen |
+| `lock_grace` | `5` | seconds after an automatic lock in which a key unlocks; `0`: never |
 | `weather_location` | none | for the `weather` widget: a town (`Leeds`) or `latitude,longitude` |
 | `weather_units` | `celsius` | or `fahrenheit` |
 | `bar_left.SCREEN` (and `bar_center.`, `bar_right.`) | the shared ones | that side of the bar on one screen, e.g. `bar_right.HDMI-A-1 = clock` |

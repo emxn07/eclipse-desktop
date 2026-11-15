@@ -476,6 +476,13 @@ std::vector<Item> notification_items(Panel& p) {
                                 (app.empty() ? "" : app + " · ") + when + (flat.empty() ? "" : " · " + flat), icon::bell,
                                 theme::peach,
                                 "printf '%s' " + shell_quote(summary + (body.empty() ? "" : "\n" + body)) + " | wl-copy"));
+        if (!app.empty() && config().notify_rule(app) != "silent")
+            notes.back().run_ctrl = [&p, app] { // no more popups from this app; still kept here
+                config_set("notify_app." + app, "silent");
+                config().load();
+                p.rebuild();
+                return true;
+            };
     }
     if (notes.empty()) {
         items.push_back(info("You're all caught up", "New notifications show here", icon::check_circle, theme::green));
@@ -486,8 +493,22 @@ std::vector<Item> notification_items(Panel& p) {
             p.rebuild();
             return true;
         }));
-        items.push_back(header("Recent · click one to copy it"));
+        items.push_back(header("Recent · click to copy · Ctrl+Enter silences that app"));
         items.insert(items.end(), notes.begin(), notes.end());
+    }
+    // Apps with rules of their own (notify_app.NAME in eclipse.conf)
+    bool first = true;
+    for (auto& [app, rule] : config().notify_app) {
+        if (rule == "on") continue;
+        if (first) items.push_back(header("Silenced apps · Enter lets one pop up again"));
+        first = false;
+        const std::string what = rule == "silent" ? "kept here, no popups" : rule == "ignore" ? "ignored completely" : "popups stay " + rule + " ms";
+        items.push_back(action(app, what, icon::bell_off, theme::overlay0, [&p, app] {
+            config_set("notify_app." + app, "on");
+            config().load();
+            p.rebuild();
+            return true;
+        }));
     }
     return items;
 }
@@ -764,6 +785,22 @@ std::vector<Item> brightness_items(Panel& p) {
             backlight::set(p.status.system_bus(), std::max(v, 1)); // never all the way to black
             tell_eclipsed("refresh");
         }));
+    if (const auto kb = backlight::keyboard(); kb.ok) {
+        if (kb.max <= 3) { // a few steps: Enter goes to the next one
+            static const char* names[4][4] = {{"off"}, {"off", "on"}, {"off", "low", "high"}, {"off", "low", "medium", "high"}};
+            const int          next = kb.level >= kb.max ? 0 : kb.level + 1;
+            items.push_back(action("Keyboard light", std::string(names[kb.max][kb.level]) + " · Enter: " + names[kb.max][next], icon::keyboard,
+                                   kb.level ? theme::yellow : theme::overlay0, [&p, next] {
+                                       backlight::set_keyboard(p.status.system_bus(), next);
+                                       p.rebuild();
+                                       return true;
+                                   }));
+        } else {
+            items.push_back(slider("Keyboard light", icon::keyboard, kb.level * 100 / kb.max, [&p, max = kb.max](int v) {
+                backlight::set_keyboard(p.status.system_bus(), (int)std::lround(v * max / 100.0));
+            }));
+        }
+    }
     external_brightness(p, items);
     if (util::on_path("hyprsunset")) {
         items.push_back(toggle("Night light", "Warmer colours, easier on the eyes at night", icon::night, util::pid_of("hyprsunset") > 0,

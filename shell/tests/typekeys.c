@@ -1,7 +1,8 @@
 /* typekeys: type text into the compositor named by WAYLAND_DISPLAY, through a virtual
  * keyboard. Test tool only (see lock-test.sh); never installed.
  *
- *   typekeys "hello" enter      words are typed; "enter", "backspace", "escape", "up", "down" are keys
+ *   typekeys "hello" enter      words are typed; "enter", "backspace", "escape", "up", "down", "capslock", "tab" are keys;
+ *                               "pause" waits two seconds with the keyboard still there
  */
 #define _GNU_SOURCE
 #include <fcntl.h>
@@ -57,15 +58,25 @@ int main(int argc, char** argv) {
     zwp_virtual_keyboard_v1_keymap(kb, WL_KEYBOARD_KEYMAP_FORMAT_XKB_V1, fd, (uint32_t)size);
     wl_display_roundtrip(dpy);
 
+    // Keep a keyboard state and send the modifiers after each key, as a real keyboard's
+    // would change: Caps Lock then really locks (and Hyprland reports it).
+    struct xkb_state* state = xkb_state_new(map);
     uint32_t t = 1000;
     for (int i = 1; i < argc; i++) {
+        if (!strcmp(argv[i], "pause")) { wl_display_roundtrip(dpy); sleep(2); continue; } // keep this keyboard (and its Caps Lock) a while
         int single = !strcmp(argv[i], "enter") ? KEY_ENTER : !strcmp(argv[i], "backspace") ? KEY_BACKSPACE
-                   : !strcmp(argv[i], "escape") ? KEY_ESC : !strcmp(argv[i], "down") ? KEY_DOWN : !strcmp(argv[i], "up") ? KEY_UP : -1;
+                   : !strcmp(argv[i], "escape") ? KEY_ESC : !strcmp(argv[i], "down") ? KEY_DOWN : !strcmp(argv[i], "up") ? KEY_UP : !strcmp(argv[i], "capslock") ? KEY_CAPSLOCK : !strcmp(argv[i], "tab") ? KEY_TAB : -1;
         for (const char* p = argv[i]; single >= 0 ? p == argv[i] : *p; p++) {
             int code = single >= 0 ? single : keycode(*p);
             if (code < 0) continue;
-            zwp_virtual_keyboard_v1_key(kb, t += 10, (uint32_t)code, WL_KEYBOARD_KEY_STATE_PRESSED);
-            zwp_virtual_keyboard_v1_key(kb, t += 10, (uint32_t)code, WL_KEYBOARD_KEY_STATE_RELEASED);
+            for (int down = 1; down >= 0; down--) {
+                zwp_virtual_keyboard_v1_key(kb, t += 10, (uint32_t)code, down ? WL_KEYBOARD_KEY_STATE_PRESSED : WL_KEYBOARD_KEY_STATE_RELEASED);
+                xkb_state_update_key(state, (xkb_keycode_t)code + 8, down ? XKB_KEY_DOWN : XKB_KEY_UP);
+                zwp_virtual_keyboard_v1_modifiers(kb, xkb_state_serialize_mods(state, XKB_STATE_MODS_DEPRESSED),
+                                                  xkb_state_serialize_mods(state, XKB_STATE_MODS_LATCHED),
+                                                  xkb_state_serialize_mods(state, XKB_STATE_MODS_LOCKED),
+                                                  xkb_state_serialize_layout(state, XKB_STATE_LAYOUT_EFFECTIVE));
+            }
             wl_display_roundtrip(dpy);
             usleep(15000);
         }

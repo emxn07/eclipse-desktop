@@ -20,4 +20,13 @@ State read();
 // False if logind refused (no session, no device). Never goes fully dark.
 bool set(sd_bus* system_bus, int percent);
 
+// The keyboard's backlight (/sys/class/leds/*kbd_backlight), changed through logind too.
+// Usually a few steps: a ThinkPad's has off, low and high (0..2).
+struct Keyboard {
+    bool ok    = false;
+    int  level = 0, max = 0;
+};
+Keyboard keyboard();
+bool     set_keyboard(sd_bus* system_bus, int level);
+
 } // namespace backlight

@@ -12,7 +12,7 @@ OpenGL ES; it is not the Quickshell/QML shell that v4 was.
 
 **Status:** ✅ done · 🟡 partly (the note says what is missing) · ⬜ planned · ➖ not planned
 
-Counted on 2026-11-15: 77 done, 38 partly, 28 planned, 5 not planned.
+Counted on 2026-11-15: 82 done, 38 partly, 23 planned, 5 not planned.
 
 ## Bar
 
@@ -43,7 +43,7 @@ Counted on 2026-11-15: 77 done, 38 partly, 28 planned, 5 not planned.
 | `nightlight` | 🟡 | a switch in the brightness panel; no widget, no schedule |
 | `caffeine` (idle inhibitor) | ✅ | the `awake` widget and `eclipse-msg awake` |
 | `keyboard_layout` | ✅ | click: next layout |
-| `lock_keys` | ⬜ | the lock screen warns about Caps Lock |
+| `lock_keys` | ✅ | Caps Lock, only while it is on, with a popup when it changes; no Num Lock (Hyprland announces neither: the Caps Lock key tells the shell to look) |
 | `privacy` (microphone, camera, screen share in use) | ✅ | red icons only while in use: microphones and screen sharing through PipeWire, cameras through PipeWire or opened directly |
 | `weather` | ✅ | Open-Meteo, every 30 minutes; click for the forecast |
 | `screenshot` | 🟡 | keybinds and scripts, no widget |
@@ -138,10 +138,10 @@ bar or the launcher.
 | Icons and images | ✅ | app icon, image-path, image-data |
 | History | ✅ | 50 entries, kept across restarts (file readable only by you; Noctalia's is encrypted) |
 | Do Not Disturb | ✅ | critical ones still show |
-| Position, per-app rules | ⬜ | |
+| Position, per-app rules | ✅ | `notify_position`; `notify_app.NAME` = silent, ignore or a time; Ctrl+Enter in the panel silences an app |
 | OSD: volume, brightness | ✅ | |
 | OSD: microphone | ✅ | |
-| OSD: Wi-Fi, Bluetooth, power profile, Do Not Disturb, lock keys, layout, media, keyboard backlight, custom | 🟡 | Wi-Fi, Bluetooth, Do Not Disturb, stay-awake |
+| OSD: Wi-Fi, Bluetooth, power profile, Do Not Disturb, lock keys, layout, media, keyboard backlight, custom | 🟡 | Wi-Fi, Bluetooth, Do Not Disturb, stay-awake, Caps Lock |
 | OSD position, orientation, delay | ⬜ | |
 
 ## Lock screen and session
@@ -155,11 +155,11 @@ bar or the launcher.
 | Caps Lock warning | ✅ | |
 | Every monitor | ✅ | |
 | Fingerprint | 🟡 | works if your PAM stack has it, but only after Enter is pressed |
-| Keyboard layout shown, password reveal, media and weather on the lock screen | ⬜ | |
-| Session buttons on the lock screen | ⬜ | |
+| Keyboard layout shown, password reveal, media and weather on the lock screen | ✅ | reveal with Tab or the eye; `lock_info = off` hides media and weather |
+| Session buttons on the lock screen | ✅ | shut down and restart, each needing a second click within 4 s |
 | Lock screen widget editor | ⬜ | |
 | Lock before suspend | 🟡 | built in (logind inhibitor); not yet exercised by a real suspend |
-| Grace period, transitions | ⬜ | |
+| Grace period, transitions | 🟡 | `lock_grace` (5 s) after automatic idle locks only, timed on the boot clock; no transitions |
 | Idle: lock, screen off and suspend after a time | ✅ | `ext-idle-notify-v1`; suspend is opt-in |
 | Session menu: lock, log out, suspend, restart, shut down | ✅ | |
 | Custom session actions, countdown, restart to firmware | ⬜ | |
@@ -185,7 +185,7 @@ bar or the launcher.
 | --- | --- | --- |
 | Audio through PipeWire, event driven | ✅ | |
 | Brightness: backlight | ✅ | read from sysfs, changed through logind |
-| Brightness: external monitors, keyboard backlight | 🟡 | external monitors through ddcutil (DDC/CI) in the brightness panel; no keyboard backlight |
+| Brightness: external monitors, keyboard backlight | ✅ | external monitors through ddcutil (DDC/CI), keyboard light through logind, in the brightness panel |
 | Battery | ✅ | UPower, by signal |
 | Bluetooth through BlueZ | ✅ | |
 | Network through NetworkManager | ✅ | enterprise logins and VPN are still handed to nmtui |

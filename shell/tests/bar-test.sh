@@ -90,6 +90,16 @@ sed -i "/^bar\./d" "$work/config/eclipse/eclipse.conf"
 echo "bar_right.$screen = clock" >> "$work/config/eclipse/eclipse.conf"
 msg reload >/dev/null
 check "a screen with widgets of its own still gets its bar" 'wait_for "[ \"\$(bars)\" = 1 ]"'
+type_into() { WAYLAND_DISPLAY="$real_runtime/$sock" "$build/tests/typekeys" "$@"; }
+check "Caps Lock off at first" '[ "$(msg lock-keys)" = "caps off" ]'
+type_into capslock pause & tk=$!
+sleep 0.6
+check "Caps Lock on: eclipsed sees it" '[ "$(msg lock-keys)" = "caps on" ]'
+wait $tk
+type_into capslock capslock pause & tk=$!
+sleep 0.6
+check "pressed again: off" '[ "$(msg lock-keys)" = "caps off" ]'
+wait $tk
 check "bad arguments are refused" 'msg bar sideways 2>&1 | grep -q usage'
 check "eclipsed is still running" 'kill -0 $daemon 2>/dev/null && msg ping'
 

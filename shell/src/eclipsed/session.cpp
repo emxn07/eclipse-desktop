@@ -95,7 +95,8 @@ void Session::idled(Step s) {
     if (m_awake) return;
     switch (s) {
         case Lock:
-            if (lock) lock();
+            if (idle_lock) idle_lock();
+            else if (lock) lock();
             break;
         case ScreensOff:
             m_screens_off = true;

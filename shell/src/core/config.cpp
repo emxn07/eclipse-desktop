@@ -94,7 +94,7 @@ void Config::load() {
         {"bluetooth", &bluetooth},     {"audio", &audio},
         {"power_menu", &power_menu},   {"clock_format", &clock_format}, {"wallpaper", &wallpaper},
         {"wallpaper_dir", &wallpaper_dir}, {"bar_left", &bar_left},  {"bar_center", &bar_center},
-        {"bar_right", &bar_right},        {"bar_position", &bar_position}, {"bar_style", &bar_style}, {"weather_location", &weather_location}, {"weather_units", &weather_units},        {"volume_sound", &volume_sound},
+        {"bar_right", &bar_right},        {"bar_position", &bar_position}, {"bar_style", &bar_style}, {"weather_location", &weather_location}, {"notify_position", &notify_position}, {"lock_info", &lock_info}, {"weather_units", &weather_units},        {"volume_sound", &volume_sound},
         {"icon_theme", &icon_theme},      {"desk_clock", &desk_clock},
         {"launcher_standby", &launcher_standby},
         {"theme", &theme},                {"theme_mode", &theme_mode},
@@ -112,6 +112,7 @@ void Config::load() {
     std::map<std::string, int*> numbers = {
         {"persistent_workspaces", &persistent_workspaces},
         {"notify_timeout_ms", &notify_timeout_ms},
+        {"lock_grace", &lock_grace},
         {"desk_clock_size", &desk_clock_size},
         {"volume_step", &volume_step},
         {"font_size", &font_size},
@@ -132,6 +133,10 @@ void Config::load() {
         std::string key = util::trim(line.substr(0, eq)), val = util::trim(line.substr(eq + 1));
         if (key.rfind("wallpaper.", 0) == 0 && key.size() > 10) {
             wallpaper_on[key.substr(10)] = val; // empty: back to the shared one
+        } else if (key.rfind("notify_app.", 0) == 0 && key.size() > 11) {
+            std::string app = key.substr(11);
+            for (auto& c : app) c = (char)std::tolower((unsigned char)c);
+            notify_app[app] = val;
         } else if (key.rfind("bar_left.", 0) == 0 || key.rfind("bar_center.", 0) == 0 || key.rfind("bar_right.", 0) == 0 ||
                    key.rfind("bar.", 0) == 0) {
             bar_on[key.rfind("bar.", 0) == 0 ? key : key.substr(4)] = val; // "left.HDMI-A-1", "bar.HDMI-A-1"

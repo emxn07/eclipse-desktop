@@ -7,6 +7,8 @@
 // click through to. We say "unlock" in exactly one place, after PAM has accepted the password.
 //
 //   eclipse-lock            lock the screen
+//   eclipse-lock --grace N  the same, but for N seconds any key or click unlocks without the
+//                           password (eclipsed uses this for automatic locking when idle only)
 //   eclipse-lock --check    ask for your password in the terminal and say whether the
 //                           lock screen would accept it (nothing is locked)
 
@@ -34,8 +36,10 @@
 #include "draw.hpp"
 #include "icons.hpp"
 #include "image.hpp"
+#include "status.hpp"
 #include "surface.hpp"
 #include "util.hpp"
+#include "weather.hpp"
 
 namespace {
 
@@ -166,14 +170,25 @@ int check_in_terminal() {
     return 1;
 }
 
+
+// Seconds since boot, counting time asleep: a grace period never survives a suspend
+double boot_seconds() {
+    timespec t;
+    clock_gettime(CLOCK_BOOTTIME, &t);
+    return t.tv_sec + t.tv_nsec / 1e9;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
+    double grace = 0; // seconds after locking in which any key or click unlocks
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--check")) return check_in_terminal();
+        if (!strcmp(argv[i], "--grace") && i + 1 < argc) { grace = std::clamp(atof(argv[++i]), 0.0, 60.0); continue; }
         if (!strcmp(argv[i], "--version")) { printf("eclipse-lock %s\n", ECLIPSE_VERSION); return 0; }
         printf("eclipse-lock: lock the screen until your password is entered\n\n"
                "  eclipse-lock            lock now\n"
+               "  eclipse-lock --grace N  lock now; for N seconds a key or click unlocks without the password\n"
                "  eclipse-lock --check    test your password in the terminal, without locking\n\n"
                "The compositor holds the lock (ext-session-lock-v1) and PAM checks the password\n"
                "(service \"%s\"). If this program ever dies, the session stays locked.\n",
@@ -229,11 +244,37 @@ int main(int argc, char** argv) {
     std::string date_text = now("%A, %d %B");
     const std::string user = Auth::user_name();
     const std::string font = config().desk_clock_font;
+    bool              reveal = false;      // show the password as typed (Tab or the eye); hidden again after each try
+    std::string       armed;               // a session button clicked once: "poweroff" or "reboot"
+    double            armed_at  = 0;
+    double            locked_at = 0;       // when the compositor granted the lock (boot clock)
+    const bool        extras = config().lock_info != "off";
+    // What's playing (MPRIS, by signal) and the weather eclipsed last fetched, under the clock
+    Status            status;
+    if (extras) status.watch();
+    std::string info_text;
+    auto        read_info = [&] {
+        std::string t;
+        if (!extras) { info_text.clear(); return; }
+        if (auto m = status.media(); m.ok && !m.title.empty())
+            t = std::string(m.playing ? "\U000F075A  " : "\U000F03E4  ") + m.title + (m.artist.empty() ? "" : "  ·  " + m.artist);
+        if (auto w = weather::read(); w.ok && time(nullptr) - w.fetched < 3 * 3600)
+            t += (t.empty() ? "" : "        ") + std::string(weather::icon(w.code, w.day)) + "  " + std::to_string(w.temp) + "°  " + weather::describe(w.code);
+        info_text = t;
+    };
+    read_info();
+    auto layout_name = [&]() -> std::string {
+        if (!client.xkb_state_) return "";
+        xkb_keymap* map = xkb_state_get_keymap(client.xkb_state_);
+        const char* n   = xkb_keymap_layout_get_name(map, xkb_state_serialize_layout(client.xkb_state_, XKB_STATE_LAYOUT_EFFECTIVE));
+        return n ? n : "";
+    };
 
     struct Screen {
         std::unique_ptr<LayerSurface> surface;
         cairo_surface_t*              back = nullptr; // blurred wallpaper, small
         theme::Color                  ink  = theme::text;
+        int                           w = 0, h = 0;   // last drawn size, for clicks
         bool                          full = true;    // next frame repaints everything
     };
     std::map<Output*, Screen> screens;
@@ -250,7 +291,17 @@ int main(int argc, char** argv) {
         y = std::round(h * 0.60);
     };
 
+    // Where the clickable things are: the eye in the password box, and the session buttons
+    auto eye_at = [](int w, int h, double& x, double& y) {
+        double fx = std::round((w - FIELD_W) / 2), fy = std::round(h * 0.60);
+        x = fx + FIELD_W - 34, y = fy + FIELD_H / 2;
+    };
+    auto button_at = [](int w, int h, int i, double& x, double& y) { // 0: shut down, 1: restart
+        x = w - 48 - i * 60.0, y = h - 48;
+    };
+
     auto draw = [&](Screen& s, cairo_t* cr, int w, int h) {
+        s.w = w, s.h = h;
         if (!s.back && w > 0 && h > 0) {
             s.back = backdrop(w, h, s.surface->output() ? s.surface->output()->name : "");
             if (s.back) s.ink = image::readable(image::accent(image::thumb(s.back)), {0.2, 0.1});
@@ -300,14 +351,22 @@ int main(int argc, char** argv) {
             draw::text_vcenter(cr, fx + 50, cy, "Checking…", {theme::font, theme::subtext});
         } else if (n == 0) {
             draw::text_vcenter(cr, fx + 50, cy, "Password", {theme::font, theme::overlay0});
-        } else { // dots only: never the characters, and no more than fit
-            const int shown = std::min(n, 22);
+        } else if (reveal) { // asked for: the characters themselves, wiped from our copy straight after
+            std::string shown(secret.data, secret.len);
+            draw::text_vcenter(cr, fx + 50, cy, shown, {theme::font, theme::text, (int)FIELD_W - 100, 1});
+            explicit_bzero(shown.data(), shown.size());
+        } else { // dots only, and no more than fit
+            const int shown = std::min(n, 20);
             for (int i = 0; i < shown; i++) {
                 cairo_arc(cr, fx + 56 + i * 12.0, cy, 3.5, 0, 2 * M_PI);
                 draw::color(cr, theme::text);
                 cairo_fill(cr);
             }
         }
+
+        double ex, ey;
+        eye_at(w, h, ex, ey);
+        draw::text_vcenter(cr, ex - 9, ey, reveal ? "\U000F0209" : "\U000F0208", {theme::font_big, reveal ? theme::lavender : theme::overlay0});
 
         // one line underneath: what went wrong, or a warning that Caps Lock is on
         std::string  note  = message;
@@ -323,7 +382,56 @@ int main(int argc, char** argv) {
             draw::measure(note, no, nw, nh);
             draw::text(cr, std::round((w - nw) / 2.0), fy + FIELD_H + 14, note, no);
         }
+        // and the keyboard layout the password is being typed in
+        if (const std::string lay = layout_name(); !lay.empty()) {
+            const std::string t = std::string(icon::keyboard) + "  " + lay;
+            int lw, lh;
+            draw::measure(t, {theme::font, theme::overlay0}, lw, lh);
+            draw::text(cr, std::round((w - lw) / 2.0), fy + FIELD_H + 44, t, {theme::font, theme::overlay0});
+        }
+
+        // what's playing and the weather, low down
+        if (!info_text.empty()) {
+            draw::TextOpts io{theme::font, s.ink, (int)std::min(w - 80.0, 900.0), 1};
+            io.color.a = 0.8;
+            int iw, ih;
+            draw::measure(info_text, io, iw, ih);
+            draw::text(cr, std::round((w - iw) / 2.0), h - 64 - ih, info_text, io);
+        }
+
+        // shut down and restart, bottom right; a first click arms one, a second does it
+        const char*  glyphs[2] = {icon::power, icon::restart};
+        const char*  names[2]  = {"poweroff", "reboot"};
+        for (int i = 0; i < 2; i++) {
+            double bx, by;
+            button_at(w, h, i, bx, by);
+            const bool on = armed == names[i];
+            cairo_arc(cr, bx, by, 22, 0, 2 * M_PI);
+            draw::color(cr, on ? theme::fade(theme::red, 0.9) : theme::fade(theme::base, 0.7));
+            cairo_fill(cr);
+            int gw, gh;
+            draw::measure(glyphs[i], {theme::font_big, on ? theme::crust : theme::subtext}, gw, gh);
+            draw::text_vcenter(cr, std::round(bx - gw / 2.0), by, glyphs[i], {theme::font_big, on ? theme::crust : theme::subtext});
+        }
+        if (!armed.empty()) {
+            const std::string t = armed == "poweroff" ? "Click again to shut down" : "Click again to restart";
+            int aw, ah;
+            draw::measure(t, {theme::font, theme::red}, aw, ah);
+            draw::text(cr, w - 26 - aw, h - 48 - 22 - 12 - ah, t, {theme::font, theme::red});
+        }
     };
+
+    // The only two ways out: PAM accepted the password, or the grace period after an
+    // automatic lock. Tell the compositor, and wait until it has heard.
+    bool unlocked = false;
+    auto unlock = [&] {
+        if (!lock.obj) return;
+        ext_session_lock_v1_unlock_and_destroy(lock.obj);
+        lock.obj = nullptr;
+        wl_display_roundtrip(client.display);
+        unlocked = true;
+    };
+    auto in_grace = [&] { return grace > 0 && lock.locked && locked_at > 0 && boot_seconds() - locked_at < grace; };
 
     auto add_screen = [&](Output* o) {
         if (screens.count(o)) return;
@@ -348,7 +456,37 @@ int main(int argc, char** argv) {
             dh = FIELD_H + 70;
             return true;
         };
+        s.surface->on_click = [&, o](uint32_t, double x, double y) {
+            if (in_grace()) { unlock(); return; }
+            Screen& sc = screens[o];
+            double  ex, ey;
+            eye_at(sc.w, sc.h, ex, ey);
+            if (std::hypot(x - ex, y - ey) < 20) { reveal = !reveal; redraw(false); return; }
+            for (int i = 0; i < 2; i++) {
+                double bx, by;
+                button_at(sc.w, sc.h, i, bx, by);
+                if (std::hypot(x - bx, y - by) > 24) continue;
+                const std::string what = i == 0 ? "poweroff" : "reboot";
+                if (armed == what && boot_seconds() - armed_at < 4) {
+#ifdef ECLIPSE_LOCK_TEST_PAM_DIR
+                    fprintf(stderr, "eclipse-lock: would run systemctl %s\n", what.c_str()); // test builds never do it
+#else
+                    util::spawn("systemctl " + what);
+#endif
+                    armed.clear();
+                } else {
+                    armed = what, armed_at = boot_seconds();
+                }
+                redraw(true);
+                return;
+            }
+            if (!armed.empty()) { armed.clear(); redraw(true); } // a click anywhere else disarms
+        };
+        s.surface->on_motion = [&](double, double) {
+            if (in_grace()) unlock();
+        };
         s.surface->on_key = [&](xkb_keysym_t sym, const std::string& utf8, bool ctrl) {
+            if (in_grace()) { unlock(); return; } // just locked when idle: you're still here
             if (auth.busy()) return; // one attempt at a time
             const bool had_note = failed || !message.empty();
             failed = false;
@@ -359,12 +497,15 @@ int main(int argc, char** argv) {
                     if (secret.len == 0) break;
                     auth.check(secret.data, secret.len);
                     secret.clear();
+                    reveal = false;
                     break;
+                case XKB_KEY_Tab:
+                case XKB_KEY_ISO_Left_Tab: reveal = !reveal; break;
                 case XKB_KEY_BackSpace:
                     if (ctrl) secret.clear();
                     else secret.backspace();
                     break;
-                case XKB_KEY_Escape: secret.clear(); break;
+                case XKB_KEY_Escape: secret.clear(); reveal = false; break;
                 default:
                     if (ctrl && (sym == XKB_KEY_u || sym == XKB_KEY_U)) secret.clear();
                     else if (!ctrl && !utf8.empty() && (unsigned char)utf8[0] >= 0x20 && utf8[0] != 0x7f) secret.add(utf8);
@@ -387,7 +528,7 @@ int main(int argc, char** argv) {
     arm_minute(clock_fd);
 
     // ---------------------------------------------------------------- run
-    int status = 0;
+    int exit_status = 0;
     for (;;) {
         client.before_poll(); // announces outputs (creating their lock surfaces) and draws
         if (lock.finished) {
@@ -395,13 +536,20 @@ int main(int argc, char** argv) {
             // else is already locking the session) or taken away. Either way, we never unlocked.
             fprintf(stderr, lock.locked ? "eclipse-lock: the compositor ended the lock\n"
                                         : "eclipse-lock: the session is already locked by something else\n");
-            status = 2;
+            exit_status = 2;
             break;
         }
-        pollfd fds[4] = {{client.fd(), POLLIN, 0}, {client.repeat_fd(), POLLIN, 0}, {clock_fd, POLLIN, 0}, {auth.fd(), POLLIN, 0}};
-        if (poll(fds, 4, -1) < 0 && errno != EINTR) { status = 1; break; }
+        if (unlocked) break; // the grace period let you back in
+        if (lock.locked && locked_at == 0) locked_at = boot_seconds();
+        if (status.process() & Status::MediaChanged) { read_info(); redraw(true); }
+        pollfd fds[6] = {{client.fd(), POLLIN, 0}, {client.repeat_fd(), POLLIN, 0}, {clock_fd, POLLIN, 0}, {auth.fd(), POLLIN, 0},
+                         {status.user_fd(), status.user_events(), 0}, {status.system_fd(), status.system_events(), 0}};
+        // An armed session button disarms itself after 4 s
+        const int wait_ms = armed.empty() ? -1 : std::max(0, (int)((armed_at + 4 - boot_seconds()) * 1000));
+        if (poll(fds, 6, wait_ms) < 0 && errno != EINTR) { exit_status = 1; break; }
+        if (!armed.empty() && boot_seconds() - armed_at >= 4) { armed.clear(); redraw(true); }
         client.after_poll(fds[0].revents & POLLIN);
-        if (fds[0].revents & (POLLERR | POLLHUP)) { status = 1; break; } // compositor gone; it keeps the lock
+        if (fds[0].revents & (POLLERR | POLLHUP)) { exit_status = 1; break; } // compositor gone; it keeps the lock
         if (fds[1].revents & POLLIN) client.on_repeat_timer();
 
         if (fds[2].revents & POLLIN) {
@@ -409,6 +557,7 @@ int main(int argc, char** argv) {
             if (read(clock_fd, &n, sizeof n) < 0) {}
             time_text = now(config().clock_format.find("%I") != std::string::npos ? "%I:%M" : "%H:%M");
             date_text = now("%A, %d %B");
+            read_info(); // the weather file may have been renewed
             arm_minute(clock_fd);
             redraw(true);
         }
@@ -417,10 +566,7 @@ int main(int argc, char** argv) {
             std::string  said;
             Auth::Result r = auth.take(said);
             if (r == Auth::Result::Ok) {
-                // The only way out. Tell the compositor, and wait until it has heard.
-                ext_session_lock_v1_unlock_and_destroy(lock.obj);
-                lock.obj = nullptr;
-                wl_display_roundtrip(client.display);
+                unlock();
 #ifndef ECLIPSE_LOCK_TEST_PAM_DIR
                 mark_lock_verified(); // a real password got us back in: automatic locking is safe from now on
 #endif
@@ -438,5 +584,5 @@ int main(int argc, char** argv) {
         if (s.back) cairo_surface_destroy(s.back);
     screens.clear();
     close(clock_fd);
-    return status;
+    return exit_status;
 }

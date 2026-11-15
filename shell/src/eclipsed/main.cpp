@@ -154,6 +154,7 @@ constexpr const char* HELP =
     "lock                                         lock the screen\n"
     "awake on|off|toggle|status                   stay awake: no locking, screen-off or suspend when idle\n"
     "bar show|hide|toggle|status                  the bar (hidden: gone from every screen until shown again)\n"
+    "lock-keys                                    look at Caps Lock again (Hyprland's Caps Lock key runs this)\n"
     "privacy                                      what is using the microphone, a camera or the screen\n"
     "weather [refresh]                            the weather the bar shows (refresh: fetch it now)\n"
     "ping | quit";
@@ -308,7 +309,7 @@ int main(int argc, char** argv) {
     Session session(client, status.system_bus());
     bool    told_unverified = false;
     session.is_locked = [&] { return hypr.request("locked").rfind("true", 0) == 0; };
-    session.lock      = [&]() -> bool {
+    auto start_lock = [&](double grace) -> bool {
         if (session.is_locked()) return true;
         if (!lock_verified()) { // see config.hpp: never lock by ourselves with a password path nobody has tried
             if (!told_unverified)
@@ -319,9 +320,11 @@ int main(int argc, char** argv) {
             told_unverified = true;
             return false;
         }
-        util::spawn("eclipse-lock");
+        util::spawn(grace > 0 ? "eclipse-lock --grace " + std::to_string((int)grace) : "eclipse-lock");
         return true;
     };
+    session.lock      = [&] { return start_lock(0); };                      // SUPER + L, loginctl, before sleep
+    session.idle_lock = [&] { return start_lock(config().lock_grace); };   // idle: a key in the first seconds unlocks
     session.screens = [&](bool on) {
         hypr.request(std::string("dispatch hl.dsp.dpms({ action = \"") + (on ? "on" : "off") + "\" })");
     };
@@ -384,6 +387,22 @@ int main(int argc, char** argv) {
         state.privacy = pr;
         redraw_all();
     };
+
+    // ---------------------------------------------------------------- Caps Lock
+    // Hyprland announces nothing when Caps Lock changes; its key runs `eclipse-msg lock-keys`
+    // (binds.lua), and then we ask Hyprland about each keyboard.
+    auto read_caps = [&] {
+        bool on = false;
+        try {
+            for (auto& k : nlohmann::json::parse(hypr.request("j/devices")).value("keyboards", nlohmann::json::array()))
+                on |= k.value("capsLock", false);
+        } catch (...) {
+        }
+        if (on == state.caps_lock) return false;
+        state.caps_lock = on;
+        return true;
+    };
+    read_caps();
 
     // ---------------------------------------------------------------- weather
     Forecast forecast;
@@ -865,6 +884,13 @@ int main(int argc, char** argv) {
                     if (o->ready) add_bar(o.get());
             }
             return bar_hidden ? "hidden" : "shown";
+        }
+        if (w[0] == "lock-keys") {
+            if (read_caps()) {
+                announce(icon::caps_lock, "Caps Lock", state.caps_lock);
+                redraw_all();
+            }
+            return state.caps_lock ? "caps on" : "caps off";
         }
         if (w[0] == "privacy") {
             auto        pr = audio.privacy();

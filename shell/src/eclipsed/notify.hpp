@@ -57,6 +57,7 @@ class Notifier {
     int on_close(sd_bus_message* m);
 
   private:
+    std::string m_position; // where the popup surface was put (notify_position)
     struct Note {
         uint32_t    id = 0;
         std::string app, summary, body;

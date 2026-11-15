@@ -64,6 +64,7 @@ inline constexpr const char* gamepad     = "\U000F0297";
 inline constexpr const char* phone       = "\U000F011C";
 inline constexpr const char* heart_pulse = "\U000F05F6";
 inline constexpr const char* video       = "\U000F0567";
+inline constexpr const char* caps_lock   = "\U000F0632";
 inline constexpr const char* calendar    = "\U000F0E17";
 inline constexpr const char* clock       = "\U000F0150";
 inline constexpr const char* left        = "\U000F0141";

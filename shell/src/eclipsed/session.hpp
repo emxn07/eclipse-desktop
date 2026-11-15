@@ -31,6 +31,7 @@ class Session {
     bool awake() const { return m_awake; }
 
     std::function<bool()>     lock;        // lock now; false if it won't (so there is nothing to wait for)
+    std::function<bool()>     idle_lock;   // the same, when idle (a short grace period); falls back to lock
     std::function<bool()>     is_locked;   // has the compositor locked the session?
     std::function<void(bool)> screens;     // true: on, false: off
     std::function<void()>     suspend;

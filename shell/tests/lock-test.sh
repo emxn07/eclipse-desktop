@@ -88,6 +88,47 @@ wait "$accept"; status=$?
 check "an accepted password exits cleanly (status $status)" '[ $status -eq 0 ]'
 check "and the session is unlocked" 'wait_locked false'
 
-for f in reject second accept; do [ -s "$work/$f.log" ] && { say "$f: $(tr '\n' ' ' < "$work/$f.log")"; }; done
+# 5. the grace period after an idle lock (eclipse-lock --grace N). With the build that
+#    rejects every password, unlocking can only have come from the grace period.
+"$bin/eclipse-lock-reject" --grace 4 2> "$work/grace.log" &
+grace=$!
+check "--grace: locks like any other" 'wait_locked true'
+sleep 0.5
+"$bin/typekeys" a
+wait "$grace"; status=$?
+check "a key within the grace period unlocks (status $status)" '[ $status -eq 0 ] && wait_locked false'
+
+"$bin/eclipse-lock-reject" --grace 1 2> "$work/late.log" &
+late=$!
+wait_locked true
+sleep 2
+"$bin/typekeys" a
+sleep 0.5
+check "after it, a key does not unlock" 'locked true && kill -0 $late 2>/dev/null'
+"$bin/typekeys" hunter2 enter
+sleep 1
+check "and the password is asked for as usual (rejected here)" 'locked true'
+shot lock-screen
+kill -9 "$late"; wait "$late" 2>/dev/null
+"$bin/eclipse-lock-accept" 2>> "$work/late.log" &
+accept=$!
+sleep 1
+"$bin/typekeys" letmein enter
+wait "$accept"
+check "unlocked again with the password" 'wait_locked false'
+
+# 6. showing the password (Tab) changes only what is drawn: the same password still works
+"$bin/eclipse-lock-accept" 2> "$work/reveal.log" &
+accept=$!
+wait_locked true
+sleep 0.5
+"$bin/typekeys" let tab mein
+sleep 0.3
+shot lock-revealed
+"$bin/typekeys" enter
+wait "$accept"; status=$?
+check "with the password shown (Tab), it still unlocks (status $status)" '[ $status -eq 0 ] && wait_locked false'
+
+for f in reject second accept grace late reveal; do [ -s "$work/$f.log" ] && { say "$f: $(tr '\n' ' ' < "$work/$f.log")"; }; done
 [ "$fails" -eq 0 ] && echo "all passed" || echo "$fails failed"
 exit "$fails"

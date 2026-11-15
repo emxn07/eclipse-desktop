@@ -45,6 +45,7 @@ struct BarState {
     Status::Bluetooth   bt;
     Audio::Privacy           privacy;     // microphone, cameras and screens in use, through PipeWire
     std::vector<std::string> camera_apps; // programs holding a camera themselves (CameraWatch)
+    bool                     caps_lock = false;
     weather::Report          weather;
     std::string              weather_problem; // why there's no weather (no place set...)
 };
@@ -64,7 +65,7 @@ class Bar {
     enum class Hit {
         None, Claude, Logo, Search, Wallpaper, Workspace, Title, Clock, Media, Notifications,
         Clipboard, Net, Bluetooth, Volume, Brightness, Battery, Cpu, Mem, Power, Tray, Task, Awake, Layout, Viz,
-        Privacy, Weather
+        Privacy, Weather, LockKeys
     };
     struct Piece {
         Hit          hit = Hit::None;

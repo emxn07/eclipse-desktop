@@ -261,6 +261,8 @@ std::vector<Bar::Piece> Bar::build(const std::string& names) {
             if (!s.privacy.camera.empty() || !s.camera_apps.empty()) put(icon::video);
             if (s.privacy.screen) put(icon::monitor);
             if (!icons.empty()) add(Hit::Privacy, icons, theme::red);
+        } else if (name == "lock_keys") { // only while Caps Lock is on
+            if (s.caps_lock) add(Hit::LockKeys, icon::caps_lock, theme::peach, "CAPS", theme::peach)->tip = "Caps Lock is on";
         } else if (name == "weather") {
             if (s.weather.ok) add(Hit::Weather, weather::icon(s.weather.code, s.weather.day), theme::yellow, std::to_string(s.weather.temp) + "°");
             else if (!s.weather_problem.empty()) add(Hit::Weather, weather::icon(3, true), theme::overlay0);

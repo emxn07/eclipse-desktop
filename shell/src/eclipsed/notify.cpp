@@ -164,6 +164,12 @@ int Notifier::on_notify(sd_bus_message* m) {
     if (!n.icon && !desktop_entry.empty()) n.icon = picture(desktop_entry);
     sd_bus_message_read(m, "i", &timeout);
 
+    // The person's rules for this app (eclipse.conf: notify_app.NAME)
+    const std::string rule = config().notify_rule(n.app, desktop_entry);
+    if (rule == "ignore") return sd_bus_reply_method_return(m, "u", replaces ? replaces : m_next_id++);
+    const bool silent = rule == "silent";
+    if (!rule.empty() && isdigit((unsigned char)rule[0]) && !n.critical) timeout = atoi(rule.c_str());
+
     if (timeout < 0) timeout = n.critical ? 0 : config().notify_timeout_ms;
     if (timeout > 0) n.expires = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout);
 
@@ -175,7 +181,8 @@ int Notifier::on_notify(sd_bus_message* m) {
     } else {
         n.id = replaces ? replaces : m_next_id++;
         // Do Not Disturb: keep it in the history but don't pop it up (critical ones still show)
-        if (!m_dnd || n.critical) m_notes.insert(m_notes.begin(), n);
+        // Silenced apps likewise
+        if ((!m_dnd && !silent) || n.critical) m_notes.insert(m_notes.begin(), n);
         m_history.insert(m_history.begin(), {(long)time(nullptr), n.app, n.summary, n.body});
         if ((int)m_history.size() > HISTORY) m_history.resize(HISTORY);
         m_unread++;
@@ -434,14 +441,24 @@ void Notifier::layout() {
     }
     total -= GAP;
 
+    // Where they go (notify_position); a surface can't move corners, so a new one if it changed
+    const std::string& pos = config().notify_position;
+    if (m_surface && m_position != pos) m_dead = std::move(m_surface);
     if (!m_surface) {
+        const bool bottom = pos.rfind("bottom", 0) == 0;
+        const bool left   = pos.find("left") != std::string::npos;
+        const bool centre = pos.find("center") != std::string::npos || pos.find("centre") != std::string::npos;
         LayerSurface::Config cfg;
-        cfg.layer        = ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY;
-        cfg.anchor       = ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP | ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT;
-        cfg.width        = WIDTH;
-        cfg.height       = total;
-        cfg.margin_top   = 8;
-        cfg.margin_right = 12;
+        cfg.layer         = ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY;
+        cfg.anchor        = (bottom ? ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM : ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP) |
+                     (centre ? 0 : left ? ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT : ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT);
+        cfg.width         = WIDTH;
+        cfg.height        = total;
+        cfg.margin_top    = bottom ? 0 : 8;
+        cfg.margin_bottom = bottom ? 8 : 0;
+        cfg.margin_left   = left ? 12 : 0;
+        cfg.margin_right  = centre || left ? 0 : 12;
+        m_position        = pos;
         cfg.ns           = "eclipse-notifications";
         m_surface        = std::make_unique<LayerSurface>(m_client, cfg);
         m_surface->on_draw  = [this](cairo_t* cr, int w, int h) { draw(cr, w, h); };

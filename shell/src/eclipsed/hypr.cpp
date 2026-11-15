@@ -45,7 +45,8 @@ bool Hypr::connect() {
     try {
         auto j = nlohmann::json::parse(request("j/activewindow"));
         if (j.is_object()) {
-            active_title = j.value("title", "");
+            active_title   = j.value("title", "");
+            active_address = j.value("address", "");
             active_class = j.value("class", "");
         }
     } catch (...) {}
@@ -80,6 +81,18 @@ void Hypr::refresh() {
             if (x.id > 0) workspaces.push_back(x); // skip special workspaces (negative ids)
         }
         std::sort(workspaces.begin(), workspaces.end(), [](auto& a, auto& b) { return a.id < b.id; });
+
+        auto wins = nlohmann::json::parse(request("j/clients"));
+        windows.clear();
+        for (auto& w : wins) {
+            Window x;
+            x.address       = w.value("address", "");
+            x.cls           = w.value("class", "");
+            x.initial_class = w.value("initialClass", "");
+            x.initial_title = w.value("initialTitle", "");
+            if (w.contains("workspace")) x.workspace = w["workspace"].value("id", 0);
+            windows.push_back(x);
+        }
 
         auto mons = nlohmann::json::parse(request("j/monitors"));
         monitors.clear();
@@ -120,6 +133,9 @@ bool Hypr::read_events() {
             active_class  = comma == std::string::npos ? "" : data.substr(0, comma);
             active_title  = comma == std::string::npos ? "" : data.substr(comma + 1);
             title_changed = true;
+        } else if (ev == "activewindowv2") {
+            active_address = data.empty() || data == "," ? "" : "0x" + data;
+            title_changed  = true;
         } else if (ev == "workspacev2" || ev == "createworkspacev2" || ev == "destroyworkspacev2" ||
                    ev == "focusedmonv2" || ev == "moveworkspacev2" || ev == "openwindow" ||
                    ev == "closewindow" || ev == "movewindowv2" || ev == "movewindow" ||

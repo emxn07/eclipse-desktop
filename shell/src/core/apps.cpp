@@ -52,6 +52,8 @@ bool parse(const fs::path& p, App& app) {
         else if (k == "Keywords") app.keywords = v;
         else if (k == "Exec") app.exec = strip_field_codes(v);
         else if (k == "Terminal") app.terminal = v == "true";
+        else if (k == "Icon") app.icon = v;
+        else if (k == "StartupWMClass") app.wm_class = v;
         else if ((k == "NoDisplay" || k == "Hidden") && v == "true") hidden = true;
     }
     return type == "Application" && !hidden && !app.name.empty() && !app.exec.empty();
@@ -87,6 +89,15 @@ std::vector<App> load_apps() {
         }
     }
     return apps;
+}
+
+const App* find_app(const std::vector<App>& apps, const std::string& key) {
+    std::string k = lower(key);
+    for (auto& a : apps)
+        if (lower(a.id) == k || lower(a.id) == k + ".desktop") return &a;
+    for (auto& a : apps)
+        if (lower(a.name) == k) return &a;
+    return nullptr;
 }
 
 History::History() {

@@ -14,6 +14,11 @@ class Hypr {
         std::string monitor;
         int         windows = 0;
     };
+    struct Window {
+        std::string address;       // "0x55..."
+        std::string cls, initial_class, initial_title;
+        int         workspace = 0; // negative: a special workspace
+    };
     struct Monitor {
         std::string name;
         int         active_ws = 0;
@@ -33,6 +38,8 @@ class Hypr {
 
     std::vector<Workspace> workspaces;
     std::vector<Monitor>   monitors;
+    std::vector<Window>    windows;
+    std::string            active_address;
     std::string            active_title;
     std::string            active_class;
 

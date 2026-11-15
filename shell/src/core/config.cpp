@@ -1,6 +1,7 @@
 #include "config.hpp"
 
 #include <cstdio>
+#include <ctime>
 #include <fstream>
 #include <map>
 #include <sstream>
@@ -15,6 +16,18 @@ Config& config() {
 
 std::string Config::path() {
     return util::env_or("XDG_CONFIG_HOME", util::home() + "/.config") + "/eclipse/eclipse.conf";
+}
+
+void play_volume_sound() {
+    static long last = 0;
+    timespec    t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    long now = t.tv_sec * 1000 + t.tv_nsec / 1000000;
+    if (now - last < 120) return; // holding the key down: don't machine-gun it
+    last = now;
+    const auto& f = config().volume_sound;
+    if (f.empty() || f == "off" || access(expand_home(f).c_str(), R_OK) != 0) return;
+    util::spawn("pw-play --volume=0.6 '" + expand_home(f) + "' 2>/dev/null || paplay '" + expand_home(f) + "'");
 }
 
 std::string expand_home(const std::string& p) {
@@ -35,7 +48,8 @@ void Config::load() {
         {"bluetooth", &bluetooth},     {"audio", &audio},
         {"power_menu", &power_menu},   {"clock_format", &clock_format}, {"wallpaper", &wallpaper},
         {"wallpaper_dir", &wallpaper_dir}, {"bar_left", &bar_left},  {"bar_center", &bar_center},
-        {"bar_right", &bar_right},
+        {"bar_right", &bar_right},        {"dock", &dock},
+        {"dock_apps", &dock_apps},     {"volume_sound", &volume_sound},
     };
     std::map<std::string, int*> numbers = {
         {"persistent_workspaces", &persistent_workspaces},

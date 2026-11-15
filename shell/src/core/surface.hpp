@@ -29,6 +29,8 @@ class LayerSurface {
     LayerSurface& operator=(const LayerSurface&) = delete;
 
     void set_size(int w, int h);
+    // Change size, reserved space and bottom margin together (the auto-hiding dock)
+    void set_geometry(int w, int h, int exclusive, int margin_bottom);
     void request_redraw() { m_dirty = true; }
     void render();
     int  width() const { return m_w; }

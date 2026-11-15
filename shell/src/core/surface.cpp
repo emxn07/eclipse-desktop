@@ -72,6 +72,17 @@ void LayerSurface::set_size(int w, int h) {
     m_dirty      = true;
 }
 
+void LayerSurface::set_geometry(int w, int h, int exclusive, int margin_bottom) {
+    if (w == m_cfg.width && h == m_cfg.height && exclusive == m_cfg.exclusive && margin_bottom == m_cfg.margin_bottom) return;
+    m_cfg.width = w, m_cfg.height = h, m_cfg.exclusive = exclusive, m_cfg.margin_bottom = margin_bottom;
+    zwlr_layer_surface_v1_set_size(m_layer, w, h);
+    zwlr_layer_surface_v1_set_exclusive_zone(m_layer, exclusive);
+    zwlr_layer_surface_v1_set_margin(m_layer, m_cfg.margin_top, m_cfg.margin_right, margin_bottom, m_cfg.margin_left);
+    wl_surface_commit(m_surface);
+    m_configured = false; // wait for the new configure before drawing
+    m_dirty      = true;
+}
+
 void LayerSurface::configure(uint32_t serial, uint32_t w, uint32_t h) {
     zwlr_layer_surface_v1_ack_configure(m_layer, serial);
     m_w          = w ? (int)w : m_cfg.width;

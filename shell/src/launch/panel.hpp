@@ -11,7 +11,7 @@
 // that drop down from the bar.
 enum class Mode {
     Apps, Power, Wallpaper, Notifications, Wifi, Bluetooth, Audio, Brightness,
-    Battery, Media, Calendar, Clipboard, Settings, Keys
+    Battery, Media, Calendar, Clipboard, Settings, Keys, Dock
 };
 
 enum class Kind {
@@ -37,6 +37,7 @@ struct Item {
 
     int                      value = 0;   // Slider
     std::function<void(int)> set;
+    std::function<void()>    done;        // after a slider stops moving (e.g. play the volume sound)
 
     std::function<void()> remove;         // Delete key (clipboard entries)
 

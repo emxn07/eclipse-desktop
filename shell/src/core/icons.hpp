@@ -68,5 +68,8 @@ inline constexpr const char* help        = "\U000F0625";
 inline constexpr const char* dock_top    = "\U000F1513";
 inline constexpr const char* palette     = "\U000F03D8";
 inline constexpr const char* file_edit   = "\U000F0DC9";
+inline constexpr const char* dock        = "\U000F10A9"; // md-dock_bottom
+inline constexpr const char* pin         = "\U000F0403";
+inline constexpr const char* app         = "\U000F08C6";
 
 } // namespace icon

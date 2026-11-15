@@ -52,7 +52,7 @@ packages=(
     # what the bar, panels and keys use
     grim slurp swappy wl-clipboard cliphist libnotify brightnessctl playerctl wireplumber libpulse pavucontrol
     btop networkmanager bluez bluez-utils blueman power-profiles-daemon hyprsunset wf-recorder
-    unicode-emoji noto-fonts-emoji gnome-keyring thunar nano
+    unicode-emoji noto-fonts-emoji gnome-keyring thunar nano sound-theme-freedesktop pipewire-audio
 )
 if [ "$do_packages" -eq 1 ]; then
     say "Checking packages"

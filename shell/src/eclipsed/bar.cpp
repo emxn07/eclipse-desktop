@@ -421,6 +421,7 @@ void Bar::scroll(int dir, double x) {
     if (p->hit == Hit::Volume && s.sys) {
         s.sys->change_volume(dir > 0 ? -5 : 5);
         s.vol = s.sys->volume();
+        if (!s.vol.muted) play_volume_sound();
         m_surface->request_redraw();
     } else if (p->hit == Hit::Brightness && s.sys) {
         s.sys->change_brightness(dir > 0 ? -5 : 5);

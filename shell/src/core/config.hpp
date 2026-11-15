@@ -29,6 +29,9 @@ struct Config {
     std::string bar_left     = "claude logo search wallpaper workspaces title";
     std::string bar_center   = "clock";
     std::string bar_right    = "media notifications clipboard network bluetooth volume brightness battery cpu memory power";
+    std::string dock         = "always";    // always, autohide (appears when you point at the bottom) or off
+    std::string dock_apps    = "firefox spotify discord"; // desktop file names, in order
+    std::string volume_sound = "/usr/share/sounds/freedesktop/stereo/audio-volume-change.oga"; // "off" for silence
     int         persistent_workspaces = 5;   // always show 1..N
     int         notify_timeout_ms     = 5000;
 
@@ -41,6 +44,9 @@ Config& config();
 
 // Change (or add) one `key = value` line in eclipse.conf, keeping everything else as it is.
 bool config_set(const std::string& key, const std::string& value);
+
+// The little "pop" after a volume change, so you can hear the new level (eclipse.conf: volume_sound)
+void play_volume_sound();
 
 // "~/x" -> "/home/you/x"
 std::string expand_home(const std::string& p);

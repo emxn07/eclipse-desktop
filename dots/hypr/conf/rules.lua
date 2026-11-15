@@ -166,3 +166,4 @@ end
 hl.layer_rule({ match = { namespace = "^eclipse-launcher$" }, animation = "fade" })
 hl.layer_rule({ match = { namespace = "^eclipse-osd$" }, animation = "fade", blur = true, ignore_alpha = 0.3 })
 hl.layer_rule({ match = { namespace = "^eclipse-wallpaper$" }, no_anim = true })
+hl.layer_rule({ match = { namespace = "^eclipse-dock$" }, blur = true, ignore_alpha = 0.3, animation = "slide" })

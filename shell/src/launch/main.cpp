@@ -429,6 +429,7 @@ int main(int argc, char** argv) {
         if (i < 0 || i >= (int)rows.size() || rows[i].kind != Kind::Slider) return false;
         rows[i].value = std::clamp(rows[i].value + delta, 0, 100);
         if (rows[i].set) rows[i].set(rows[i].value);
+        if (rows[i].done) rows[i].done();
         surf.request_redraw();
         return true;
     };
@@ -558,6 +559,7 @@ int main(int argc, char** argv) {
     surf.on_release = [&](uint32_t, double, double) {
         if (dragging < 0) return;
         if (pending) apply_drag(true); // make sure the final position sticks
+        if (dragging < (int)rows.size() && rows[dragging].done) rows[dragging].done();
         dragging = -1;
     };
     surf.on_scroll = [&](int dir, double x, double y) {

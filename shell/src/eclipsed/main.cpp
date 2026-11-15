@@ -19,6 +19,7 @@
 
 #include "bar.hpp"
 #include "client.hpp"
+#include "dock.hpp"
 #include "config.hpp"
 #include "hypr.hpp"
 #include "icons.hpp"
@@ -120,15 +121,22 @@ int main(int argc, char** argv) {
 
     std::vector<std::unique_ptr<Bar>>       bars;
     std::vector<std::unique_ptr<Wallpaper>> walls;
-    auto redraw_all = [&] { for (auto& b : bars) b->redraw(); };
+    std::vector<std::unique_ptr<Dock>>      docks;
+    auto redraw_all = [&] {
+        for (auto& b : bars) b->redraw();
+        for (auto& d : docks) d->redraw();
+    };
+    auto dock_enabled = [] { return config().dock != "off" && !config().dock_apps.empty(); };
 
     client.on_output_ready = [&](Output* o) {
         if (wallpaper_enabled()) walls.push_back(std::make_unique<Wallpaper>(client, o));
         bars.push_back(std::make_unique<Bar>(client, o, state));
+        if (dock_enabled()) docks.push_back(std::make_unique<Dock>(client, o, &hypr));
     };
     client.on_output_removed = [&](Output* o) {
         std::erase_if(bars, [o](auto& b) { return b->output() == o; });
         std::erase_if(walls, [o](auto& w) { return w->output() == o; });
+        std::erase_if(docks, [o](auto& d) { return d->output() == o; });
     };
 
     if (!client.connect()) return 1;
@@ -186,10 +194,16 @@ int main(int argc, char** argv) {
     };
 
     auto reload_config = [&] {
-        std::string old_wall = config().wallpaper;
+        std::string old_wall = config().wallpaper, old_dock = config().dock + "|" + config().dock_apps;
         config().load();
         state.clock = clock_text();
         redraw_all();
+        if (config().dock + "|" + config().dock_apps != old_dock) { // dock switched on/off or apps changed
+            docks.clear();
+            if (dock_enabled())
+                for (auto& o : client.outputs)
+                    if (o->ready) docks.push_back(std::make_unique<Dock>(client, o.get(), &hypr));
+        }
         if (config().wallpaper != old_wall) {
             walls.clear();
             if (wallpaper_enabled())
@@ -256,6 +270,7 @@ int main(int argc, char** argv) {
                 } else if ((int)si.ssi_signo == SIGRTMIN + 4) { // volume key pressed
                     state.vol = sys.volume();
                     if (state.vol.ok) osd.show(state.vol.muted ? icon::vol_mute : icon::vol_hi, state.vol.percent, state.vol.muted);
+                    if (state.vol.ok && !state.vol.muted) play_volume_sound(); // hear the new level
                     redraw_all();
                 } else if ((int)si.ssi_signo == SIGRTMIN + 5) { // brightness key pressed
                     state.bright = sys.brightness();
@@ -296,6 +311,7 @@ int main(int argc, char** argv) {
 
     bars.clear();
     walls.clear();
+    docks.clear();
     close(tick_fd);
     close(sig_fd);
     if (watch_fd >= 0) close(watch_fd);

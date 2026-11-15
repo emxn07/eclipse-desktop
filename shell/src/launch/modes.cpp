@@ -382,6 +382,7 @@ std::vector<Item> audio_items(Panel& p) {
             cap("wpctl set-volume -l 1 @DEFAULT_AUDIO_SINK@ " + std::to_string(v) + "%");
             tell_eclipsed("USR1");
         }));
+        if (!muted) items.back().done = play_volume_sound; // hear the new level
         items.push_back(toggle("Mute", "", icon::vol_mute, muted, [&p](bool v) {
             cap(std::string("wpctl set-mute @DEFAULT_AUDIO_SINK@ ") + (v ? "1" : "0"));
             tell_eclipsed("USR1");
@@ -667,6 +668,31 @@ std::vector<Item> settings_items(Panel& p) {
     items.push_back(toggle("Do Not Disturb", "Only urgent notifications pop up", icon::bell_off, dnd_on(),
                            [&p](bool) { tell_eclipsed("RTMIN+2"); usleep(100000); p.rebuild(); }));
 
+    items.push_back(header("Dock"));
+    bool dock_on = c.dock != "off";
+    items.push_back(toggle("Show the dock", "Your favourite apps along the bottom", icon::dock, dock_on, [&p](bool v) {
+        config_set("dock", v ? "always" : "off");
+        config().load();
+        p.rebuild();
+    }));
+    if (dock_on) {
+        items.push_back(toggle("Hide it until you point at the bottom", "More room for windows", icon::dock,
+                               c.dock == "autohide", [&p](bool v) {
+                                   config_set("dock", v ? "autohide" : "always");
+                                   config().load();
+                                   p.rebuild();
+                               }));
+        items.push_back(action("Choose dock apps", "", icon::pin, theme::blue, [&p] { p.switch_to(Mode::Dock); return true; }));
+    }
+
+    items.push_back(header("Sound"));
+    items.push_back(toggle("Play a sound when the volume changes", "So you can hear the new level", icon::vol_hi,
+                           c.volume_sound != "off", [&p](bool v) {
+                               config_set("volume_sound", v ? Config().volume_sound : "off");
+                               config().load();
+                               p.rebuild();
+                           }));
+
     items.push_back(header("Show on the bar"));
     for (auto& w : WIDGETS) {
         std::string id = w.id;
@@ -684,6 +710,39 @@ std::vector<Item> settings_items(Panel& p) {
                             theme::subtext, c.editor + " " + shell_quote(Config::path())));
     items.push_back(command("Edit keybinds and Hyprland", "~/.config/hypr", icon::pencil, theme::subtext,
                             c.editor + " " + shell_quote(util::home() + "/.config/hypr")));
+    return items;
+}
+
+// ------------------------------------------------------------------ dock apps
+std::vector<Item> dock_items(Panel& p) {
+    std::vector<Item> items;
+    if (p.apps.empty()) p.apps = load_apps();
+    auto pinned = words(config().dock_apps);
+    auto id_of  = [](const App& a) {
+        std::string id = a.id;
+        if (id.size() > 8 && id.compare(id.size() - 8, 8, ".desktop") == 0) id.resize(id.size() - 8);
+        return id;
+    };
+    auto set_pinned = [&p, pinned, id_of](const App& a, bool on) {
+        auto list = pinned;
+        std::string id = id_of(a);
+        list.erase(std::remove_if(list.begin(), list.end(), [&](auto& x) { const App* f = find_app(p.apps, x); return x == id || (f && f->id == a.id); }), list.end());
+        if (on) list.push_back(id);
+        config_set("dock_apps", join(list));
+        config().load();
+        p.rebuild();
+    };
+    // What's on the dock first, in dock order; then everything else A to Z
+    std::vector<const App*> on, off;
+    for (auto& key : pinned)
+        if (const App* a = find_app(p.apps, key)) on.push_back(a);
+    for (auto& a : p.apps)
+        if (a.exec.rfind("eclipse:", 0) != 0 && std::find(on.begin(), on.end(), &a) == on.end()) off.push_back(&a);
+    std::sort(off.begin(), off.end(), [](auto* x, auto* y) { return lower(x->name) < lower(y->name); });
+    items.push_back(header(on.empty() ? "Nothing on the dock yet" : "On the dock"));
+    for (auto* a : on) items.push_back(toggle(a->name, a->comment, icon::app, true, [a, set_pinned](bool v) { set_pinned(*a, v); }));
+    items.push_back(header("Add to the dock"));
+    for (auto* a : off) items.push_back(toggle(a->name, a->comment, icon::app, false, [a, set_pinned](bool v) { set_pinned(*a, v); }));
     return items;
 }
 
@@ -768,6 +827,7 @@ const std::vector<ModeInfo>& all_modes() {
         {Mode::Clipboard, "--clipboard", "Clipboard", icon::clipboard, true, 540},
         {Mode::Settings, "--settings", "Settings", icon::cog, false, 460},
         {Mode::Keys, "--keys", "Keyboard shortcuts", icon::keyboard, true, 620},
+        {Mode::Dock, "--dock", "Dock apps: search, then switch on", icon::dock, true, 500},
     };
     return m;
 }
@@ -802,6 +862,7 @@ std::vector<Item> build_items(Panel& p) {
         case Mode::Clipboard: return clipboard_items(p);
         case Mode::Settings: return settings_items(p);
         case Mode::Keys: return keys_items();
+        case Mode::Dock: return dock_items(p);
     }
     return {};
 }

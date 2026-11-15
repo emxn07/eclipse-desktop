@@ -1,0 +1,58 @@
+# shell/tests/soak-test.sh, 2026-11-15, release build, nested Hyprland 0.57.2, private D-Bus session
+# 1) all events mixed, 500 rounds
+soak: 500 rounds (test compositor on wayland-2)
+  after warm-up: 12938 kB PSS, 28 open files
+  round 100: 13879 kB PSS, 27 open files
+  round 200: 14511 kB PSS, 27 open files
+  round 300: 15227 kB PSS, 27 open files
+  round 400: 15327 kB PSS, 27 open files
+  round 500: 15667 kB PSS, 27 open files
+  at the end:    15022 kB PSS, 28 open files  (growth 2084 kB over 500 rounds)
+  ok    eclipsed survived
+  ok    open files back where they were (28 -> 28)
+  FAIL  memory didn't keep growing (2084 kB over 500 rounds; limit 1024)
+1 failed
+
+[exited with code 0]
+
+# 2) one kind of event at a time, 200 rounds each (SOAK_ONLY)
+== notify
+  after warm-up: 12853 kB PSS, 28 open files
+  round 200: 12895 kB PSS, 28 open files
+  at the end:    13191 kB PSS, 28 open files  (growth 338 kB over 200 rounds)
+== panel
+  after warm-up: 12635 kB PSS, 28 open files
+  round 200: 13476 kB PSS, 27 open files
+  at the end:    13339 kB PSS, 28 open files  (growth 704 kB over 200 rounds)
+== osd
+  after warm-up: 12165 kB PSS, 28 open files
+  round 200: 12283 kB PSS, 28 open files
+  at the end:    12165 kB PSS, 28 open files  (growth 0 kB over 200 rounds)
+== theme
+  after warm-up: 12220 kB PSS, 28 open files
+  round 200: 12532 kB PSS, 28 open files
+  at the end:    12509 kB PSS, 28 open files  (growth 289 kB over 200 rounds)
+== reload
+  after warm-up: 12500 kB PSS, 28 open files
+  round 200: 12826 kB PSS, 28 open files
+  at the end:    12826 kB PSS, 28 open files  (growth 326 kB over 200 rounds)
+== bar
+  after warm-up: 12520 kB PSS, 28 open files
+  round 200: 12528 kB PSS, 28 open files
+  at the end:    12528 kB PSS, 28 open files  (growth 8 kB over 200 rounds)
+
+[exited with code 0]
+
+# 3) panels only, 600 rounds, with malloc's heap in use (eclipse-msg memory)
+soak: 600 rounds (test compositor on wayland-2)
+  after warm-up: 12710 kB PSS, 28 open files; heap in use 5349 kB, free but kept 914 kB, from the system 7496 kB
+  round 100: 13413 kB PSS, 27 open files; heap in use 5500 kB, free but kept 895 kB, from the system 7628 kB
+  round 200: 13413 kB PSS, 27 open files; heap in use 5504 kB, free but kept 891 kB, from the system 7628 kB
+  round 300: 13629 kB PSS, 27 open files; heap in use 5692 kB, free but kept 1051 kB, from the system 7976 kB
+  round 400: 13185 kB PSS, 27 open files; heap in use 6011 kB, free but kept 1092 kB, from the system 8336 kB
+  round 500: 14493 kB PSS, 27 open files; heap in use 6551 kB, free but kept 1060 kB, from the system 8844 kB
+  round 600: 13678 kB PSS, 27 open files; heap in use 6551 kB, free but kept 1060 kB, from the system 8844 kB
+  at the end:    13437 kB PSS, 28 open files  (growth 727 kB over 600 rounds); heap in use 6551 kB, free but kept 1060 kB, from the system 8844 kB
+  ok    memory didn't keep growing (727 kB over 600 rounds; limit 1024)
+
+[exited with code 0]

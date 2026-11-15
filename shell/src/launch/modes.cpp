@@ -1756,7 +1756,7 @@ const std::vector<ModeInfo>& all_modes() {
         {Mode::Brightness, "--brightness", "Brightness", icon::sun, false, 400},
         {Mode::Battery, "--battery", "Battery", icon::bat_full, false, 420},
         {Mode::Media, "--media", "Now playing", icon::music, false, 460},
-        {Mode::Calendar, "--calendar", "Calendar", icon::calendar, false, 340},
+        {Mode::Calendar, "--calendar", "Calendar", icon::calendar, false, 420},
         {Mode::Clipboard, "--clipboard", "Clipboard", icon::clipboard, true, 540},
         {Mode::Settings, "--settings", "Settings", icon::cog, false, 460},
         {Mode::Keys, "--keys", "Keyboard shortcuts", icon::keyboard, true, 620},

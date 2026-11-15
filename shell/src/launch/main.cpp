@@ -14,6 +14,7 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <set>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -27,6 +28,7 @@
 #include <vector>
 
 #include "client.hpp"
+#include "calendar.hpp"
 #include "config.hpp"
 #include "draw.hpp"
 #include "icons.hpp"
@@ -401,8 +403,17 @@ int main(int argc, char** argv) {
 
     // ---------------------------------------------------------------- layout
     auto has_input = [&] { return mode_info(p.mode).search || !p.pw_ssid.empty(); };
+    // The calendar panel's coming week, from calendar.NAME feeds (core/calendar)
+    std::vector<calendar::Event> cal_events;
+    if (p.mode == Mode::Calendar) {
+        const time_t now0 = time(nullptr);
+        // as many as fit under the month in the tallest a panel gets
+        const size_t room = (size_t)std::max(0.0, (MAX_LIST_H - (30.0 + 6 * CAL_CELL_H + 34) - 10) / 26);
+        for (auto& e : calendar::between(now0, now0 + 7 * 86400))
+            if (cal_events.size() < room) cal_events.push_back(e);
+    }
     auto list_height = [&] {
-        if (p.mode == Mode::Calendar) return 30.0 + 6 * CAL_CELL_H + 34;
+        if (p.mode == Mode::Calendar) return 30.0 + 6 * CAL_CELL_H + 34 + (cal_events.empty() ? 0 : 10 + 26.0 * cal_events.size());
         if (!rows.empty() && !rows[0].picture.empty())
             return (double)std::min(G_ROWS, ((int)rows.size() + G_COLS - 1) / G_COLS) * G_CELL_H;
         if (rows.empty()) return (double)ROW_H;
@@ -474,6 +485,22 @@ int main(int argc, char** argv) {
     };
 
     auto draw_calendar = [&](cairo_t* cr) {
+        // Days of the shown month that have something on (from calendar.NAME feeds), for the dots
+        std::set<int> busy_days;
+        {
+            time_t now0 = time(nullptr);
+            tm     m{};
+            localtime_r(&now0, &m);
+            m.tm_mday = 1, m.tm_hour = 0, m.tm_min = 0, m.tm_sec = 0, m.tm_mon += p.cal_offset, m.tm_isdst = -1;
+            const time_t a = mktime(&m);
+            m.tm_mon += 1;
+            const time_t b = mktime(&m);
+            for (auto& e : calendar::between(a, b)) {
+                tm lt;
+                localtime_r(&e.start, &lt);
+                busy_days.insert(lt.tm_mday);
+            }
+        }
         time_t now = time(nullptr);
         tm     t;
         localtime_r(&now, &t);
@@ -508,10 +535,28 @@ int main(int argc, char** argv) {
             if (is_today) draw::fill_rounded(cr, cx + 4, cy + 3, CAL_CELL_W - 8, CAL_CELL_H - 6, 8, theme::lavender);
             draw::text_vcenter(cr, cx + (CAL_CELL_W - tw) / 2.0, cy + CAL_CELL_H / 2.0, s,
                                {is_today ? theme::font_bold : theme::font, is_today ? theme::crust : col >= 5 ? theme::peach : theme::text});
+            if (busy_days.count(d)) { // something on that day
+                cairo_arc(cr, cx + CAL_CELL_W / 2.0, cy + CAL_CELL_H - 6, 2, 0, 2 * M_PI);
+                draw::color(cr, is_today ? theme::crust : theme::teal);
+                cairo_fill(cr);
+            }
         }
         char buf[64];
         strftime(buf, sizeof buf, "Today: %A %d %B", &t);
         draw::text_vcenter(cr, L.x + 18, L.list_y + 30 + 6 * CAL_CELL_H + 17, buf, {theme::font, theme::subtext});
+        // What's coming up
+        double ey = L.list_y + 30 + 6 * CAL_CELL_H + 34 + 10;
+        for (auto& e : cal_events) {
+            tm lt;
+            localtime_r(&e.start, &lt);
+            char when[32];
+            strftime(when, sizeof when, e.all_day ? "%a %d" : "%a %d  %H:%M", &lt);
+            const int ww = draw::text_vcenter(cr, L.x + 18, ey + 13, when, {theme::font, e.start <= time(nullptr) ? theme::teal : theme::subtext});
+            const std::string what = e.title + (e.location.empty() ? "" : "  ·  " + e.location);
+            draw::text_vcenter(cr, L.x + 18 + std::max(ww, 118) + 10, ey + 13, what,
+                               {theme::font, theme::text, (int)(L.w - 36 - std::max(ww, 118) - 10)});
+            ey += 26;
+        }
     };
 
     // Only the panel changes between frames, so only it is redrawn and sent

@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "audio.hpp"
+#include "custom.hpp"
 #include "backlight.hpp"
 #include "hypr.hpp"
 #include "notify.hpp"
@@ -46,6 +47,8 @@ struct BarState {
     Audio::Privacy           privacy;     // microphone, cameras and screens in use, through PipeWire
     std::vector<std::string> camera_apps; // programs holding a camera themselves (CameraWatch)
     bool                     caps_lock = false;
+    Custom*                  custom = nullptr; // your own widgets (custom.NAME)
+    std::string              next_event; // from the calendars: "CS118 at 14:00 (in 25 min)"
     weather::Report          weather;
     std::string              weather_problem; // why there's no weather (no place set...)
 };
@@ -65,7 +68,7 @@ class Bar {
     enum class Hit {
         None, Claude, Logo, Search, Wallpaper, Workspace, Title, Clock, Media, Notifications,
         Clipboard, Net, Bluetooth, Volume, Brightness, Battery, Cpu, Mem, Power, Tray, Task, Awake, Layout, Viz,
-        Privacy, Weather, LockKeys
+        Privacy, Weather, LockKeys, Custom
     };
     struct Piece {
         Hit          hit = Hit::None;

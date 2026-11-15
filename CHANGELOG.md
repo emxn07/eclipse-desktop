@@ -17,6 +17,25 @@ one 1920x1200@60 display at scale 1.
   the space back and the bar's buffers are freed; it stays hidden through a config reload
   until shown again (a restart shows it). Tested in a nested Hyprland
   (`shell/tests/bar-test.sh`, 14 checks) and on the real two-screen desktop.
+- **Leak check.** `shell/tests/soak-test.sh` puts a separate eclipsed through hundreds of
+  rounds of notifications, panels, popups, theme changes, reloads and bar hide/show, and
+  checks memory and open files (`SOAK_ONLY=` one kind at a time). Open files never grew. PSS
+  grew 2.1 MB over 500 mixed rounds, mostly in the first 300; one kind at a time, 200 rounds:
+  panels 704 kB, notifications 338, reloads 326, themes 289, bar 8, popups 0. Heap in use
+  grows in steps, not steadily (panels, 600 rounds: flat for 200, +1 MB by 500, flat after),
+  and an AddressSanitizer run traced what is kept to pango/fontconfig's font caches, none to
+  Eclipse's own code. On the real desktop, an hour (65 samples, 21:46-22:50): RSS 26,984 ->
+  27,020 kB, 2 threads and 28 files throughout. `eclipse-msg memory` reports the heap.
+  Results in `bench/results/2026-11-15-eclipse-soak.txt` and `-live.tsv`.
+- **Your own bar widgets:** `custom.NAME.exec` (+ `interval`, `icon`, `click`, `right_click`),
+  shown as `custom.NAME` in a bar list: the command's first line is the text, the second the
+  tooltip, nothing hides it; `eclipse-msg custom NAME` runs it again. One timer for all.
+- **Calendar events** from iCal addresses or .ics files (`calendar.NAME`): repeating events
+  (RRULE daily/weekly/monthly/yearly, EXDATE, moved occurrences), time zones including
+  Outlook's Windows names, all-day events. Dots on the month and the next events in the
+  calendar panel, the next one in the clock's tooltip, a reminder `calendar_remind` (10)
+  minutes before, kept in the notification history. `calendar-test` (12 checks) and
+  `widgets-test.sh` (8 checks). No real feed tried yet.
 - **Emoji in the launcher** (SUPER + ., `eclipse-launch --emoji`, or `:` in the app search):
   1,913 emoji searchable by name and keyword, most used first; Enter copies one. The list is
   Noctalia's (MIT; notice and licence in `shell/third_party/noctalia/`), compiled into the

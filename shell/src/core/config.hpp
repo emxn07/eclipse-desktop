@@ -53,6 +53,16 @@ struct Config {
         return it == bar_on.end() || it->second != "off";
     }
     std::string icon_theme   = "";          // empty: the one your GTK / KDE settings name
+    // `calendar.NAME = URL or file`: iCalendar feeds (a timetable, Google's "secret address in iCal format")
+    std::map<std::string, std::string> calendars;
+    // `custom.NAME.exec / interval / icon / click / right_click`: bar widgets of your own (eclipsed/custom.hpp)
+    struct CustomWidget {
+        std::string exec, icon, click, right_click;
+        int         interval = 0; // seconds; 0: only at start and when asked
+        bool operator==(const CustomWidget&) const = default;
+    };
+    std::map<std::string, CustomWidget> customs;
+    int         calendar_remind  = 10;      // minutes before an event to say so (0: never)
     std::string weather_location = "";      // for the `weather` widget: a town ("Leeds") or "latitude,longitude"
     std::string weather_units    = "celsius"; // or fahrenheit
     // colours and fonts (see theme.hpp)

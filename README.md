@@ -25,7 +25,7 @@ Where it stands today (ThinkPad X13 Gen 3, one 1920x1200 display, details [below
 | Start to first surface | 136 ms | 843 ms |
 
 Noctalia does far more than Eclipse does yet: of 148 capabilities listed in
-[docs/PARITY.md](docs/PARITY.md), Eclipse has 85, has part of 37, and lacks 21. The numbers
+[docs/PARITY.md](docs/PARITY.md), Eclipse has 86, has part of 39, and lacks 18. The numbers
 above compare the two shells as they are, not like for like.
 
 ## Features
@@ -41,6 +41,10 @@ above compare the two shells as they are, not like for like.
 - **Recording indicator** (`privacy` widget): red icons while an app uses the microphone, a
   camera or shares the screen, saying which app; nothing at all otherwise.
 - **Weather** (`weather` widget) from Open-Meteo, with a six-day forecast panel.
+- **Your own bar widgets**: `custom.NAME.exec` (a command whose output the bar shows), with
+  an interval, click actions, and `eclipse-msg custom NAME` to update one from a script.
+- **Calendar events** from iCal addresses or files (a timetable, Google or Outlook): marked on
+  the month, the coming days listed, the next one in the clock's tooltip, reminders.
 - **Caps Lock** on the bar (`lock_keys`, only while it is on) and a popup when it changes.
   Choose and order widgets in the config; every widget is clickable.
 - **System tray**: icons of background apps (StatusNotifierItem). Click for the app,
@@ -219,6 +223,9 @@ shell/tests/open-test.sh shell/build
 shell/tests/privacy-test.sh shell/build
 shell/tests/notify-test.sh shell/build
 shell/tests/launch-test.sh shell/build
+shell/tests/widgets-test.sh shell/build      # about 90 s (waits for a reminder)
+shell/tests/soak-test.sh shell/build 300     # leak check; SOAK_ONLY=panel etc. for one kind of event
+shell/build/tests/calendar-test
 shell/tests/weather-test.sh shell/build   # needs the internet
 ```
 
@@ -324,6 +331,9 @@ ones:
 | `notify_app.NAME` | none | `silent` (history only), `ignore`, or how long its popups stay (ms) |
 | `lock_info` | `on` | what's playing and the weather on the lock screen |
 | `lock_grace` | `5` | seconds after an automatic lock in which a key unlocks; `0`: never |
+| `calendar.NAME` | none | an iCal address (https or webcal) or an .ics file; as many as you like |
+| `calendar_remind` | `10` | minutes before an event to say so; `0`: never |
+| `custom.NAME.exec` | none | a bar widget of your own (`custom.NAME` in a bar list): the command's first line is shown, the second is the tooltip; also `.interval` (s), `.icon`, `.click`, `.right_click` |
 | `weather_location` | none | for the `weather` widget: a town (`Leeds`) or `latitude,longitude` |
 | `weather_units` | `celsius` | or `fahrenheit` |
 | `bar_left.SCREEN` (and `bar_center.`, `bar_right.`) | the shared ones | that side of the bar on one screen, e.g. `bar_right.HDMI-A-1 = clock` |
@@ -453,7 +463,7 @@ bench/bench.py startup eclipsed -- eclipsed      # with eclipsed stopped
 2. **Network, the rest.** Enterprise Wi-Fi and Bluetooth pairing codes without
    blueman and nmtui.
 3. **Wallpaper.** Fill modes other than "cover" (fit, centre, tile).
-4. **Measurement.** Long-session memory, frame times, automated runs.
+4. **Measurement.** Frame times; a longer live run (one hour done: flat); automated runs.
 
 ## Known issues
 

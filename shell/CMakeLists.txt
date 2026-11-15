@@ -68,6 +68,7 @@ add_library(eclipse_core STATIC
   src/core/dbus.cpp
   src/core/wifi.cpp
   src/core/weather.cpp
+  src/core/calendar.cpp
   src/core/backlight.cpp
   src/core/image.cpp
   src/core/icontheme.cpp
@@ -92,6 +93,8 @@ add_executable(eclipsed
   src/eclipsed/tooltip.cpp
   src/eclipsed/privacy.cpp
   src/eclipsed/forecast.cpp
+  src/eclipsed/agenda.cpp
+  src/eclipsed/custom.cpp
   src/eclipsed/visualizer.cpp
   src/eclipsed/osd.cpp)
 target_link_libraries(eclipsed PRIVATE eclipse_core nlohmann_json::nlohmann_json)

@@ -40,6 +40,8 @@ class Notifier {
     void clear_history();
     // Show a notification from eclipsed itself (timeout_ms 0: stays until clicked)
     void post(const std::string& app, const std::string& summary, const std::string& body, int timeout_ms);
+    // Into the history too (the shell's own popups otherwise aren't): calendar reminders
+    void record(const std::string& app, const std::string& summary, const std::string& body);
     // The same, with a picture and buttons whose clicks come back to `on_action` (key "default"
     // for a click on the popup itself). For eclipsed's own popups: the screenshot that was just taken.
     void post(const std::string& app, const std::string& summary, const std::string& body, int timeout_ms,

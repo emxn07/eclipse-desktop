@@ -12,7 +12,7 @@ OpenGL ES; it is not the Quickshell/QML shell that v4 was.
 
 **Status:** ✅ done · 🟡 partly (the note says what is missing) · ⬜ planned · ➖ not planned
 
-Counted on 2026-11-15: 85 done, 37 partly, 21 planned, 5 not planned.
+Counted on 2026-11-15: 86 done, 39 partly, 18 planned, 5 not planned.
 
 ## Bar
 
@@ -50,8 +50,8 @@ Counted on 2026-11-15: 85 done, 37 partly, 21 planned, 5 not planned.
 | `session` | ✅ | `power` |
 | `settings`, `launcher`, `wallpaper`, `control-center` buttons | ✅ | `logo`, `search`, `wallpaper` |
 | `theme_mode` (light/dark) | 🟡 | a Settings switch and `eclipse-msg theme-mode toggle`; no bar widget |
-| `custom_button`, `text`, `spacer` | ⬜ | |
-| Script-backed and plugin widgets | ⬜ | |
+| `custom_button`, `text`, `spacer` | 🟡 | a `custom.NAME` widget is a button (click, right-click) showing a command's text; no spacer |
+| Script-backed and plugin widgets | 🟡 | `custom.NAME.exec` with an interval or `eclipse-msg custom NAME`; no plugins |
 
 ## Launcher
 
@@ -98,7 +98,7 @@ bar or the launcher.
 | Bluetooth: pairing, discoverable, trust | 🟡 | search, pair, trust and connect in the panel; devices needing a code go to blueman / bluetoothctl |
 | Weather | ✅ | its own panel: now, and six days |
 | Calendar: month grid | ✅ | |
-| Calendar: events from accounts, week numbers | ⬜ | |
+| Calendar: events from accounts, week numbers | 🟡 | events from iCal feeds (Google, Outlook, university timetables) and .ics files: dots on the month, the coming days, the next one in the clock's tooltip, reminders; no week numbers |
 | Notifications: history, Do Not Disturb, clear | ✅ | |
 | Screen time | ⬜ | |
 | Power: battery, time left, draw, profiles | ✅ | UPower and power-profiles-daemon over D-Bus |
@@ -192,7 +192,7 @@ bar or the launcher.
 | MPRIS | ✅ | event driven |
 | Night light | 🟡 | starts hyprsunset; no schedule |
 | Idle inhibitor | 🟡 | `awake` holds our own idle steps off; it does not inhibit other clients |
-| Calendar accounts, weather, location | 🟡 | weather location (a town or coordinates); no calendar accounts |
+| Calendar accounts, weather, location | ✅ | calendars by iCal address (`calendar.NAME`), no sign-in needed; weather location (a town or coordinates) |
 | System monitor | 🟡 | CPU and memory |
 | Clipboard history | 🟡 | through cliphist; Noctalia has its own |
 | Screenshots, region select, annotate | ✅ | built in (grim, slurp, swappy underneath), popup with actions |

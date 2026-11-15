@@ -113,6 +113,7 @@ void Config::load() {
         {"persistent_workspaces", &persistent_workspaces},
         {"notify_timeout_ms", &notify_timeout_ms},
         {"lock_grace", &lock_grace},
+        {"calendar_remind", &calendar_remind},
         {"desk_clock_size", &desk_clock_size},
         {"volume_step", &volume_step},
         {"font_size", &font_size},
@@ -133,6 +134,18 @@ void Config::load() {
         std::string key = util::trim(line.substr(0, eq)), val = util::trim(line.substr(eq + 1));
         if (key.rfind("wallpaper.", 0) == 0 && key.size() > 10) {
             wallpaper_on[key.substr(10)] = val; // empty: back to the shared one
+        } else if (key.rfind("custom.", 0) == 0 && key.find('.', 7) != std::string::npos) {
+            const std::string name = key.substr(7, key.find('.', 7) - 7), field = key.substr(key.find('.', 7) + 1);
+            auto&             w    = customs[name];
+            if (field == "exec") w.exec = val;
+            else if (field == "icon") w.icon = val;
+            else if (field == "click") w.click = val;
+            else if (field == "right_click") w.right_click = val;
+            else if (field == "interval") w.interval = std::max(0, atoi(val.c_str()));
+            else fprintf(stderr, "eclipse: %s:%d: custom widgets have exec, interval, icon, click and right_click\n", path.c_str(), lineno);
+        } else if (key.rfind("calendar.", 0) == 0 && key.size() > 9) {
+            if (val.empty()) calendars.erase(key.substr(9));
+            else calendars[key.substr(9)] = val;
         } else if (key.rfind("notify_app.", 0) == 0 && key.size() > 11) {
             std::string app = key.substr(11);
             for (auto& c : app) c = (char)std::tolower((unsigned char)c);

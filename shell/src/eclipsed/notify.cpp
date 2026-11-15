@@ -396,6 +396,14 @@ void Notifier::post(const std::string& app, const std::string& summary, const st
     layout();
 }
 
+void Notifier::record(const std::string& app, const std::string& summary, const std::string& body) {
+    m_history.insert(m_history.begin(), {(long)time(nullptr), app, summary, body});
+    if ((int)m_history.size() > HISTORY) m_history.resize(HISTORY);
+    m_unread++;
+    save_history();
+    changed();
+}
+
 void Notifier::mark_read() {
     if (m_unread == 0) return;
     m_unread = 0;

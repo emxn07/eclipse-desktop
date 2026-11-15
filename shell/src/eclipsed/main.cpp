@@ -6,6 +6,7 @@
 #include <poll.h>
 #include <signal.h>
 #include <sys/inotify.h>
+#include <malloc.h>
 #include <sys/signalfd.h>
 #include <sys/timerfd.h>
 #include <unistd.h>
@@ -25,6 +26,7 @@
 #include "audio.hpp"
 #include "backlight.hpp"
 #include "bar.hpp"
+#include "agenda.hpp"
 #include "forecast.hpp"
 #include "privacy.hpp"
 #include "client.hpp"
@@ -155,8 +157,11 @@ constexpr const char* HELP =
     "awake on|off|toggle|status                   stay awake: no locking, screen-off or suspend when idle\n"
     "bar show|hide|toggle|status                  the bar (hidden: gone from every screen until shown again)\n"
     "lock-keys                                    look at Caps Lock again (Hyprland's Caps Lock key runs this)\n"
+    "custom NAME                                  run your custom.NAME widget's command again now\n"
+    "memory                                       heap in use and held (to tell a leak from the allocator keeping memory)\n"
     "privacy                                      what is using the microphone, a camera or the screen\n"
     "weather [refresh]                            the weather the bar shows (refresh: fetch it now)\n"
+    "calendar [refresh]                           the next event from the calendars (refresh: fetch them now)\n"
     "ping | quit";
 
 } // namespace
@@ -412,6 +417,20 @@ int main(int argc, char** argv) {
     };
     forecast.configure(on_bar("weather"));
     show_weather();
+
+    // ---------------------------------------------------------------- your own widgets
+    Custom custom;
+    state.custom = &custom;
+    custom.configure();
+
+    // ---------------------------------------------------------------- calendars
+    Agenda agenda;
+    agenda.remind = [&](const std::string& summary, const std::string& body) {
+        notifier.post("Calendar", summary, body, 0); // stays until dismissed
+        notifier.record("Calendar", summary, body);  // and kept, in case it was missed
+    };
+    agenda.configure();
+    state.next_event = agenda.next();
     audio.connect();
 
     // Started again by eclipse-shell after a crash: say so, and where to look
@@ -579,6 +598,8 @@ int main(int argc, char** argv) {
         if (c != state.clock) { state.clock = c; redraw_all(); }
         for (auto& d : clocks) d->tick();
         for (auto& c : calendars) c->tick();
+        agenda.minute(); // reminders, and what's next for the clock's tooltip
+        state.next_event = agenda.next();
         arm_clock(clock_fd);
     };
 
@@ -628,6 +649,9 @@ int main(int argc, char** argv) {
         configure_taskbar();
         forecast.configure(on_bar("weather"));
         show_weather();
+        agenda.configure();
+        state.next_event = agenda.next();
+        if (now.customs != old.customs) custom.configure();
         export_theme();
         want_viz();
         arm_sampler(tick_fd);
@@ -885,6 +909,13 @@ int main(int argc, char** argv) {
             }
             return bar_hidden ? "hidden" : "shown";
         }
+        if (w[0] == "memory") { // in use: what the program holds; free: what malloc keeps for later
+            const struct mallinfo2 mi = mallinfo2();
+            char                   buf[160];
+            snprintf(buf, sizeof buf, "heap in use %zu kB, free but kept %zu kB, from the system %zu kB", mi.uordblks / 1024,
+                     mi.fordblks / 1024, (mi.arena + mi.hblkhd) / 1024);
+            return buf;
+        }
         if (w[0] == "lock-keys") {
             if (read_caps()) {
                 announce(icon::caps_lock, "Caps Lock", state.caps_lock);
@@ -901,6 +932,28 @@ int main(int argc, char** argv) {
             if (pr.screen) t += "screen\n";
             for (auto& a : pr.video_apps) t += "video-app " + a + "\n";
             return t.empty() ? "nothing" : t.substr(0, t.size() - 1);
+        }
+        if (w[0] == "custom-done" && w.size() > 1) {
+            if (custom.on_done(w[1])) redraw_all();
+            return "ok";
+        }
+        if (w[0] == "custom" && w.size() > 1) {
+            if (!config().customs.count(w[1])) return "error no custom." + w[1] + " in eclipse.conf";
+            const Custom::Shown* sh = custom.shown(w[1]);
+            const std::string    was = sh ? sh->text : "";
+            custom.run(w[1]);
+            return was.empty() ? "(nothing shown yet)" : was; // what it showed until now
+        }
+        if (w[0] == "calendar-done") {
+            agenda.on_done();
+            state.next_event = agenda.next();
+            return "ok";
+        }
+        if (w[0] == "calendar") {
+            if (arg(1) == "refresh") agenda.refresh();
+            else if (!arg(1).empty()) return "error usage: calendar [refresh]";
+            if (config().calendars.empty()) return "no calendars (calendar.NAME = URL in eclipse.conf)";
+            return agenda.next().empty() ? "nothing in the next 7 days" : agenda.next();
         }
         if (w[0] == "weather-done") {
             if (forecast.on_done()) { show_weather(); redraw_all(); }
@@ -940,7 +993,7 @@ int main(int argc, char** argv) {
         if (apply_status(status.process())) redraw_all();
         client.before_poll();
 
-        enum { WL, REPEAT, TICK, CLOCK, SIG, HYPR, BUS, WATCH, OSD, AUDIO, IPC, DBUS_USER, DBUS_SYSTEM, STANDBY, SESSION, TIP, VIZ, CAMERA, N };
+        enum { WL, REPEAT, TICK, CLOCK, SIG, HYPR, BUS, WATCH, OSD, AUDIO, IPC, DBUS_USER, DBUS_SYSTEM, STANDBY, SESSION, TIP, VIZ, CAMERA, CUSTOM, N };
         pollfd fds[N] = {
             {client.fd(), POLLIN, 0},
             {client.repeat_fd(), POLLIN, 0},
@@ -960,6 +1013,7 @@ int main(int argc, char** argv) {
             {tooltip.fd(), POLLIN, 0},
             {viz.fd(), POLLIN, 0},
             {camera.fd(), POLLIN, 0},
+            {custom.fd(), POLLIN, 0},
         };
         if (poll(fds, N, notifier.next_expiry_ms()) < 0 && errno != EINTR) {
             perror("eclipse: poll");
@@ -996,6 +1050,7 @@ int main(int argc, char** argv) {
         if (fds[SESSION].revents & POLLIN) session.on_timer();
         if (fds[TIP].revents & POLLIN) tooltip.on_timer();
         if (fds[VIZ].revents) viz.read_frames();
+        if (fds[CUSTOM].revents & POLLIN) custom.on_timer();
         if ((fds[CAMERA].revents & POLLIN) && camera.on_event()) {
             state.camera_apps = camera.apps();
             redraw_all();
@@ -1027,6 +1082,7 @@ int main(int argc, char** argv) {
                 if (!upower && ++slow_ticks % 3 == 0) changed |= read_battery(); // no UPower: every 30 s is plenty
                 changed |= read_net(false);
                 if (forecast.tick()) { show_weather(); changed = true; }
+                agenda.tick();
                 if (!audio.connected() && audio.connect()) audio.dispatch(); // PipeWire came back
             }
             if (changed) redraw_all();

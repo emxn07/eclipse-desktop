@@ -261,6 +261,13 @@ std::vector<Bar::Piece> Bar::build(const std::string& names) {
             if (!s.privacy.camera.empty() || !s.camera_apps.empty()) put(icon::video);
             if (s.privacy.screen) put(icon::monitor);
             if (!icons.empty()) add(Hit::Privacy, icons, theme::red);
+        } else if (name.rfind("custom.", 0) == 0) { // your own (eclipsed/custom.hpp); hidden while it says nothing
+            const Custom::Shown* sh = s.custom ? s.custom->shown(name.substr(7)) : nullptr;
+            if (!sh || sh->text.empty()) continue;
+            auto c = config().customs.find(name.substr(7));
+            Piece* p  = add(Hit::Custom, c != config().customs.end() ? c->second.icon : "", theme::lavender, sh->text);
+            p->window = name.substr(7); // which one, for clicks
+            p->tip    = sh->tip;
         } else if (name == "lock_keys") { // only while Caps Lock is on
             if (s.caps_lock) add(Hit::LockKeys, icon::caps_lock, theme::peach, "CAPS", theme::peach)->tip = "Caps Lock is on";
         } else if (name == "weather") {
@@ -319,7 +326,7 @@ std::string Bar::tip_for(const Piece& p) const {
             tm     lt;
             localtime_r(&t, &lt);
             strftime(buf, sizeof buf, "%A %d %B %Y  ·  click: calendar", &lt);
-            return buf;
+            return s.next_event.empty() ? std::string(buf) : std::string(buf) + "\nNext: " + s.next_event;
         }
         case Hit::Media:
             if (!s.media.ok) return "Nothing is playing";
@@ -660,6 +667,9 @@ void Bar::click(uint32_t button, double x) {
             if (s.toggle_awake) s.toggle_awake();
             break;
         case Hit::Privacy: open_panel("--audio", *p); break;
+        case Hit::Custom:
+            if (s.custom) s.custom->click(p->window, button == BTN_RIGHT);
+            break;
         case Hit::Weather: open_panel("--weather", *p); break;
         case Hit::Layout:
             if (s.hypr) s.hypr->next_layout();

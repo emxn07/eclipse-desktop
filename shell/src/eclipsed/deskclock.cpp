@@ -1,0 +1,158 @@
+#include "deskclock.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <ctime>
+
+#include "config.hpp"
+#include "draw.hpp"
+
+namespace {
+
+constexpr int PAD    = 28; // room around the text for its shadow
+constexpr int MARGIN = 72; // distance from the screen edge
+
+std::string now(const std::string& format) {
+    if (format.empty() || format == "off") return "";
+    char   buf[128];
+    time_t t = time(nullptr);
+    tm     lt;
+    localtime_r(&t, &lt);
+    return strftime(buf, sizeof buf, format.c_str(), &lt) ? buf : "";
+}
+
+draw::TextOpts time_font() {
+    draw::TextOpts o{config().desk_clock_font.c_str()};
+    o.px      = std::clamp(config().desk_clock_size, 24, 600);
+    o.spacing = -o.px * 0.02; // large digits look better set a little tight
+    return o;
+}
+draw::TextOpts date_font() {
+    draw::TextOpts o{config().desk_clock_font.c_str()};
+    o.px      = std::max(13.0, std::clamp(config().desk_clock_size, 24, 600) * 0.17);
+    o.spacing = o.px * 0.06;
+    return o;
+}
+
+// "#rrggbb" -> colour
+bool parse_hex(const std::string& s, theme::Color& out) {
+    if (s.size() != 7 || s[0] != '#') return false;
+    char* end = nullptr;
+    long  v   = strtol(s.c_str() + 1, &end, 16);
+    if (*end) return false;
+    out = theme::hex((uint32_t)v);
+    return true;
+}
+
+uint32_t anchor_for(const std::string& pos) {
+    uint32_t a = 0;
+    if (pos.find("top") != std::string::npos) a |= ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP;
+    if (pos.find("bottom") != std::string::npos) a |= ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM;
+    if (pos.find("left") != std::string::npos) a |= ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT;
+    if (pos.find("right") != std::string::npos) a |= ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT;
+    return a; // none: centred
+}
+
+} // namespace
+
+DeskClock::DeskClock(Client& c, Output* o) : m_output(o) {
+    m_time = now(config().desk_clock_format);
+    m_date = now(config().desk_clock_date);
+    measure();
+
+    LayerSurface::Config cfg;
+    cfg.layer  = ZWLR_LAYER_SHELL_V1_LAYER_BOTTOM;
+    cfg.anchor = anchor_for(config().desk_clock_position);
+    cfg.width  = m_w;
+    cfg.height = m_h;
+    const auto g      = bar_geometry(); // keep clear of the bar, whichever edge it is on
+    cfg.margin_top    = (g.bottom ? 0 : g.outer()) + MARGIN - PAD;
+    cfg.margin_bottom = (g.bottom ? g.outer() : 0) + MARGIN - PAD;
+    cfg.margin_left = cfg.margin_right = MARGIN - PAD;
+    cfg.exclusive         = -1; // our place doesn't depend on the bar, and we reserve nothing
+    cfg.ns                = "eclipse-clock";
+    cfg.output            = o;
+    cfg.click_through     = true;
+    cfg.free_after_upload = true;
+    m_surface             = std::make_unique<LayerSurface>(c, cfg);
+    m_surface->on_draw    = [this](cairo_t* cr, int w, int h) { draw(cr, w, h); };
+}
+
+void DeskClock::measure() {
+    m_time_w = m_time_h = m_date_w = m_date_h = 0;
+    draw::measure(m_time.empty() ? " " : m_time, time_font(), m_time_w, m_time_h);
+    if (!m_date.empty()) draw::measure(m_date, date_font(), m_date_w, m_date_h);
+    m_w = std::max(m_time_w, m_date_w) + 2 * PAD;
+    m_h = m_time_h + m_date_h + 2 * PAD;
+}
+
+void DeskClock::tick() {
+    std::string t = now(config().desk_clock_format), d = now(config().desk_clock_date);
+    if (t == m_time && d == m_date) return;
+    m_time = std::move(t), m_date = std::move(d);
+    const int w = m_w, h = m_h;
+    measure();
+    if (m_w != w || m_h != h) {
+        m_surface->set_size(m_w, m_h); // e.g. 9:59 -> 10:00 in a proportional font
+        recolor();                     // we now cover a slightly different piece of the wallpaper
+    }
+    m_surface->request_redraw();
+}
+
+void DeskClock::set_backdrop(const image::Thumb* thumb, int screen_w, int screen_h) {
+    m_thumb    = thumb ? *thumb : image::Thumb{};
+    m_screen_w = screen_w, m_screen_h = screen_h;
+    recolor();
+    m_surface->request_redraw();
+}
+
+// Read the wallpaper where the clock sits and pick a colour that stands out from it.
+void DeskClock::recolor() {
+    theme::Color fixed;
+    const bool   is_fixed = parse_hex(config().desk_clock_color, fixed);
+    if (!m_thumb.ok() || m_screen_w <= 0 || m_screen_h <= 0) {
+        m_color  = is_fixed ? fixed : theme::text;
+        m_shadow = theme::hex(0x000000, 0.4);
+        return;
+    }
+    const std::string& pos = config().desk_clock_position;
+    const uint32_t     a   = anchor_for(pos);
+    double x = (m_screen_w - m_w) / 2.0, y = (m_screen_h - m_h) / 2.0;
+    if (a & ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT) x = MARGIN - PAD;
+    if (a & ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT) x = m_screen_w - m_w - (MARGIN - PAD);
+    const auto g = bar_geometry();
+    if (a & ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP) y = (g.bottom ? 0 : g.outer()) + MARGIN - PAD;
+    if (a & ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM) y = m_screen_h - m_h - (MARGIN - PAD) - (g.bottom ? g.outer() : 0);
+    const image::Stats under = image::region(m_thumb, x / m_screen_w, y / m_screen_h, (x + m_w) / m_screen_w, (y + m_h) / m_screen_h);
+
+    m_color = is_fixed ? fixed : image::readable(image::accent(m_thumb), under);
+    // A soft shadow of the opposite brightness; stronger where the picture is busy.
+    const bool   light = 0.2126 * m_color.r + 0.7152 * m_color.g + 0.0722 * m_color.b > 0.5;
+    const double alpha = std::clamp(0.22 + under.spread * 1.6, 0.22, 0.6);
+    m_shadow           = light ? theme::hex(0x000000, alpha) : theme::hex(0xffffff, alpha * 0.8);
+}
+
+void DeskClock::draw(cairo_t* cr, int w, int h) {
+    auto tf = time_font(), df = date_font();
+    const double tx = std::round((w - m_time_w) / 2.0), ty = PAD;
+    const double dx = std::round((w - m_date_w) / 2.0), dy = PAD + m_time_h;
+
+    // Shadow first: the same text a few times around a point just below, very faint each
+    // time, which reads as a blur without having to compute one.
+    const double r = std::max(2.0, tf.px * 0.03);
+    theme::Color s = m_shadow;
+    s.a /= 5;
+    tf.color = df.color = s;
+    for (auto [ox, oy] : {std::pair{0.0, 1.0}, {-0.7, 0.7}, {0.7, 0.7}, {0.0, 0.3}, {0.0, 1.6}}) {
+        draw::text(cr, tx + ox * r, ty + oy * r, m_time, tf);
+        if (!m_date.empty()) draw::text(cr, dx + ox * r * 0.5, dy + oy * r * 0.5, m_date, df);
+    }
+
+    tf.color = m_color;
+    draw::text(cr, tx, ty, m_time, tf);
+    if (!m_date.empty()) {
+        df.color   = m_color;
+        df.color.a = 0.86;
+        draw::text(cr, dx, dy, m_date, df);
+    }
+}

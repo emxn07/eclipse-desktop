@@ -1,0 +1,32 @@
+{
+  "mode": "idle",
+  "name": "eclipsed",
+  "processes": [
+    "89637:eclipsed"
+  ],
+  "threads": 2,
+  "seconds": 60.2,
+  "rss_mb": 26.2,
+  "pss_mb": 10.0,
+  "uss_mb": 6.7,
+  "pss_anon_mb": 4.6,
+  "pss_file_mb": 5.1,
+  "pss_shmem_mb": 0.3,
+  "swap_mb": 0.0,
+  "pss_min_max_mb": [
+    10.0,
+    10.0
+  ],
+  "cpu_ms": 50,
+  "cpu_percent_of_one_core": 0.083,
+  "wakeups_per_second": 1.0,
+  "environment": {
+    "hyprland": "0.57.2",
+    "kernel": "7.3.4-arch1-1",
+    "monitors": [
+      "eDP-1 1920x1200@60 scale 1",
+      "HDMI-A-1 2560x1440@75 scale 1"
+    ]
+  },
+  "note": "after the privacy indicator (PipeWire capture/video nodes + /dev/video inotify), per-screen bars and weather; privacy on the bar, weather not (no location set); two screens"
+}

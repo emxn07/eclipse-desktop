@@ -73,12 +73,12 @@ fi
 
 if [ "$name" = eclipse ] && [ "$now" -eq 1 ]; then
     missing=()
-    for c in hyprlock hypridle; do command -v "$c" >/dev/null || missing+=("$c"); done
+    for c in eclipsed eclipse-launch eclipse-lock eclipse-msg; do [ -x "$bin/$c" ] || missing+=("$c"); done
     if [ ${#missing[@]} -gt 0 ]; then
-        echo "eclipse-switch: ${missing[*]} isn't installed, so the lock screen wouldn't work." >&2
-        echo "Install it first:  sudo pacman -S --needed ${missing[*]}" >&2
+        echo "eclipse-switch: ${missing[*]} isn't in $bin. Run the Eclipse installer first." >&2
         exit 1
     fi
+
 fi
 
 if [ "$(current)" = "$name" ] && [ "$now" -eq 0 ]; then
@@ -103,11 +103,11 @@ case "$name" in
     eclipse)
         stop noctalia
         hyprctl reload >/dev/null
-        pgrep -x eclipsed >/dev/null || hypr_exec "$bin/eclipsed"
-        pgrep -x hypridle >/dev/null || hypr_exec hypridle
+        stop hypridle        # eclipsed does this itself now; two would both suspend the machine
+        pgrep -x eclipsed >/dev/null || hypr_exec "$bin/eclipse-shell"
         ;;
     noctalia)
-        stop eclipsed hypridle
+        stop eclipse-shell eclipsed hypridle eclipse-launch
         hyprctl reload >/dev/null
         pgrep -x noctalia >/dev/null || hypr_exec noctalia
         ;;

@@ -76,27 +76,6 @@ SysInfo::Net SysInfo::network() {
     return n;
 }
 
-SysInfo::Volume SysInfo::volume() {
-    Volume v;
-    auto   out = util::capture("wpctl get-volume @DEFAULT_AUDIO_SINK@");
-    if (!out) return v;
-    // "Volume: 0.45" or "Volume: 0.45 [MUTED]"
-    double val = 0;
-    if (sscanf(out->c_str(), "Volume: %lf", &val) != 1) return v;
-    v.ok      = true;
-    v.percent = (int)std::lround(val * 100);
-    v.muted   = out->find("MUTED") != std::string::npos;
-    return v;
-}
-
-void SysInfo::change_volume(int step) {
-    std::string cmd = "wpctl set-volume -l 1 @DEFAULT_AUDIO_SINK@ " + std::to_string(std::abs(step)) + "%" +
-                      (step > 0 ? "+" : "-");
-    util::capture(cmd);
-}
-
-void SysInfo::toggle_mute() { util::capture("wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle"); }
-
 namespace {
 
 // First entry of a /sys/class directory whose name passes `want`, or "".
@@ -115,21 +94,6 @@ int read_int(const std::string& path, int fallback = -1) {
 }
 
 } // namespace
-
-SysInfo::Brightness SysInfo::brightness() {
-    static const std::string dev = first_device("backlight", [](const std::string&) { return true; });
-    Brightness b;
-    if (dev.empty()) return b;
-    int cur = read_int(dev + "/brightness"), max = read_int(dev + "/max_brightness");
-    if (cur < 0 || max <= 0) return b;
-    b.ok      = true;
-    b.percent = (int)std::lround(100.0 * cur / max);
-    return b;
-}
-
-void SysInfo::change_brightness(int step) {
-    util::capture("brightnessctl -e4 -n2 set " + std::to_string(std::abs(step)) + "%" + (step > 0 ? "+" : "-"));
-}
 
 SysInfo::Battery SysInfo::battery() {
     static const std::string bat = first_device("power_supply", [](const std::string& n) { return n.rfind("BAT", 0) == 0; });

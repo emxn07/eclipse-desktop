@@ -111,7 +111,7 @@ hl.config({
         animate_mouse_windowdragging = false,
         on_focus_under_fullscreen    = 2,
         allow_session_lock_restore   = true,
-        session_lock_xray            = false, -- hyprlock is opaque, so don't keep drawing windows under it
+        session_lock_xray            = false, -- the lock screen is opaque, so don't keep drawing windows under it
         middle_click_paste           = false,
         focus_on_activate            = true,
         mouse_move_enables_dpms      = true,

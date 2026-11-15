@@ -7,7 +7,8 @@
 
 #include "client.hpp"
 
-// A wlr-layer-shell surface drawn with cairo into shared-memory buffers.
+// A surface drawn with cairo into shared-memory buffers: normally a wlr-layer-shell
+// surface (bar, panels, wallpaper...), or a session-lock surface when Config::lock is set.
 // Sizes are logical pixels; the buffer is scaled for HiDPI automatically.
 class LayerSurface {
   public:
@@ -20,7 +21,19 @@ class LayerSurface {
         zwlr_layer_surface_v1_keyboard_interactivity keyboard = ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_NONE;
         const char*               ns        = "eclipse";
         Output*                   output    = nullptr; // nullptr: compositor picks
-        bool                      keep_one_buffer = false; // for surfaces that rarely change (wallpaper)
+        // For surfaces that rarely change (wallpaper, desktop clock): hand each buffer's memory
+        // back as soon as the compositor has taken its copy, instead of keeping it mapped.
+        bool                      free_after_upload = false;
+        bool                      click_through = false;   // pointer events pass to whatever is underneath
+        // Draw a new frame only when the compositor says the last one was shown. Hyprland
+        // doesn't say so for a surface that is covered, so a hidden animation costs nothing.
+        bool                      paced = false;
+        ext_session_lock_v1*      lock      = nullptr;      // set: be a lock-screen surface on `output`
+        // One flat colour over the whole surface (straight r, g, b, a in 0..1). Where the compositor
+        // supports it this needs no pixel buffer at all, however big the surface: a full-screen
+        // click-catcher or dimmer for four bytes. Otherwise it is painted the ordinary way.
+        bool                      solid = false;
+        double                    solid_rgba[4] = {0, 0, 0, 0};
     };
 
     LayerSurface(Client& c, const Config& cfg);
@@ -29,8 +42,8 @@ class LayerSurface {
     LayerSurface& operator=(const LayerSurface&) = delete;
 
     void set_size(int w, int h);
-    // Change size, reserved space and bottom margin together (the auto-hiding dock)
-    void set_geometry(int w, int h, int exclusive, int margin_bottom);
+    void close(); // take it off screen now (the object stays, inert); the destructor does the same
+    void set_margins(int top, int right, int bottom, int left);
     void request_redraw() { m_dirty = true; }
     void render();
     int  width() const { return m_w; }
@@ -45,7 +58,9 @@ class LayerSurface {
     std::function<void(int dir, double x, double y)>            on_scroll; // +1 down, -1 up
     std::function<void(xkb_keysym_t, const std::string& utf8, bool ctrl)> on_key;
     std::function<void()>                                       on_keyboard_leave;
+    std::function<void(bool alt_held)>                          on_modifiers; // a modifier key went down or up
     std::function<void()>                                       on_closed;
+    std::function<void(int w, int h)>                           on_resize; // the compositor told us our size
 
     // Optional: the part of the surface that may have changed since last time (logical px).
     // Only that area is cleared, redrawn and sent to the compositor; return false to redraw it all.
@@ -84,6 +99,13 @@ class LayerSurface {
     Config                 m_cfg;
     wl_surface*            m_surface = nullptr;
     zwlr_layer_surface_v1* m_layer   = nullptr;
+    ext_session_lock_surface_v1* m_lock_surface = nullptr;
+    wp_viewport*           m_viewport = nullptr; // solid surfaces: stretches the one pixel
+    wl_buffer*             m_pixel    = nullptr;
+    wl_callback*           m_frame    = nullptr; // paced: waiting for the compositor to show the last frame
+  public:
+    void frame_done();
+  private:
     Buffer                 m_buf[2];
     BufferRef              m_ref[2] = {};
     int                    m_w = 0, m_h = 0;

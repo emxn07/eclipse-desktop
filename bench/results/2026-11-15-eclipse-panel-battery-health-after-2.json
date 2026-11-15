@@ -1,0 +1,25 @@
+{
+  "mode": "latency",
+  "layer": "^eclipse-launcher$",
+  "command": [
+    "eclipse-msg",
+    "launch",
+    "--battery",
+    "--at",
+    "1400"
+  ],
+  "runs": 6,
+  "seen": 6,
+  "ms": [
+    12.9,
+    14.2,
+    14.3,
+    14.4,
+    14.5,
+    15.3
+  ],
+  "median_ms": 14.4,
+  "min_ms": 12.9,
+  "max_ms": 15.3,
+  "note": "battery panel with/without the health row and Devices section; --gap 2 so every run uses the standby launcher; rounds interleaved"
+}

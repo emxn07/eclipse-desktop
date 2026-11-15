@@ -18,7 +18,13 @@ Osd::~Osd() {
     if (m_timer >= 0) close(m_timer);
 }
 
+void Osd::show_text(const char* icon, const std::string& text, bool dimmed) {
+    show(icon, 0, dimmed);
+    m_text = text;
+}
+
 void Osd::show(const char* icon, int percent, bool dimmed) {
+    m_text.clear();
     m_icon    = icon;
     m_percent = std::clamp(percent, 0, 100);
     m_dimmed  = dimmed;
@@ -47,7 +53,7 @@ void Osd::on_timer() {
 }
 
 void Osd::draw(cairo_t* cr, int w, int h) {
-    draw::fill_rounded(cr, 0, 0, w, h, h / 2.0, theme::hex(0x1e1e2e, 0.95));
+    draw::fill_rounded(cr, 0, 0, w, h, h / 2.0, theme::panel());
     draw::rounded_rect(cr, 0.5, 0.5, w - 1, h - 1, h / 2.0);
     draw::color(cr, theme::surface1);
     cairo_set_line_width(cr, 1);
@@ -56,6 +62,10 @@ void Osd::draw(cairo_t* cr, int w, int h) {
     const double cy = h / 2.0;
     const auto   accent = m_dimmed ? theme::overlay0 : theme::lavender;
     draw::text_vcenter(cr, 20, cy, m_icon, {theme::font_big, accent});
+    if (!m_text.empty()) {
+        draw::text_vcenter(cr, 54, cy, m_text, {theme::font_bold, m_dimmed ? theme::subtext : theme::text, w - 70});
+        return;
+    }
     const double tx = 54, tw = w - tx - 62;
     draw::fill_rounded(cr, tx, cy - 3, tw, 6, 3, theme::surface1);
     draw::fill_rounded(cr, tx, cy - 3, std::max(6.0, tw * m_percent / 100.0), 6, 3, accent);

@@ -1,0 +1,23 @@
+{
+  "mode": "latency",
+  "layer": "^eclipse-osd$",
+  "command": [
+    "eclipse-msg",
+    "brightness",
+    "down",
+    "3"
+  ],
+  "runs": 6,
+  "seen": 6,
+  "ms": [
+    8.8,
+    9.8,
+    10.5,
+    10.6,
+    10.8,
+    11.1
+  ],
+  "median_ms": 10.6,
+  "min_ms": 8.8,
+  "max_ms": 11.1
+}

@@ -1,14 +1,21 @@
 #pragma once
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
 
+#include "audio.hpp"
+#include "backlight.hpp"
 #include "hypr.hpp"
 #include "notify.hpp"
 #include "status.hpp"
 #include "surface.hpp"
 #include "sysinfo.hpp"
 #include "theme.hpp"
+#include "taskbar.hpp"
+#include "tray.hpp"
+#include "visualizer.hpp"
+#include "weather.hpp"
 
 // Values every bar shows; updated by the main loop, read by each Bar when drawing.
 struct BarState {
@@ -16,16 +23,30 @@ struct BarState {
     Notifier* notes  = nullptr;
     Status*   status = nullptr;
     SysInfo*  sys    = nullptr;
+    Audio*    audio  = nullptr;
+    Tray*     tray   = nullptr; // only while the tray widget is on the bar
+    Taskbar*  taskbar = nullptr; // only while the taskbar widget is on the bar
+    const Visualizer* viz = nullptr; // bars for the `visualizer` widget, while music plays
+    // Show (non-empty text) or hide the tooltip for a widget centred at bar-relative x
+    std::function<void(Output*, int x, const std::string& text)> tooltip;
+    bool                  awake = false;     // "stay awake" is on
+    std::function<void()> toggle_awake;
+    // Open the launcher or a panel with these arguments (eclipsed hands them to the standby launcher)
+    std::function<void(const std::vector<std::string>&)> launch;
 
     std::string         clock;
     int                 cpu = 0;
     double              mem_used = 0, mem_total = 0;
     SysInfo::Net        net;
-    SysInfo::Volume     vol;
-    SysInfo::Brightness bright;
+    Audio::State        vol;
+    backlight::State    bright;
     SysInfo::Battery    bat;
     Status::Media       media;
     Status::Bluetooth   bt;
+    Audio::Privacy           privacy;     // microphone, cameras and screens in use, through PipeWire
+    std::vector<std::string> camera_apps; // programs holding a camera themselves (CameraWatch)
+    weather::Report          weather;
+    std::string              weather_problem; // why there's no weather (no place set...)
 };
 
 // The bar. Which widgets it shows, and where, comes from bar_left / bar_center /
@@ -36,12 +57,14 @@ class Bar {
 
     Bar(Client& c, Output* o, BarState& st);
     Output* output() const { return m_output; }
-    void    redraw() { m_surface->request_redraw(); }
+    void    redraw() { m_full = true; m_surface->request_redraw(); }
+    void    redraw_visualizer(); // a new frame: repaint just that widget, if it is on this bar
 
   private:
     enum class Hit {
         None, Claude, Logo, Search, Wallpaper, Workspace, Title, Clock, Media, Notifications,
-        Clipboard, Net, Bluetooth, Volume, Brightness, Battery, Cpu, Mem, Power
+        Clipboard, Net, Bluetooth, Volume, Brightness, Battery, Cpu, Mem, Power, Tray, Task, Awake, Layout, Viz,
+        Privacy, Weather
     };
     struct Piece {
         Hit          hit = Hit::None;
@@ -55,16 +78,22 @@ class Bar {
         int          icon_w    = 0;
         int          ws        = 0;     // workspace pieces
         bool         ws_active = false, ws_occupied = false;
+        int              tray  = -1;      // tray pieces: which item
+        std::string      window;          // taskbar pieces: which window (address)
+        bool             active = false, dim = false; // taskbar: focused; minimised
+        std::string      tip;             // shown when the pointer rests on it
+        cairo_surface_t* image = nullptr; // its icon, if it has one (the tray owns it)
         double       x = 0, w = 0;
     };
 
     std::vector<Piece> build(const std::string& names);
+    std::string        tip_for(const Piece& p) const; // what the pointer resting on it shows
     void               measure(Piece& p);
     void               set_label_width(Piece& p, int lw);
     void               paint(cairo_t* cr, const Piece& p, double cy);
     void               draw(cairo_t* cr, int w, int h);
     void               click(uint32_t button, double x);
-    void               open_panel(const char* panel, const Piece& p);
+    void               open_panel(const char* panel, const Piece& p, const std::vector<std::string>& more = {});
     void               scroll(int dir, double x);
     const Piece*       at(double x) const;
 
@@ -74,4 +103,7 @@ class Bar {
     std::unique_ptr<LayerSurface> m_surface;
     std::vector<Piece>            m_pieces; // laid out, for hit testing
     double                        m_hover_x = -1;
+    bool                          m_full = true;      // something besides the visualizer changed
+    bool                          m_viz_only = false; // this frame repaints only the visualizer
+    const Piece*                  viz_piece() const;
 };

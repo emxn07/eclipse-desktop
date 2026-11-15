@@ -1,0 +1,23 @@
+{
+  "mode": "latency",
+  "layer": "^eclipse-launcher$",
+  "command": [
+    "eclipse-msg",
+    "launch",
+    "--bluetooth",
+    "--at",
+    "1400"
+  ],
+  "runs": 5,
+  "seen": 5,
+  "ms": [
+    12.2,
+    12.5,
+    14.4,
+    14.6,
+    17.9
+  ],
+  "median_ms": 14.4,
+  "min_ms": 12.2,
+  "max_ms": 17.9
+}

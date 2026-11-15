@@ -1,0 +1,23 @@
+{
+  "mode": "latency",
+  "layer": "^noctalia-panel$",
+  "command": [
+    "noctalia",
+    "msg",
+    "panel-toggle",
+    "launcher"
+  ],
+  "runs": 6,
+  "seen": 6,
+  "ms": [
+    50.5,
+    52.2,
+    53.7,
+    55.9,
+    61.9,
+    64.5
+  ],
+  "median_ms": 55.9,
+  "min_ms": 50.5,
+  "max_ms": 64.5
+}

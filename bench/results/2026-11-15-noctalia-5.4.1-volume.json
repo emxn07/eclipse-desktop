@@ -1,0 +1,23 @@
+{
+  "mode": "latency",
+  "layer": "^noctalia-osd$",
+  "command": [
+    "noctalia",
+    "msg",
+    "volume-down",
+    "2"
+  ],
+  "runs": 6,
+  "seen": 6,
+  "ms": [
+    47.1,
+    48.6,
+    53.1,
+    57.5,
+    58.2,
+    60.5
+  ],
+  "median_ms": 57.5,
+  "min_ms": 47.1,
+  "max_ms": 60.5
+}

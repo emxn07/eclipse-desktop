@@ -14,10 +14,15 @@ local repeating        = { repeating = true }
 local locked_repeating = { locked = true, repeating = true }
 
 local function run(cmd) return hl.dsp.exec_cmd(cmd) end
-local function panel(name) return run(apps.launcher .. " --" .. name) end
--- After volume / brightness keys, refresh the bar and show the popup
-local function vol(cmd) return run(cmd .. " && pkill -RTMIN+4 -x eclipsed") end
-local function bright(cmd) return run(cmd .. " && pkill -RTMIN+5 -x eclipsed") end
+-- The launcher and panels open through eclipsed, which keeps one pre-loaded (instant); if
+-- eclipsed isn't running they are started directly
+local function open(args) return run(apps.msg .. " launch" .. args .. " || " .. apps.launcher .. args) end
+local function panel(name) return open(" --" .. name) end
+-- Volume keys go straight to eclipsed, which changes the volume itself and shows the popup
+-- (eclipse-msg takes about a millisecond). If eclipsed isn't running, wpctl still does the job.
+local function vol(cmd, fallback) return run(apps.msg .. " " .. cmd .. " || " .. fallback) end
+-- Brightness keys too: eclipsed asks logind to change it. Without eclipsed, brightnessctl does.
+local function bright(cmd, fallback) return run(apps.msg .. " " .. cmd .. " || " .. fallback) end
 
 local function normalise_keybind(key)
 	return key:gsub("%s+", ""):lower()
@@ -62,18 +67,19 @@ end
 
 -------------------------------------------------- the essentials
 local launcher_default = normalise_keybind("SUPER + SUPER_L")
-create_bind(vars.kbLauncher, run(apps.launcher), function(key)
+create_bind(vars.kbLauncher, open(""), function(key)
 	return normalise_keybind(key) == launcher_default and release or nil
 end, "Open apps (type ? to ask Claude)")
-create_bind("SUPER + Space", run(apps.launcher), nil, "Open apps (type ? to ask Claude)")
+create_bind("SUPER + Space", open(""), nil, "Open apps (type ? to ask Claude)")
 create_bind("SUPER + slash", panel("keys"), nil, "Show all keyboard shortcuts")
 create_bind(vars.kbShowPanels, panel("settings"), nil, "Settings")
 create_bind(vars.kbShowSidebar, panel("notifications"), nil, "Notifications")
 create_bind({ vars.kbSession, "SUPER + Escape" }, panel("power"), nil, "Power menu: lock, log out, restart, shut down")
 create_bind(vars.kbLock, run(apps.lock), locked, "Lock the screen")
-create_bind(vars.kbClearNotifs, run("pkill -RTMIN+1 -x eclipsed"), nil, "Dismiss notification popups")
+create_bind(vars.kbClearNotifs, run(apps.msg .. " notifications dismiss"), nil, "Dismiss notification popups")
+create_bind("SUPER + SHIFT + B", run(apps.msg .. " bar toggle"), nil, "Show / hide the bar")
 create_bind(vars.kbSleep, run(vars.sleepGestureCmd), locked, "Sleep")
-create_bind("SUPER + A", run(apps.claude), nil, "Claude, in a floating window")
+create_bind("SUPER + A", run(apps.msg .. " claude || " .. apps.claude), nil, "Claude, in a floating window")
 
 -------------------------------------------------- apps
 create_bind({ vars.kbTerminal, "SUPER + Return" }, run(apps.terminal), nil, "Terminal")
@@ -121,8 +127,8 @@ create_bind(vars.kbWindowPip, function()
 end, nil, "Picture-in-picture: shrink to the corner")
 
 -- Groups (tabbed windows)
-create_bind(vars.kbWindowCycleNext, hl.dsp.window.cycle_next(), repeating, "Next window")
-create_bind(vars.kbWindowCyclePrev, hl.dsp.window.cycle_next({ next = false }), repeating, "Previous window")
+create_bind(vars.kbWindowCycleNext, open(" --windows"), repeating, "Switch windows (hold Alt, press Tab)")
+create_bind(vars.kbWindowCyclePrev, open(" --windows --back"), repeating, "Switch windows, backwards")
 create_bind(vars.kbToggleGroup, hl.dsp.group.toggle(), nil, "Tab windows together (group)")
 create_bind(vars.kbUngroup, hl.dsp.window.move({ out_of_group = true }), nil, "Take the window out of its group")
 create_bind(vars.kbWindowGroupCycleNext, hl.dsp.group.next(), repeating, "Next tab in a group")
@@ -161,10 +167,11 @@ create_bind(vars.kbCommunicationWs, fn.toggle("communication"), nil, "Chat apps 
 create_bind(vars.kbTodoWs, fn.toggle("todo"), nil, "To-do workspace")
 
 -------------------------------------------------- screenshots, recording, clipboard
-create_bind(vars.kbScreenshot, run(s .. "/screenshot.sh area"), locked, "Screenshot an area")
-create_bind(vars.kbScreenshotRegion, run(s .. "/screenshot.sh area"), nil, "Screenshot an area")
-create_bind(vars.kbScreenshotFreeze, run(s .. "/screenshot.sh annotate"), nil, "Screenshot an area and draw on it")
-create_bind("SHIFT + Print", run(s .. "/screenshot.sh screen"), nil, "Screenshot the whole screen")
+create_bind(vars.kbScreenshot, run(apps.msg .. " screenshot area || " .. s .. "/screenshot.sh area"), locked, "Screenshot an area")
+create_bind(vars.kbScreenshotRegion, run(apps.msg .. " screenshot area || " .. s .. "/screenshot.sh area"), nil, "Screenshot an area")
+create_bind(vars.kbScreenshotFreeze, run(apps.msg .. " screenshot annotate || " .. s .. "/screenshot.sh annotate"), nil, "Screenshot an area and draw on it")
+create_bind("SHIFT + Print", run(apps.msg .. " screenshot screen || " .. s .. "/screenshot.sh screen"), nil, "Screenshot the whole screen")
+create_bind("ALT + Print", run(apps.msg .. " screenshot window"), nil, "Screenshot the focused window")
 create_bind(vars.kbRecord, run(s .. "/record.sh screen"), nil, "Start / stop screen recording")
 create_bind(vars.kbRecordSound, run(s .. "/record.sh screen sound"), nil, "Start / stop recording with sound")
 create_bind(vars.kbRecordRegion, run(s .. "/record.sh area"), nil, "Start / stop recording an area")
@@ -182,12 +189,12 @@ create_bind(
 -------------------------------------------------- volume, brightness, media (work on the lock screen too)
 local vstep = tostring(vars.volumeStep)
 local bstep = tostring(vars.brightnessStep)
-create_bind({ "F1", vars.kbVolumeMute, "XF86AudioMute" }, vol("wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle"), locked, "Mute")
-create_bind({ "F2", "XF86AudioLowerVolume" }, vol("wpctl set-volume @DEFAULT_AUDIO_SINK@ " .. vstep .. "%-"), locked_repeating, "Volume down")
-create_bind({ "F3", "XF86AudioRaiseVolume" }, vol("wpctl set-volume -l 1 @DEFAULT_AUDIO_SINK@ " .. vstep .. "%+"), locked_repeating, "Volume up")
-create_bind({ "F4", "XF86AudioMicMute" }, run("wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle"), locked, "Mute the microphone")
-create_bind({ "F5", "XF86MonBrightnessDown" }, bright("brightnessctl -e4 -n2 set " .. bstep .. "%-"), locked_repeating, "Screen dimmer")
-create_bind({ "F6", "XF86MonBrightnessUp" }, bright("brightnessctl -e4 -n2 set " .. bstep .. "%+"), locked_repeating, "Screen brighter")
+create_bind({ "F1", vars.kbVolumeMute, "XF86AudioMute" }, vol("volume mute", "wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle"), locked, "Mute")
+create_bind({ "F2", "XF86AudioLowerVolume" }, vol("volume down " .. vstep, "wpctl set-volume @DEFAULT_AUDIO_SINK@ " .. vstep .. "%-"), locked_repeating, "Volume down")
+create_bind({ "F3", "XF86AudioRaiseVolume" }, vol("volume up " .. vstep, "wpctl set-volume -l 1 @DEFAULT_AUDIO_SINK@ " .. vstep .. "%+"), locked_repeating, "Volume up")
+create_bind({ "F4", "XF86AudioMicMute" }, vol("mic mute", "wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle"), locked, "Mute the microphone")
+create_bind({ "F5", "XF86MonBrightnessDown" }, bright("brightness down " .. bstep, "brightnessctl -e4 -n2 set " .. bstep .. "%-"), locked_repeating, "Screen dimmer")
+create_bind({ "F6", "XF86MonBrightnessUp" }, bright("brightness up " .. bstep, "brightnessctl -e4 -n2 set " .. bstep .. "%+"), locked_repeating, "Screen brighter")
 create_bind({ vars.kbMediaToggle, "XF86AudioPlay", "XF86AudioPause" }, run("playerctl play-pause"), locked, "Play / pause music")
 create_bind({ vars.kbMediaNext, "XF86AudioNext" }, run("playerctl next"), locked, "Next track")
 create_bind({ vars.kbMediaPrev, "XF86AudioPrev" }, run("playerctl previous"), locked, "Previous track")

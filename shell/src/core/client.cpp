@@ -131,6 +131,8 @@ void kb_key(void* data, wl_keyboard*, uint32_t, uint32_t, uint32_t key, uint32_t
 void kb_mods(void* data, wl_keyboard*, uint32_t, uint32_t dep, uint32_t lat, uint32_t lock, uint32_t group) {
     auto* c = static_cast<Client*>(data);
     if (c->xkb_state_) xkb_state_update_mask(c->xkb_state_, dep, lat, lock, 0, 0, group);
+    if (c->xkb_state_ && c->keyboard_focus && c->keyboard_focus->on_modifiers)
+        c->keyboard_focus->on_modifiers(xkb_state_mod_name_is_active(c->xkb_state_, XKB_MOD_NAME_ALT, XKB_STATE_MODS_DEPRESSED) > 0);
 }
 void kb_repeat(void* data, wl_keyboard*, int32_t rate, int32_t delay) {
     auto* c         = static_cast<Client*>(data);
@@ -169,6 +171,14 @@ void reg_global(void* data, wl_registry* reg, uint32_t name, const char* iface, 
     } else if (!strcmp(iface, wl_seat_interface.name) && !c->seat) {
         c->seat = (wl_seat*)wl_registry_bind(reg, name, &wl_seat_interface, std::min<uint32_t>(version, 7));
         wl_seat_add_listener(c->seat, &seat_listener, c);
+    } else if (!strcmp(iface, ext_idle_notifier_v1_interface.name)) {
+        c->idle_notifier = (ext_idle_notifier_v1*)wl_registry_bind(reg, name, &ext_idle_notifier_v1_interface, 1);
+    } else if (!strcmp(iface, wp_viewporter_interface.name)) {
+        c->viewporter = (wp_viewporter*)wl_registry_bind(reg, name, &wp_viewporter_interface, 1);
+    } else if (!strcmp(iface, wp_single_pixel_buffer_manager_v1_interface.name)) {
+        c->single_pixel = (wp_single_pixel_buffer_manager_v1*)wl_registry_bind(reg, name, &wp_single_pixel_buffer_manager_v1_interface, 1);
+    } else if (!strcmp(iface, ext_session_lock_manager_v1_interface.name)) {
+        c->lock_manager = (ext_session_lock_manager_v1*)wl_registry_bind(reg, name, &ext_session_lock_manager_v1_interface, 1);
     } else if (!strcmp(iface, wp_cursor_shape_manager_v1_interface.name)) {
         c->cursor_mgr = (wp_cursor_shape_manager_v1*)wl_registry_bind(reg, name, &wp_cursor_shape_manager_v1_interface, 1);
     } else if (!strcmp(iface, wl_output_interface.name)) {
@@ -205,7 +215,7 @@ Client::~Client() {
     if (display) wl_display_disconnect(display);
 }
 
-bool Client::connect() {
+bool Client::connect(bool need_layer_shell) {
     display = wl_display_connect(nullptr);
     if (!display) {
         fprintf(stderr, "eclipse: can't connect to a Wayland compositor (is WAYLAND_DISPLAY set?)\n");
@@ -219,7 +229,7 @@ bool Client::connect() {
     if (cursor_mgr && pointer && !cursor_device)
         cursor_device = wp_cursor_shape_manager_v1_get_pointer(cursor_mgr, pointer);
     wl_display_roundtrip(display); // output names, seat caps
-    if (!compositor || !shm || !layer_shell) {
+    if (!compositor || !shm || (need_layer_shell && !layer_shell)) {
         fprintf(stderr, "eclipse: the compositor doesn't support wlr-layer-shell\n");
         return false;
     }

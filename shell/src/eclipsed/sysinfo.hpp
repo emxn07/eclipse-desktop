@@ -2,7 +2,7 @@
 #include <cstdint>
 #include <string>
 
-// Cheap system readings straight from /proc and /sys, plus wpctl for volume.
+// Cheap system readings straight from /proc and /sys. (Volume is in core/audio, brightness in core/backlight.)
 class SysInfo {
   public:
     int  cpu_percent();      // since the previous call
@@ -18,29 +18,12 @@ class SysInfo {
     };
     Net network();
 
-    struct Volume {
-        bool ok = false;
-        int  percent = 0;
-        bool muted = false;
-        bool operator==(const Volume&) const = default;
-    };
-    Volume volume();         // runs `wpctl get-volume`
-    void   change_volume(int step_percent);
-    void   toggle_mute();
-
-    struct Brightness {
-        bool ok = false;
-        int  percent = 0;
-        bool operator==(const Brightness&) const = default;
-    };
-    Brightness brightness(); // first device in /sys/class/backlight
-    void       change_brightness(int step_percent);
-
     struct Battery {
         bool ok = false;
         int  percent = 0;
         bool charging = false;
         bool plugged = false;   // on mains power (charging, full, or held at a charge limit)
+        long minutes = 0;       // until empty, or full when charging, to the nearest 5; 0: unknown (UPower only)
         bool operator==(const Battery&) const = default;
     };
     Battery battery();

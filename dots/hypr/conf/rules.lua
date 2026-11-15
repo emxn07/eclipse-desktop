@@ -164,6 +164,8 @@ for _, ns in ipairs({ "^eclipse-bar$", "^eclipse-launcher$", "^eclipse-notificat
     hl.layer_rule({ match = { namespace = ns }, blur = true, ignore_alpha = 0.3 })
 end
 hl.layer_rule({ match = { namespace = "^eclipse-launcher$" }, animation = "fade" })
+hl.layer_rule({ match = { namespace = "^eclipse-launcher-backdrop$" }, animation = "fade" })
 hl.layer_rule({ match = { namespace = "^eclipse-osd$" }, animation = "fade", blur = true, ignore_alpha = 0.3 })
 hl.layer_rule({ match = { namespace = "^eclipse-wallpaper$" }, no_anim = true })
-hl.layer_rule({ match = { namespace = "^eclipse-dock$" }, blur = true, ignore_alpha = 0.3, animation = "slide" })
+hl.layer_rule({ match = { namespace = "^eclipse-clock$" }, no_anim = true })
+hl.layer_rule({ match = { namespace = "^eclipse-tooltip$" }, animation = "fade" })

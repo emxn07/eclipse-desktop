@@ -5,8 +5,10 @@
 #include <fstream>
 #include <map>
 #include <sstream>
+#include <sys/stat.h>
 #include <unistd.h>
 
+#include "theme.hpp"
 #include "util.hpp"
 
 Config& config() {
@@ -30,6 +32,50 @@ void play_volume_sound() {
     util::spawn("pw-play --volume=0.6 '" + expand_home(f) + "' 2>/dev/null || paplay '" + expand_home(f) + "'");
 }
 
+double minutes(const std::string& setting) {
+    char*  end = nullptr;
+    double v   = strtod(setting.c_str(), &end);
+    return end == setting.c_str() || v < 0 ? 0 : v; // "off", "never", rubbish: never
+}
+
+std::string lock_verified_path() {
+    return util::env_or("XDG_STATE_HOME", util::home() + "/.local/state") + "/eclipse/lock-verified";
+}
+bool lock_verified() { return access(lock_verified_path().c_str(), F_OK) == 0; }
+void mark_lock_verified() {
+    if (lock_verified()) return;
+    const std::string p = lock_verified_path();
+    std::string       dir;
+    for (size_t i = 1; i < p.size(); i++) // mkdir -p
+        if (p[i] == '/') mkdir(p.substr(0, i).c_str(), 0700);
+    std::ofstream(p) << "The lock screen has accepted this account's password on this machine.\n";
+}
+
+BarGeometry bar_geometry() {
+    BarGeometry g;
+    g.bottom = config().bar_position == "bottom";
+    if (config().bar_style == "full") g.edge = 0, g.side = 0, g.radius = 0;
+    return g;
+}
+
+void open_claude(const std::string& prompt) {
+    const Config& c = config();
+    std::string   dir = expand_home(c.claude_folder);
+    if (dir.empty()) {
+        // Claude Code asks before working in a folder it hasn't been trusted with, and offers
+        // "No, exit" first. Home is rarely trusted; a projects folder usually is.
+        dir = util::home() + "/Projects";
+        if (access(dir.c_str(), X_OK) != 0) dir = util::home();
+    }
+    std::string cmd = c.claude;
+    if (!prompt.empty()) {
+        cmd += " '";
+        for (char ch : prompt) cmd += ch == '\'' ? std::string("'\\''") : std::string(1, ch);
+        cmd += "'";
+    }
+    util::spawn(cmd, dir);
+}
+
 std::string expand_home(const std::string& p) {
     if (p == "~") return util::home();
     if (p.rfind("~/", 0) == 0) return util::home() + p.substr(1);
@@ -40,20 +86,35 @@ void Config::load() {
     *this = Config{}; // a deleted line goes back to its default on reload
     std::string path = Config::path();
     auto        text = util::read_file(path);
-    if (!text) { fill_in_defaults(); return; }
+    if (!text) { fill_in_defaults(); theme::apply(); return; }
 
     std::map<std::string, std::string*> strings = {
         {"terminal", &terminal},       {"editor", &editor},          {"launcher", &launcher},
-        {"claude", &claude},           {"system_monitor", &system_mon}, {"network", &network},
+        {"claude", &claude},           {"claude_folder", &claude_folder},           {"system_monitor", &system_mon}, {"network", &network},
         {"bluetooth", &bluetooth},     {"audio", &audio},
         {"power_menu", &power_menu},   {"clock_format", &clock_format}, {"wallpaper", &wallpaper},
         {"wallpaper_dir", &wallpaper_dir}, {"bar_left", &bar_left},  {"bar_center", &bar_center},
-        {"bar_right", &bar_right},        {"dock", &dock},
-        {"dock_apps", &dock_apps},     {"volume_sound", &volume_sound},
+        {"bar_right", &bar_right},        {"bar_position", &bar_position}, {"bar_style", &bar_style}, {"weather_location", &weather_location}, {"weather_units", &weather_units},        {"volume_sound", &volume_sound},
+        {"icon_theme", &icon_theme},      {"desk_clock", &desk_clock},
+        {"launcher_standby", &launcher_standby},
+        {"theme", &theme},                {"theme_mode", &theme_mode},
+        {"accent", &accent},              {"opacity", &opacity},
+        {"font", &font},                  {"theme_desktop", &theme_desktop},
+        {"idle_lock", &idle_lock},        {"idle_screen_off", &idle_screen_off},
+        {"idle_suspend", &idle_suspend},  {"idle_suspend_command", &idle_suspend_command},
+        {"lock_before_sleep", &lock_before_sleep}, {"notify_history", &notify_history},
+        {"desk_clock_position", &desk_clock_position}, {"desk_clock_font", &desk_clock_font},
+        {"desk_clock_format", &desk_clock_format},     {"desk_clock_date", &desk_clock_date},
+        {"desk_clock_color", &desk_clock_color},
+        {"visualizer", &visualizer},      {"desk_media", &desk_media},      {"desk_media_position", &desk_media_position},
+        {"desk_calendar", &desk_calendar}, {"desk_calendar_position", &desk_calendar_position},
     };
     std::map<std::string, int*> numbers = {
         {"persistent_workspaces", &persistent_workspaces},
         {"notify_timeout_ms", &notify_timeout_ms},
+        {"desk_clock_size", &desk_clock_size},
+        {"volume_step", &volume_step},
+        {"font_size", &font_size},
     };
 
     std::istringstream in(*text);
@@ -69,7 +130,12 @@ void Config::load() {
             continue;
         }
         std::string key = util::trim(line.substr(0, eq)), val = util::trim(line.substr(eq + 1));
-        if (auto s = strings.find(key); s != strings.end()) {
+        if (key.rfind("wallpaper.", 0) == 0 && key.size() > 10) {
+            wallpaper_on[key.substr(10)] = val; // empty: back to the shared one
+        } else if (key.rfind("bar_left.", 0) == 0 || key.rfind("bar_center.", 0) == 0 || key.rfind("bar_right.", 0) == 0 ||
+                   key.rfind("bar.", 0) == 0) {
+            bar_on[key.rfind("bar.", 0) == 0 ? key : key.substr(4)] = val; // "left.HDMI-A-1", "bar.HDMI-A-1"
+        } else if (auto s = strings.find(key); s != strings.end()) {
             *s->second = val;
         } else if (auto n = numbers.find(key); n != numbers.end()) {
             try {
@@ -78,25 +144,18 @@ void Config::load() {
                 fprintf(stderr, "eclipse: %s:%d: `%s` needs a number\n", path.c_str(), lineno, key.c_str());
             }
         } else {
-            if (key != "clipboard") // retired setting, ignore quietly
+            if (key != "clipboard" && key != "dock" && key != "dock_apps") // retired settings, ignore quietly
                 fprintf(stderr, "eclipse: %s:%d: unknown setting `%s`\n", path.c_str(), lineno, key.c_str());
         }
     }
     fill_in_defaults();
+    theme::apply(); // colours and fonts follow the settings just read
 }
 
 namespace {
-bool on_path(const std::string& cmd) {
-    std::string bin = cmd.substr(0, cmd.find(' '));
-    std::string path = util::env_or("PATH", "/usr/local/bin:/usr/bin");
-    std::stringstream ss(path);
-    for (std::string dir; std::getline(ss, dir, ':');)
-        if (!dir.empty() && access((dir + "/" + bin).c_str(), X_OK) == 0) return true;
-    return false;
-}
 std::string first_of(std::initializer_list<const char*> cmds, const std::string& fallback) {
     for (auto* c : cmds)
-        if (on_path(c)) return c;
+        if (util::on_path(c)) return c;
     return fallback;
 }
 } // namespace

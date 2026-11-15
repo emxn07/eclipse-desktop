@@ -45,12 +45,16 @@ fi
 # ------------------------------------------------------------------ packages
 packages=(
     # building the shell
-    base-devel cmake pkgconf wayland wayland-protocols cairo pango gdk-pixbuf2 libxkbcommon systemd-libs
-    # the desktop (eclipsed draws the wallpaper itself, so no hyprpaper)
-    hyprland hyprlock hypridle hyprpicker polkit-gnome xdg-desktop-portal-hyprland
-    foot fuzzel ttf-jetbrains-mono-nerd
+    base-devel cmake pkgconf wayland wayland-protocols cairo pango libxkbcommon systemd-libs
+    libpipewire libjpeg-turbo libwebp pam
+    # the desktop. eclipsed draws the wallpaper itself (no hyprpaper), eclipse-lock is the lock
+    # screen (no hyprlock) and eclipsed locks when idle and before sleep (no hypridle)
+    hyprland hyprpicker polkit-gnome xdg-desktop-portal-hyprland
+    # app icons: librsvg draws the SVG ones (once each, then they are cached)
+    librsvg hicolor-icon-theme
+    foot fuzzel ttf-jetbrains-mono-nerd adwaita-fonts
     # what the bar, panels and keys use
-    grim slurp swappy wl-clipboard cliphist libnotify brightnessctl playerctl wireplumber libpulse pavucontrol
+    grim slurp swappy wl-clipboard cliphist libnotify brightnessctl playerctl wireplumber pavucontrol
     btop networkmanager bluez bluez-utils blueman power-profiles-daemon hyprsunset wf-recorder
     unicode-emoji noto-fonts-emoji gnome-keyring thunar nano sound-theme-freedesktop pipewire-audio
 )
@@ -77,16 +81,26 @@ if [ "$do_packages" -eq 1 ]; then
     done
     systemctl is-active NetworkManager >/dev/null 2>&1 ||
         warn "NetworkManager isn't running, so the Wi-Fi panel can't list networks (sudo systemctl enable --now NetworkManager)"
+
+    # The lock screen checks your password through PAM. Give it a service file of its own
+    # that simply says "do what login does" (what swaylock and hyprlock install too). Without
+    # it eclipse-lock uses the login service directly, which works the same.
+    if [ ! -e /etc/pam.d/eclipse-lock ]; then
+        printf '%s\n' '#%PAM-1.0' '# Eclipse lock screen: authenticate exactly as a console login does' 'auth include login' |
+            sudo tee /etc/pam.d/eclipse-lock >/dev/null && say "Installed /etc/pam.d/eclipse-lock"
+    fi
 fi
 
 # ------------------------------------------------------------------ build the shell
-say "Building eclipsed and eclipse-launch"
+say "Building the shell"
 cmake -S "$here/shell" -B "$here/shell/build" -DCMAKE_BUILD_TYPE=Release >/dev/null
 cmake --build "$here/shell/build" -j"$(nproc)"
 mkdir -p "$bin"
-install -m755 "$here/shell/build/eclipsed" "$bin/eclipsed"
-install -m755 "$here/shell/build/eclipse-launch" "$bin/eclipse-launch"
+for prog in eclipsed eclipse-launch eclipse-lock eclipse-msg; do
+    install -m755 "$here/shell/build/$prog" "$bin/$prog"
+done
 install -m755 "$here/bin/eclipse-switch" "$bin/eclipse-switch"
+install -m755 "$here/bin/eclipse-shell" "$bin/eclipse-shell"
 say "Installed to $bin"
 
 # ------------------------------------------------------------------ keep the current setup

@@ -1,0 +1,329 @@
+# Changelog
+
+All notable changes to Eclipse. The format follows [Keep a Changelog](https://keepachangelog.com/),
+and versions follow [semantic versioning](https://semver.org/). Every number under
+"Performance" was measured with `bench/bench.py`; the raw output is in `bench/results/`.
+
+## [Unreleased]
+
+Work in progress towards 0.2.0 (the version the build currently reports). Measured on
+2026-11-15: ThinkPad X13 Gen 3 (i5-1250P, 16 GB), Arch Linux, kernel 7.3.4, Hyprland 0.57.2,
+one 1920x1200@60 display at scale 1.
+
+### Added
+
+- **Show and hide the bar** from a key: SUPER + SHIFT + B, or `eclipse-msg bar
+  show|hide|toggle|status`. Hiding removes the bar's surfaces on every screen, so windows get
+  the space back and the bar's buffers are freed; it stays hidden through a config reload
+  until shown again (a restart shows it). Tested in a nested Hyprland
+  (`shell/tests/bar-test.sh`, 14 checks) and on the real two-screen desktop.
+- **Recording indicator** (`privacy` widget, now in the default bar): red icons while an
+  app uses the microphone, a camera or shares the screen, with the app's name in the
+  tooltip; nothing at all otherwise. Microphones, cameras and screen casts are PipeWire
+  nodes watched for running/stopped (recordings of the speakers, such as cava's, don't
+  count); cameras an app opens itself are noticed by inotify on /dev/video*, and only then
+  is /proc looked through for who holds one. `eclipse-msg privacy`.
+  `shell/tests/privacy-test.sh` (7 checks: pw-record on the microphone, a speaker recording,
+  a process holding /dev/video0).
+- **Weather** (`weather` widget and a `--weather` panel): now and six days from Open-Meteo
+  (no account), fetched by curl in the background every 30 minutes while the widget is on
+  the bar. `weather_location` (a town, looked up once, or latitude,longitude) and
+  `weather_units`; `eclipse-msg weather [refresh]`. `shell/tests/weather-test.sh` (7 checks,
+  needs the internet).
+- **External monitors' brightness** in the brightness panel, through ddcutil (DDC/CI). The
+  level found last time shows at once and is refreshed in the background (each DDC
+  question takes ~0.2 s); changes are queued so the last one wins. Checked on an iiyama
+  PL2793QA over HDMI: found, read, and written at its current level (not changed on screen).
+- **A bar per screen:** `bar_left.SCREEN`, `bar_center.SCREEN`, `bar_right.SCREEN` give one
+  screen widgets of its own; `bar.SCREEN = off` leaves it without a bar. Two more checks in
+  `bar-test.sh`.
+- Idle after these: eclipsed 10.0 MB PSS, 0.08 % of one core, 1.0 wake-ups/s over 60 s on two
+  screens with `privacy` on the bar (`bench/results/2026-11-15-eclipse-idle-privacy-weather.json`;
+  no same-session "before" on two screens, so this is not a comparison).
+- **Files, folders and web addresses in the launcher.** Type a path (`/etc/fs`, `~/Down`)
+  for the matching files and folders, or an address (`archlinux.org/news`, `https://...`,
+  `mailto:`); each row says which app will open it and shows its icon. The app is the one
+  xdg-open would choose (`mimeapps.list`, then `mimeinfo.cache`; types from shared-mime-info),
+  worked out in-process because `xdg-mime query default` takes ~80 ms a time. Enter on a
+  folder goes into it; Ctrl+Enter opens it. `shell/tests/open-test.sh` (25 checks) compares
+  the choices with `xdg-mime` on this machine; checked on screen in a nested Hyprland.
+  `typekeys` (test helper) can now type `/`, `.` and `-`.
+- **Battery health and device batteries** in the battery panel: how much of its original
+  capacity the laptop's battery still holds, in Wh, and its charge cycles (UPower), and a
+  "Devices" section with the battery of each mouse, keyboard, headset or other device UPower
+  knows. The Bluetooth panel shows a connected device's battery (BlueZ `Battery1`). Opening
+  the battery panel takes about 1-2 ms longer for the extra UPower calls: median 12.3 and
+  13.8 ms before, 14.4 and 14.4 ms after, two interleaved rounds of six
+  (`bench/results/2026-11-15-eclipse-panel-battery-health-*.json`). The health row was
+  checked on this machine (80 %, 43.8 of 54.7 Wh, 507 cycles, the same as `upower -i`); the
+  device rows and Bluetooth battery are untested, as nothing with a battery was connected.
+- **Music visualizer** (cava): bars that move with the music on the bar (the `visualizer`
+  widget, next to what's playing) and faintly across the desktop now-playing card. cava is
+  started only while something plays and stopped as soon as nothing does. Each frame repaints
+  just the widget's patch of the bar, and only frames the screen will show are drawn: a card
+  under a window draws nothing. Measured while playing: eclipsed ~5-6% of one core, cava ~2%
+  and 9 MB; nothing at all while nothing plays.
+- **Alt+Tab window switcher**: your windows, most recently used first, with their icons. Hold
+  Alt and press Tab to move, let go to switch; a quick Alt+Tab goes straight back to the last
+  window. Shift goes backwards.
+- **Screenshots, built in**: `eclipse-msg screenshot area|screen|window|annotate` (Print,
+  Shift+Print, Alt+Print, SUPER+Shift+S). The picture is copied, saved, and shown in a popup
+  with "Draw on it" and "Open folder"; clicking the popup opens it. Taken 5x faster than
+  before (grim compression level 1: 0.4 s instead of 2.0 s on a 1440p screen).
+- **Keyboard layout on the bar** (the `keyboard` widget): the layout in use, live; click for
+  the next one when there are several.
+- **Popups for switches**: turning Do Not Disturb, Wi-Fi, Bluetooth or stay-awake on or off
+  shows it on screen, however it was switched (the bar, a panel, a key, another program).
+- **More in Settings**: bar and panel opacity, text size, app icon theme, colouring other
+  apps, how long notification popups stay, keeping notification history, how many
+  workspaces are always shown, keeping the launcher ready, and the desktop cards below.
+- **Desktop cards**: what's playing (album art, title, artist; click to play or pause,
+  right-click for the next track; only while something plays; `desk_media`, on by default)
+  and this month's calendar (`desk_calendar`, off by default), each in any of nine places.
+- **Media panel with album art and every player.** Each player that is open (Spotify, a
+  browser, mpv with its MPRIS plugin...) gets a row with its album art, title, artist and
+  state; Enter or a click plays or pauses it, and the one playing gets Next / Previous.
+  Art given as a web address (Spotify's) is downloaded once into `~/.cache/eclipse/art`.
+- **Tooltips on every bar widget**: the full date on the clock, time left on the battery,
+  the network and signal on Wi-Fi, the level and shortcuts on volume and brightness, memory
+  in GB, the whole window title, what right-click does, and so on.
+- **Pairing Bluetooth devices from the panel.** "Look for new devices" lists what is nearby
+  while the panel is open (named devices only, strongest signal first; 21 of 23 found in a
+  test were nameless phones and TVs). Clicking one pairs it, trusts it so it reconnects by
+  itself, and connects; eclipsed does this, so it finishes after the panel closes, and says
+  how it went. Devices that need a code typed or confirmed (some keyboards) are pointed at
+  Bluetooth Manager or bluetoothctl.
+- **Volume per app.** The Sound panel has an "Apps" section: a slider for each app that is
+  playing (Spotify, Firefox, Discord...), straight from PipeWire, appearing and disappearing
+  as apps start and stop. PipeWire remembers each app's level, as it does for pavucontrol.
+- **Crash recovery.** Hyprland now starts `eclipse-shell`, which runs eclipsed and starts it
+  again within about a second if it crashes; the new one says so in a notification. What
+  eclipsed printed is kept in `~/.local/state/eclipse/eclipsed.log` (and `.log.old` for the
+  run before). It stops when eclipsed quits on purpose or the session ends, and gives up
+  (with a critical notification) after more than five crashes in a minute.
+- **Wallpaper picker with thumbnails**: a grid of the pictures themselves, made in the
+  background the first time and cached in `~/.cache/eclipse/thumbs` (164 KB for 14
+  wallpapers), with the ones in use ticked. Arrow keys move around the grid.
+- **A different wallpaper on each screen.** In the picker, Enter sets a picture on every
+  screen and Ctrl+Enter on just the screen it was opened on; in eclipse.conf,
+  `wallpaper.HDMI-A-1 = ...` (the screen's name from `hyprctl monitors`).
+- **Launcher: calculator.** A sum (`12*7+3`, `sqrt(2)`, `2^10`, `3x4`, `sin(pi/2)`, `17 % 5`)
+  shows its answer as the top result; Enter copies it. Written for Eclipse rather than
+  linking libqalculate (Noctalia's choice), which would have added memory to the standby
+  launcher for unit and currency conversions.
+- **Launcher: open windows.** Typing finds open windows by title or app; Enter switches to
+  one, bringing it back first if it was minimised.
+- **Launcher: app actions and categories.** An app's extra actions are searchable ("private"
+  finds Firefox's New Private Window), and so are categories ("games", "dev").
+- **Notifications show pictures and action buttons.** The app's icon (by name, from the
+  icon theme, or from its desktop entry) or the picture it sends (a file, or raw pixels as
+  chat apps send a contact's photo) appears on the left, cropped to a rounded square.
+  Actions an app offers ("Reply", "Decline", up to three) are buttons along the bottom.
+  `eclipse-msg notifications invoke [ACTION]` runs the newest popup's default action, or the
+  named one, from a keybind.
+- **Notification history is kept across restarts**, in `~/.local/state/eclipse/notifications`
+  (readable only by you). `notify_history = off` keeps it only until you log out.
+- **Tooltips** on the bar: resting the pointer on a taskbar icon, a tray icon or the
+  stay-awake button shows its name (the window's title, the app's name) after half a
+  second; moving along the bar then updates it at once.
+- **Bar position and style**: `bar_position = top | bottom` and
+  `bar_style = floating | full` (edge to edge, square corners), with switches in Settings.
+  Panels open from the bar's edge; the desktop clock and tooltips keep clear of it.
+- **Taskbar** (the `taskbar` bar widget): icons of the open windows on each monitor, the
+  focused one underlined. Click to switch to a window, middle-click to close it, and
+  right-click to minimise it: the window is hidden on a workspace of its own and brought
+  back to where you are by clicking it again (shown faded meanwhile). This is the only
+  minimise on Hyprland, which ignores apps' own minimise buttons.
+- **Stay-awake button** (the `awake` widget): a coffee cup that switches
+  `eclipse-msg awake` on and off, filled while it is on.
+- **System tray** (the `tray` bar widget). eclipsed is the StatusNotifierWatcher apps
+  register with and the host that shows them: icons by theme name, from the app's own
+  folder, or from raw pixels; click to activate, middle-click for the secondary action,
+  scroll, and right-click for the app's menu (`com.canonical.dbusmenu`), which opens as a
+  panel with submenus, toggles and disabled entries. It only runs while the widget is on
+  the bar.
+- **Themes.** `theme` = catppuccin, tokyo-night, gruvbox, nord, dracula or wallpaper (a
+  whole palette built around the wallpaper's own colour); `theme_mode` = dark or light;
+  `accent` = theme, wallpaper or `#rrggbb`; `opacity`; `font`, `font_size`. Applied at once
+  in every program. Settings has Theme, Light mode and accent switches;
+  `eclipse-msg theme NAME` and `eclipse-msg theme-mode toggle` for keybinds.
+- **The theme reaches the rest of the desktop** (`theme_desktop`, on by default).
+  eclipsed writes the palette to `~/.config/eclipse/theme/`: `colors.lua`, which the
+  Hyprland config now reads for borders, groups and background (Hyprland is asked to
+  reload only when it changed), and `foot.ini`, a terminal colour scheme for `foot.ini` to
+  include. Light or dark mode also sets the system `color-scheme` preference that GTK,
+  libadwaita and Qt apps follow.
+- `eclipse-msg brightness up|down|set|get`.
+- Battery panel shows the power draw in watts.
+- **Lock screen** (`eclipse-lock`). The compositor holds the lock through
+  `ext-session-lock-v1`, so nothing is reachable until it is released, and a lock screen
+  that crashes or is killed leaves the session locked. Passwords are checked by PAM (the
+  `login` stack, or `/etc/pam.d/eclipse-lock` when the installer has added it) on a worker
+  thread. Shows the time, the date, a blurred copy of the wallpaper, a Caps Lock warning
+  and PAM's own messages. `eclipse-lock --check` tests your password in a terminal without
+  locking anything. A second lock screen refuses to start.
+- **Locking when idle and before sleep, inside eclipsed.** The compositor reports idleness
+  (`ext-idle-notify-v1`), so nothing is timed or polled and anything that keeps the screen
+  awake (a video) is respected. Steps: lock (`idle_lock`, 5 min), screen off
+  (`idle_screen_off`, 5.5 min), suspend (`idle_suspend`, off by default). Before any suspend
+  eclipsed holds a logind delay inhibitor, locks, and lets go when the compositor confirms
+  the lock. `loginctl lock-session` locks too. `eclipse-msg awake on` holds it all off.
+  Settings has a "When you're away" section.
+- Automatic locking arms itself only after the lock screen has accepted your real password
+  once (`eclipse-lock`, or `eclipse-lock --check`). Until then eclipsed says so in a
+  notification instead of locking.
+- **Clock on the wallpaper.** Large time and optional date on the layer between the
+  wallpaper and the windows. Position, font, size, formats and colour are settings
+  (`desk_clock_*`), with switches in Settings. With `desk_clock_color = auto` the colour is
+  read from the part of the wallpaper under the clock.
+- **App icons in the launcher**, found the freedesktop way (your icon theme, the themes it
+  inherits, hicolor, pixmaps), with a glyph for apps that have none. Each icon is drawn
+  once and kept in `~/.cache/eclipse/icons`.
+- **`eclipse-msg`** and a control socket (`$XDG_RUNTIME_DIR/eclipse.sock`): volume,
+  microphone, popups, Do Not Disturb, notifications, launcher, lock, refresh, reload.
+- **Standby launcher**: eclipsed keeps one launcher process pre-loaded so the launcher and
+  panels open immediately (`launcher_standby = off` to give the memory back).
+- Sound panel: choose the microphone as well as the output.
+- `bench/bench.py`: idle memory/CPU/wake-ups, start-up time and command-to-surface latency,
+  the same way for any shell.
+- Tests for the lock screen, idle locking and tray menus (`shell/tests`,
+  `cmake -DECLIPSE_TESTS=ON`), run in a throwaway nested Hyprland, plus the calculator: 71 checks. The idle test is
+  sensitive to someone using the machine while it runs (it counts as activity).
+- Settings: `theme`, `theme_mode`, `accent`, `opacity`, `font`, `font_size`, `idle_lock`, `idle_screen_off`, `idle_suspend`, `idle_suspend_command`,
+  `lock_before_sleep`, `icon_theme`, `volume_step`, `launcher_standby`, `desk_clock`,
+  `desk_clock_position`, `desk_clock_font`, `desk_clock_size`, `desk_clock_format`,
+  `desk_clock_date`, `desk_clock_color`.
+
+### Changed
+
+- **The Wi-Fi, Bluetooth, battery and brightness panels no longer run helper programs.**
+  NetworkManager, BlueZ, UPower, power-profiles-daemon and logind are asked directly over
+  D-Bus (`nmcli`, `bluetoothctl`, `busctl` and `brightnessctl` are gone from them). A Wi-Fi
+  password travels in the D-Bus message; it used to be put on `nmcli`'s command line.
+  Joining a network and connecting a Bluetooth device are started by eclipsed, which
+  reports the outcome in a notification.
+- **Brightness is changed by eclipsed through logind.** Brightness keys run
+  `eclipse-msg brightness up|down` (falling back to `brightnessctl`). Percentages are on
+  the same perceptual curve everywhere: keys, bar, popup and slider.
+- **Battery comes from UPower**, by signal. eclipsed used to read the kernel's battery
+  files every 10 s on its only thread; the first read after their cache expires takes
+  17.5 ms on this machine.
+- Colours are no longer compiled in: every program reads them from the theme.
+- A submenu or changed list keeps a sensible row highlighted.
+- **Volume is handled inside eclipsed, through PipeWire directly.** Volume keys run
+  `eclipse-msg volume up|down|mute` (falling back to `wpctl` if eclipsed isn't running);
+  the Sound panel talks to PipeWire itself. No `wpctl`, `pactl` or `pkill` on any volume path.
+- eclipsed no longer polls for volume, media, Bluetooth or the network name: PipeWire and
+  D-Bus signals report changes. Clocks wake on the minute (or the second, if a format shows
+  seconds) instead of every second. Only CPU and memory are sampled, every 2 s, and only
+  while one of them is on the bar.
+- Images are decoded with libjpeg-turbo, libwebp and cairo's PNG reader instead of
+  gdk-pixbuf. Wallpapers can be PNG, JPEG or WebP.
+- The wallpaper's and the desktop clock's pixel buffers are released as soon as the
+  compositor has copied them.
+- The launcher is two surfaces: a full-screen backdrop that is a single stretched pixel,
+  and the panel itself. It used to draw a full-screen buffer for every frame.
+- The Hyprland config locks with `eclipse-lock` and no longer starts hypridle; the
+  installer no longer installs it. `eclipse-switch eclipse --now` stops a running hypridle.
+- `eclipse-launch` talks to eclipsed over the socket (it used `pkill -SIGNAL`).
+- Only one eclipsed runs per session; a second one says so and exits.
+
+### Removed
+
+- **The dock**: its code, its settings (`dock`, `dock_apps`), the Settings entries, the dock
+  app picker and its window rule. Old `dock` lines in `eclipse.conf` are ignored. The
+  unfinished "smart hide" work that was uncommitted is kept as git stash entry `stash@{0}`.
+- gdk-pixbuf as a dependency. hyprlock, hypridle and libpulse are no longer installed by the
+  installer.
+
+### Fixed
+
+- Switching to a window from the launcher's search didn't stick: Hyprland gives focus back
+  to the previous window when an exclusive panel closes. Window switches now happen after
+  the panel has gone.
+- Claude from the launcher. Typing "claude" only offered "Ask Claude", which started Claude
+  Code in the home folder with "claude" as its prompt; Claude Code then asked whether to
+  trust the home folder with "No, exit" selected, so Enter closed it. Typing "cla" or more
+  of its name now offers "Claude" first (no prompt), a bare `?` opens it instead of doing
+  nothing, and it starts in `claude_folder` (default `~/Projects`, or home if there is none).
+  SUPER + A and the bar button go the same way (`eclipse-msg claude`).
+- Volume lag. A key press used to run `wpctl`, then `pkill` (which reads all of `/proc`:
+  34 ms here), then a blocking `wpctl get-volume` (17 ms) on eclipsed's only thread. The
+  panel slider did `wpctl` plus `pkill` for every step of a drag.
+- Volume changed elsewhere (another mixer, a headset's buttons) took up to 10 s to show.
+- `eclipse-switch eclipse --now` refused to run without hyprlock installed.
+
+### Performance
+
+| | 0.1.0 | Unreleased | Noctalia 5.4.1 |
+| --- | --- | --- | --- |
+| Idle memory, PSS (eclipsed) | 16.5 MB | 10.9 MB | 102.6 MB |
+| Idle memory, PSS (with the standby launcher) | – | 18.1 MB | 102.6 MB |
+| Idle memory, RSS (eclipsed) | 39.7 MB | 27.6 MB | 149.8 MB |
+| Threads | 8 | 2 | 34 |
+| Idle CPU, share of one core | 0.18 % | 0.05 % | 0.52 % |
+| Wake-ups per second, idle | 8.8 | 0.8 | 11.3 |
+| Volume key to popup, median | 72.5 ms | 11.1 ms | 57.5 ms |
+| Brightness key to popup, median | not measured | 10.6 ms | not measured |
+| Launcher key to launcher on screen, median | 63.1 ms | 16.7 ms | 55.9 ms |
+| Sound panel, click to on screen, median | 67.2 ms | 18.3 ms | not measured |
+| Wi-Fi panel, median | 52.1 ms | 29.5 ms | not measured |
+| Bluetooth panel, median | 28.5 ms | 14.4 ms | not measured |
+| Battery panel, median | 60.0 ms | 18.1 ms | not measured |
+| Brightness panel, median | 20.5 ms | 10.9 ms | not measured |
+| Start to first surface | not measured | 136 ms | 843 ms |
+
+The four panel "before" figures were taken with the standby launcher already in place, so
+they isolate the gain from dropping the helper programs. Without the standby launcher the
+launcher opens in 58.8 ms. An `eclipse-msg` round trip takes 1.6 ms; `noctalia msg` took
+38 ms. The idle figures include the tray, the session code and themes.
+
+### Known Issues
+
+- Not yet tried by hand, because they need a mouse, a held key or a sound: hovering for the
+  tooltips, holding Alt while pressing Tab in the switcher, choosing an area for a screenshot,
+  clicking the action buttons on a notification. The code behind each was tested.
+- Screen recording needs a recorder that isn't installed: `sudo pacman -S wf-recorder`.
+- The visualizer costs about 5-6 % of one core while music plays (nothing otherwise).
+- The idle-lock test fails if someone uses the machine while it runs.
+- Clicking an app's own minimise button in Electron apps (VS Code, Obsidian, Discord...)
+  leaves the window looking frozen; use right-click on the taskbar to minimise instead. Hyprland 0.57 has no minimise and ignores the request completely (no
+  event, no reply; checked with `shell/tests/minimize-client`), so the app waits for a
+  restore that never comes. Eclipse can't see the request to act on it.
+- Automatic locking stays off until the lock screen has accepted your password once
+  (SUPER + L and unlock, or `eclipse-lock --check`). Unlocking with a real password is the
+  one lock-screen path no automated test covers.
+- Locking before suspend has been tested up to the point of holding logind's inhibitor;
+  the suspend itself has not been exercised.
+- Not exercised, because it would have cut the connection used for development: switching
+  Wi-Fi off and on, and joining a network. A successful Bluetooth connection is untested
+  too (the paired headset was off).
+- The tray has only been tested with a stand-in app; clicking icons on the bar is not
+  covered by the tests. No tooltips.
+- The terminal only takes the theme once `~/.config/foot/foot.ini` includes the generated
+  file (the installer doesn't add that line yet), and already-open terminals keep their
+  colours. GTK and Qt apps only follow dark/light, not the palette. Nord's and Dracula's
+  light variants are derived.
+- The screen turns off after 5.5 idle minutes even when automatic locking isn't armed yet.
+- `/etc/pam.d/eclipse-lock` is only created by the installer's package step (it needs
+  sudo). Without it the `login` service is used, which behaves the same.
+- JPEG wallpapers ignore EXIF rotation. GIF, AVIF, JXL and SVG wallpapers are not supported.
+- `dots/hypr/hyprlock.conf` and `dots/hypr/hypridle.conf` are no longer used and are still in
+  the repository.
+- No taskbar, per-app volume, calendar events or weather yet; see `docs/PARITY.md`.
+
+## [0.1.0] - 2026-11-15
+
+The state of the repository at commit `4144566`, before this changelog existed.
+
+### Added
+
+- `eclipsed`: bar with configurable widgets (workspaces, window title, clock, media,
+  notifications, clipboard, network, Bluetooth, volume, brightness, battery, CPU, memory,
+  power), wallpaper, notification popups and history, volume and brightness popup.
+- `eclipse-launch`: app launcher with usage ranking and "ask Claude", and panels for power,
+  wallpaper, notifications, Wi-Fi, Bluetooth, sound, brightness and night light, battery
+  and power profiles, media, calendar, clipboard, settings and keyboard shortcuts.
+- A dock with pinned apps.
+- `eclipse.conf` with live reload; Settings panel.
+- Hyprland configuration in Lua, the installer and `eclipse-switch`.

@@ -41,6 +41,7 @@ bool Hypr::connect() {
         return false;
     }
     refresh();
+    read_layouts();
     // initial window title
     try {
         auto j = nlohmann::json::parse(request("j/activewindow"));
@@ -82,26 +83,30 @@ void Hypr::refresh() {
         }
         std::sort(workspaces.begin(), workspaces.end(), [](auto& a, auto& b) { return a.id < b.id; });
 
-        auto wins = nlohmann::json::parse(request("j/clients"));
-        windows.clear();
-        for (auto& w : wins) {
-            Window x;
-            x.address       = w.value("address", "");
-            x.cls           = w.value("class", "");
-            x.initial_class = w.value("initialClass", "");
-            x.initial_title = w.value("initialTitle", "");
-            if (w.contains("workspace")) x.workspace = w["workspace"].value("id", 0);
-            windows.push_back(x);
-        }
-
         auto mons = nlohmann::json::parse(request("j/monitors"));
         monitors.clear();
         for (auto& m : mons) {
             Monitor x;
+            x.id      = m.value("id", -1);
             x.name    = m.value("name", "");
             x.focused = m.value("focused", false);
             if (m.contains("activeWorkspace")) x.active_ws = m["activeWorkspace"].value("id", 0);
             monitors.push_back(x);
+        }
+
+        windows.clear();
+        if (want_windows) {
+            for (auto& w : nlohmann::json::parse(request("j/clients"))) {
+                if (!w.value("mapped", true)) continue;
+                Window x;
+                x.address       = w.value("address", "");
+                x.cls           = w.value("class", "");
+                x.initial_class = w.value("initialClass", "");
+                x.title         = w.value("title", "");
+                x.monitor       = w.value("monitor", -1);
+                if (w.contains("workspace")) x.workspace = w["workspace"].value("name", "");
+                windows.push_back(std::move(x));
+            }
         }
     } catch (const std::exception& e) {
         fprintf(stderr, "eclipse: couldn't read Hyprland state: %s\n", e.what());
@@ -133,13 +138,17 @@ bool Hypr::read_events() {
             active_class  = comma == std::string::npos ? "" : data.substr(0, comma);
             active_title  = comma == std::string::npos ? "" : data.substr(comma + 1);
             title_changed = true;
+        } else if (ev == "activelayout") { // keyboard,layout name
+            read_layouts();
+            title_changed = true;
         } else if (ev == "activewindowv2") {
             active_address = data.empty() || data == "," ? "" : "0x" + data;
             title_changed  = true;
         } else if (ev == "workspacev2" || ev == "createworkspacev2" || ev == "destroyworkspacev2" ||
                    ev == "focusedmonv2" || ev == "moveworkspacev2" || ev == "openwindow" ||
                    ev == "closewindow" || ev == "movewindowv2" || ev == "movewindow" ||
-                   ev == "renameworkspace" || ev == "monitoraddedv2" || ev == "monitorremovedv2") {
+                   ev == "renameworkspace" || ev == "monitoraddedv2" || ev == "monitorremovedv2" ||
+                   ev == "activespecialv2" || ev == "changefloatingmode") {
             ws_changed = true;
         } else if (ev == "configreloaded") {
             ws_changed = true;
@@ -147,6 +156,29 @@ bool Hypr::read_events() {
     }
     if (ws_changed) refresh();
     return ws_changed || title_changed;
+}
+
+void Hypr::read_layouts() {
+    try {
+        for (auto& k : nlohmann::json::parse(request("j/devices")).value("keyboards", nlohmann::json::array())) {
+            if (!k.value("main", false)) continue;
+            layouts.clear();
+            const std::string all = k.value("layout", "");
+            for (size_t a = 0; a <= all.size();) {
+                size_t b = all.find(',', a);
+                if (b == std::string::npos) b = all.size();
+                if (b > a) layouts.push_back(all.substr(a, b - a));
+                a = b + 1;
+            }
+            layout_index = k.value("active_layout_index", 0);
+            layout_name  = k.value("active_keymap", "");
+        }
+    } catch (...) {
+    }
+}
+
+void Hypr::next_layout() {
+    if (!m_dir.empty() && layouts.size() > 1) request("switchxkblayout main next"); // the event updates us
 }
 
 void Hypr::focus_workspace(int id) {

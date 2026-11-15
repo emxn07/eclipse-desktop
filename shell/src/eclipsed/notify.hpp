@@ -3,15 +3,19 @@
 
 #include <chrono>
 #include <functional>
+#include <map>
 #include <memory>
 #include <string>
 #include <vector>
 
+#include "icontheme.hpp"
 #include "surface.hpp"
 
 // A small org.freedesktop.Notifications server. Popups stack in the top-right corner.
 // Left click runs the notification's default action (if any) and dismisses it;
-// right click dismisses without acting.
+// right click dismisses without acting. Other actions an app offers ("Reply", "Mark as
+// read") are buttons along the bottom. The app's icon, or the picture it sends (a contact's
+// photo, an album cover), is shown on the left.
 class Notifier {
   public:
     explicit Notifier(Client& c);
@@ -22,7 +26,11 @@ class Notifier {
     short events() const;
     void process();                // call when the bus fd is ready
     void tick();                   // expire old popups
+    int  next_expiry_ms() const;   // how long until tick() has work to do; -1: nothing pending
     void dismiss_all();            // close every popup (SIGRTMIN+1)
+    // Run an action on the newest popup: its default action, or the one with this key.
+    // False if there is no popup or it has no such action.
+    bool invoke_latest(const std::string& key = "default");
 
     // Bell on the bar
     bool dnd() const { return m_dnd; }
@@ -32,9 +40,15 @@ class Notifier {
     void clear_history();
     // Show a notification from eclipsed itself (timeout_ms 0: stays until clicked)
     void post(const std::string& app, const std::string& summary, const std::string& body, int timeout_ms);
+    // The same, with a picture and buttons whose clicks come back to `on_action` (key "default"
+    // for a click on the popup itself). For eclipsed's own popups: the screenshot that was just taken.
+    void post(const std::string& app, const std::string& summary, const std::string& body, int timeout_ms,
+              const std::string& picture_path, const std::vector<std::pair<std::string, std::string>>& actions,
+              std::function<void(const std::string& key)> on_action);
     std::function<void()> on_change; // bell state changed
 
-    // History lives at $XDG_RUNTIME_DIR/eclipse-notifications for `eclipse-launch --notifications`
+    // The history, kept across restarts (notify_history = off: only until logout).
+    // `eclipse-launch --notifications` reads it from here.
     static std::string history_path();
     void collect() { m_dead.reset(); } // free a closed popup surface; call once per loop
 
@@ -48,6 +62,8 @@ class Notifier {
         std::string app, summary, body;
         bool        critical = false;
         bool        has_default_action = false;
+        std::vector<std::pair<std::string, std::string>> actions; // key, label; "default" isn't among them
+        std::shared_ptr<cairo_surface_t> icon;                     // nullptr: no picture
         std::chrono::steady_clock::time_point expires{}; // zero: never
         int         height = 0;  // laid out height
     };
@@ -59,13 +75,17 @@ class Notifier {
 
     void layout();
     void draw(cairo_t* cr, int w, int h);
-    void click(uint32_t button, double y);
+    void click(uint32_t button, double x, double y);
+    void invoke(uint32_t id, const std::string& key);
+    void load_history();
+    std::shared_ptr<cairo_surface_t> picture(const std::string& path_or_name);
+    std::shared_ptr<cairo_surface_t> picture(sd_bus_message* image_data);
     void remove(uint32_t id, uint32_t reason);
     void save_history() const;
     void save_state() const; // $XDG_RUNTIME_DIR/eclipse-state, read by the panels
     void changed() { if (on_change) on_change(); }
 
-    static constexpr int WIDTH = 380, GAP = 8, MAX_SHOWN = 4, HISTORY = 50;
+    static constexpr int WIDTH = 380, GAP = 8, MAX_SHOWN = 4, HISTORY = 50, ICON = 36, BUTTON_H = 28;
 
     std::vector<Past> m_history;   // newest first
     bool              m_dnd    = false;
@@ -78,4 +98,6 @@ class Notifier {
     uint32_t                      m_next_id = 1;
     std::unique_ptr<LayerSurface> m_surface;
     std::unique_ptr<LayerSurface> m_dead;
+    std::unique_ptr<Icons>        m_icons; // made when the first notification with an icon arrives
+    std::map<uint32_t, std::function<void(const std::string&)>> m_own; // eclipsed's own popups with buttons
 };

@@ -18,6 +18,8 @@ struct TextOpts {
     int                max_width = -1;  // logical px; -1 = unlimited
     int                max_lines = 1;   // with max_width; ellipsizes past this
     bool               markup    = false;
+    double             px        = 0;   // > 0: this many logical pixels tall, whatever size `font` names
+    double             spacing   = 0;   // extra space between letters, logical px
 };
 
 // Measure text without drawing it.

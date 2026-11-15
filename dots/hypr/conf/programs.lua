@@ -14,7 +14,8 @@ apps = {
     launcher    = bin .. "eclipse-launch",
     power       = bin .. "eclipse-launch --power",
     claude      = "foot --app-id eclipse-claude " .. bin .. "claude",
-    shell       = bin .. "eclipsed",                 -- bar, notifications and wallpaper
-    lock        = "pidof hyprlock || hyprlock",
+    shell       = bin .. "eclipse-shell",            -- runs eclipsed (bar, wallpaper, notifications...) and restarts it if it crashes
+    msg         = bin .. "eclipse-msg",              -- talks to eclipsed (volume keys, popups...)
+    lock        = bin .. "eclipse-lock",             -- the lock screen (a second one refuses to start)
     scripts     = home .. "/.config/hypr/scripts",
 }

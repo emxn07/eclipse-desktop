@@ -1,110 +1,495 @@
 # Eclipse
 
-A light, good-looking desktop for Arch Linux on Hyprland. Catppuccin colours, a bar where
-everything is clickable, and panels for Wi-Fi, Bluetooth, sound and the rest, like a
-full desktop. It idles at a few MB of memory because the shell is a small C++ program
-and the panels only exist while they're open.
+> "Eclipse" is a working name. The permanent name hasn't been chosen.
 
-![](dots/hypr/wallpapers/eclipse.png)
+A desktop shell for Hyprland on Arch Linux, written in C++20 directly on Wayland: bar,
+launcher, panels, notifications, wallpaper, a clock on the desktop and a lock screen. No Qt,
+GTK or Electron.
 
-## Install
+![The desktop: bar, wallpaper and the desktop clock](docs/screenshots/desktop.jpg)
 
-You need Arch Linux and a way to log in to Hyprland (most login screens list it once
-Hyprland is installed).
+## Vision
+
+A complete replacement for [Noctalia v5](https://github.com/noctalia-dev/noctalia) that
+does what Noctalia does while using less memory, less CPU and less time. Noctalia sets the
+feature list; Eclipse shares none of its code. Performance claims in this file are
+measurements, taken with a script in this repository that anyone can run.
+
+Where it stands today (ThinkPad X13 Gen 3, one 1920x1200 display, details [below](#performance)):
+
+| | Eclipse | Noctalia 5.4.1 |
+| --- | --- | --- |
+| Idle memory (PSS) | 18.1 MB | 102.6 MB |
+| Volume key to popup | 11.1 ms | 57.5 ms |
+| Launcher key to launcher on screen | 16.7 ms | 55.9 ms |
+| Start to first surface | 136 ms | 843 ms |
+
+Noctalia does far more than Eclipse does yet: of 148 capabilities listed in
+[docs/PARITY.md](docs/PARITY.md), Eclipse has 77, has part of 38, and lacks 28. The numbers
+above compare the two shells as they are, not like for like.
+
+## Features
+
+**Completed**
+
+- **Bar** on every monitor: workspaces, taskbar (with minimise), window title, music
+  visualizer, keyboard layout, clock, now playing, system tray,
+  notifications, clipboard, Wi-Fi, Bluetooth, volume, brightness, battery, CPU, memory,
+  stay-awake button, power, with tooltips. At the top or bottom, floating or full width;
+  SUPER + SHIFT + B (`eclipse-msg bar toggle`) hides it and gives its space to windows.
+  Each screen can have widgets of its own, or no bar.
+- **Recording indicator** (`privacy` widget): red icons while an app uses the microphone, a
+  camera or shares the screen, saying which app; nothing at all otherwise.
+- **Weather** (`weather` widget) from Open-Meteo, with a six-day forecast panel.
+  Choose and order widgets in the config; every widget is clickable.
+- **System tray**: icons of background apps (StatusNotifierItem). Click for the app,
+  right-click for its menu, which opens as a panel in the shell's own style.
+- **Launcher**: apps, their extra actions (New Private Window...), open windows, app
+  categories, a calculator, and files, folders and web addresses (type `/`, `~` or an
+  address; each opens in the app set for its type, and the row says which), all from one search box; ranking by use, icons from your icon
+  theme, keyboard navigation, `?` to ask Claude.
+- **Panels**: Wi-Fi, Bluetooth, sound (volume, microphone, each app's volume, output and
+  input devices),
+  brightness (laptop and external monitors, through DDC/CI) and night light, battery (with its health and charge cycles, and the batteries
+  of mice, keyboards and headsets) and power profiles, media (every player, with album
+  art), calendar, clipboard
+  history, notifications, power menu, wallpaper picker, settings, keyboard shortcuts.
+  Wi-Fi, Bluetooth, sound, brightness, battery and power profiles talk to their services
+  directly (NetworkManager, BlueZ, PipeWire, logind, UPower, power-profiles-daemon).
+- **Themes**: Catppuccin, Tokyo Night, Gruvbox, Nord, Dracula, or a palette built from the
+  wallpaper; dark and light; accent from the theme, the wallpaper or any colour; opacity;
+  font. Changing one applies at once in the shell, Hyprland's borders and new terminals,
+  and light/dark is passed on to GTK, libadwaita and Qt apps.
+- **Notifications**: popups with the app's icon or picture and action buttons, history that
+  survives a restart, Do Not Disturb.
+- **Volume and brightness** keys and popups, handled inside the shell, and popups when Wi-Fi,
+  Bluetooth, Do Not Disturb or stay-awake is switched.
+- **Wallpaper** (PNG, JPEG, WebP), drawn by the shell, one per screen if you like; a picker
+  with thumbnails.
+- **Crash recovery**: if the shell ever crashes it is back a second later, and says so.
+- **Clock on the wallpaper**, coloured to suit the wallpaper under it; a now-playing card and a
+  month calendar can sit on the desktop too.
+- **Lock screen** held by the compositor (`ext-session-lock-v1`), authenticated by PAM.
+- **Locking when idle and before sleep**, screen off and optional suspend, with a
+  "stay awake" switch (`eclipse-msg awake on`).
+- **Alt+Tab window switcher** with app icons, most recent first.
+- **Screenshots**: area, screen, window or annotated; copied, saved, and shown with buttons.
+- **`eclipse-msg`**: control from keybinds and scripts.
+- Settings file with live reload; `eclipse-switch` to move between this and another
+  Hyprland setup.
+
+**In progress**
+
+- Enterprise Wi-Fi logins (eduroam...) and Bluetooth devices that need a pairing code are
+  still handed to nmtui and blueman / bluetoothctl.
+
+**Planned** (the full list is [docs/PARITY.md](docs/PARITY.md))
+
+- Calendar events, weather.
+- The full palette for GTK and Qt apps (they follow dark/light already).
+- Bar position and appearance options, more desktop widgets, hooks.
+
+**Experimental**
+
+- The standby launcher (`launcher_standby`): one pre-loaded launcher process waits so the
+  launcher opens in 17 ms instead of 59. On by default; costs 7 MB.
+
+**Not planned:** a dock (removed in 0.2.0), compositors other than Hyprland, plugins.
+
+## Screenshots
+
+All taken from the running shell on 2026-11-15.
+
+![The same bar in nine themes](docs/screenshots/themes.jpg)
+Catppuccin dark and light, Tokyo Night, Gruvbox dark and light, Nord, Dracula, and the
+palette built from this wallpaper, dark and light.
+
+| | |
+| --- | --- |
+| ![Launcher](docs/screenshots/launcher.jpg) Launcher with app icons | ![Sound panel](docs/screenshots/sound-panel.jpg) Sound panel |
+| ![Battery and Wi-Fi](docs/screenshots/battery-wifi.jpg) Battery and Wi-Fi panels | ![Tray menu](docs/screenshots/tray-menu.jpg) Two tray icons and one app's menu (a stand-in test app) |
+| ![Wallpaper picker](docs/screenshots/wallpaper-picker.jpg) Wallpaper picker | ![Notifications](docs/screenshots/notifications.jpg) Notifications: action buttons, a sent picture, a photo, an app icon |
+| ![Media panel](docs/screenshots/media-panel.jpg) Media panel: two players with album art (stand-in test players) | ![Popups](docs/screenshots/popups.jpg) Popups when switches change |
+| ![Desktop cards](docs/screenshots/desktop-cards.jpg) Now-playing card and calendar on the desktop | ![Screenshot popup](docs/screenshots/screenshot-popup.jpg) After a screenshot |
+| ![Visualizer](docs/screenshots/visualizer.jpg) The visualizer on the bar | |
+| ![Settings, light](docs/screenshots/settings-light.jpg) Settings in light mode | ![Lock screen](docs/screenshots/lock-wrong-password.jpg) Lock screen after a wrong password (in the test compositor, hence Hyprland's banner) |
+
+## Technology
+
+| | |
+| --- | --- |
+| Language | C++20 (`eclipse-msg` is C11, so it needs only libc) |
+| Build | CMake |
+| Display | Wayland: `wlr-layer-shell`, `ext-session-lock-v1`, `wp_viewporter`, `wp_single_pixel_buffer`, `cursor-shape` |
+| Drawing | cairo into shared-memory buffers; pango for text |
+| Images | libjpeg-turbo, libwebp, cairo's PNG reader; librsvg loaded on demand for SVG icons |
+| Audio | libpipewire |
+| D-Bus | sd-bus (libsystemd): notifications, MPRIS, BlueZ, NetworkManager, UPower, power-profiles-daemon, logind, the tray |
+| Authentication | PAM |
+| Compositor | Hyprland's sockets, for workspaces and windows |
+| JSON | nlohmann/json (system package, or the copy in `shell/third_party`) |
+
+Drawing is on the CPU. A bar that changes a few times a minute doesn't need a GPU context,
+and not having one is a large part of the memory difference.
+
+## Architecture
+
+Four programs:
+
+- **`eclipsed`** is the only one always running: bar, wallpaper, desktop clock,
+  notifications, popups, and locking when idle or before sleep. One thread in a `poll()` loop over the Wayland socket, PipeWire,
+  D-Bus, Hyprland's event socket, its control socket, an inotify watch on the config file
+  and a few timers. It does not poll for anything a service can announce.
+- **`eclipse-launch`** is the launcher and every panel. It exists only while one is open,
+  apart from one pre-loaded copy when `launcher_standby` is on.
+- **`eclipse-lock`** is the lock screen. It exists only while the session is locked.
+- **`eclipse-msg`** sends one command to eclipsed's socket and prints the answer.
+
+They share `shell/src/core`, a static library: the Wayland client and surfaces, drawing,
+themes, config, PipeWire, D-Bus (status, Wi-Fi, backlight), image decoding, icon lookup,
+the socket.
+
+The lock screen is a separate program on purpose. It handles your password, so it should
+contain as little as possible, and the bar crashing must not be able to affect it.
+
+## Installation
+
+Needs Arch Linux and Hyprland 0.55 or newer (the config is Lua; it is developed on 0.57).
 
 ```sh
-git clone <this repo> ~/eclipse-desktop    # or unzip it there
+git clone <this repository> ~/eclipse-desktop
 cd ~/eclipse-desktop
 ./install.sh
 ```
 
-It asks for your password once to install packages, builds the shell, and switches you
-over. If you already had a Hyprland setup it's kept, and you can go back any time (see
-below). Log in to Hyprland and you're in.
+The installer installs packages with pacman (asking for your password once), builds the
+shell, installs the four programs and `eclipse-switch` to `~/.local/bin`, installs the
+Hyprland config to `~/.config/hypr.eclipse`, and switches to it. An existing Hyprland setup
+is kept and can be switched back to. `./install.sh --no-packages` skips pacman;
+`--no-switch` leaves your current setup active.
 
-## Getting around
+### Arch Linux dependencies
 
-| Do this | To |
-| --- | --- |
-| Tap **SUPER** (the Windows key) | open apps; type to search, Enter to launch |
-| Click anything on the bar | its panel: Wi-Fi, Bluetooth, sound, battery, calendar… |
-| **SUPER + /** | see every keyboard shortcut |
-| **SUPER + K** | Settings |
-| **SUPER + T** or **SUPER + Enter** | terminal |
-| **SUPER + Q** | close the window |
-| **SUPER + 1 … 0** | switch workspace |
-| **SUPER + L** | lock |
-| **SUPER + Escape** | power menu |
-| **Print Screen** | screenshot an area |
-| **SUPER + V** | clipboard history |
-
-In the launcher, start with `?` to ask Claude to do something for you
-(e.g. `? download the latest Arch ISO`). The installer offers to set up Claude Code.
-
-## The bar
-
-Left to right: Claude, apps, search, wallpaper, workspaces, window title · clock ·
-now playing, notifications, clipboard, Wi-Fi, Bluetooth, volume, brightness, battery,
-CPU, memory, power.
-
-Left-click any of them for its panel. A few shortcuts: scroll on volume or brightness
-to change it, right-click volume to mute, right-click the bell for Do Not Disturb,
-right-click Bluetooth to turn it on/off, right-click the Arch logo for Settings.
-
-Panels work with the mouse or the keyboard: arrows to move, Enter to choose, Left/Right
-on a slider, Esc to close. Click outside to close.
-
-## Changing things
-
-Most things are in **Settings** (SUPER + K): which widgets show on the bar, 24-hour
-clock, wallpaper, Do Not Disturb. For anything else:
-
-| What | Where |
-| --- | --- |
-| Bar, clock format, wallpaper folder, which apps things open | `~/.config/eclipse/eclipse.conf` (applies when you save) |
-| Your keyboard layout, browser, editor, cursor theme | `~/.config/eclipse/user.lua` |
-| Your monitors, extra Hyprland settings | `~/.config/eclipse/hyprland.lua` |
-| Keybinds | `~/.config/hypr/variables.lua` and `conf/binds.lua` |
-| Look: gaps, borders, blur, animations | `~/.config/hypr/conf/look.lua` |
-
-Files in `~/.config/eclipse/` are yours: updates never overwrite them. After editing a
-Hyprland file press SUPER + SHIFT + R; `hyprctl configerrors` shows any mistakes.
-
-## Going back to your old setup
+To build:
 
 ```sh
-eclipse-switch                  # which setup is active
-eclipse-switch noctalia --now   # your old one (its name is shown above); windows stay open
-eclipse-switch eclipse --now    # and back
+sudo pacman -S --needed base-devel cmake pkgconf wayland wayland-protocols cairo pango \
+    libxkbcommon systemd-libs libpipewire libjpeg-turbo libwebp pam
 ```
 
-Nothing is ever deleted: `~/.config/hypr` is just a link to whichever is active. If
-anything goes badly wrong, press CTRL + ALT + F2, log in, run `eclipse-switch <old name>`
-and log in again.
+At run time, for the shell itself: `hyprland`, `librsvg` (SVG app icons),
+`hicolor-icon-theme`, `ttf-jetbrains-mono-nerd` (the bar's font and glyphs), `adwaita-fonts`
+(the default desktop clock font), `pipewire-audio`, `wireplumber`.
 
-## Updating
+For the panels and keybinds: `upower`, `brightnessctl` (only as the fallback when eclipsed
+isn't running), `networkmanager`, `bluez`,
+`bluez-utils`, `blueman`, `power-profiles-daemon`, `hyprsunset`, `cliphist`, `wl-clipboard`,
+`libnotify`, `playerctl`, `pavucontrol`, `grim`, `slurp`, `swappy`, `wf-recorder`,
+`hyprpicker`, `foot`, `btop`, `polkit-gnome`, `xdg-desktop-portal-hyprland`,
+`sound-theme-freedesktop`.
 
-Get the new version into the same folder and run `./install.sh` again. Your files in
-`~/.config/eclipse/` are kept.
+`install.sh` holds the full list and is the source of truth.
 
-## Uninstall
+## Building
 
 ```sh
-eclipse-switch <old name> --now
-rm -rf ~/.config/hypr.eclipse ~/.config/eclipse ~/.local/bin/eclipsed ~/.local/bin/eclipse-launch ~/.local/bin/eclipse-switch
+cmake -S shell -B shell/build -DCMAKE_BUILD_TYPE=Release
+cmake --build shell/build -j"$(nproc)"
 ```
 
-## Troubleshooting
+This produces `eclipsed`, `eclipse-launch`, `eclipse-lock` and `eclipse-msg` in
+`shell/build`.
 
-- **Something on the bar doesn't respond:** run `eclipsed` in a terminal to see its messages.
-- **No notifications:** another notification program is running (mako, dunst…); eclipsed says so.
-- **Wi-Fi panel is empty:** it needs NetworkManager (`sudo systemctl enable --now NetworkManager`).
-- **Wrong keyboard layout:** set `keyboardLayout` in `~/.config/eclipse/user.lua`, then SUPER + SHIFT + R.
-- **A key does nothing:** SUPER + / shows what every key does; `hyprctl configerrors` shows config mistakes.
+Tests:
 
-## How it's built
+```sh
+cmake -S shell -B shell/build -DECLIPSE_TESTS=ON
+cmake --build shell/build -j"$(nproc)"
+shell/tests/lock-test.sh shell/build/tests
+shell/tests/idle-test.sh shell/build
+shell/tests/tray-test.sh shell/build     # needs python-dbus and python-gobject
+shell/tests/theme-test.sh shell/build
+shell/tests/bar-test.sh shell/build
+shell/tests/open-test.sh shell/build
+shell/tests/privacy-test.sh shell/build
+shell/tests/weather-test.sh shell/build   # needs the internet
+```
 
-- `shell/`: `eclipsed` (bar, wallpaper, notifications, volume popup) and `eclipse-launch`
-  (launcher and all panels), C++20 with cairo straight on Wayland. No Qt, GTK or Electron.
-- `dots/hypr/`: the Hyprland config (Lua).
-- `bin/eclipse-switch`: swaps between setups.
+All four start a second Hyprland in a window and work inside that, never your own session.
+
+## Launching
+
+Hyprland starts `eclipsed` from `dots/hypr/conf/autostart.lua`. By hand:
+
+```sh
+eclipsed &                 # a second one refuses to start
+eclipse-msg help           # what it can be told
+eclipse-msg quit
+```
+
+Before trusting the lock screen with your session, check that it accepts your password.
+This locks nothing:
+
+```sh
+eclipse-lock --check
+```
+
+If a lock screen ever dies while the session is locked, the session stays locked. Switch to
+a text console (Ctrl + Alt + F3), log in, and start another one:
+
+```sh
+WAYLAND_DISPLAY=wayland-1 eclipse-lock
+```
+
+## Hyprland integration
+
+The config in `dots/hypr` is installed as `~/.config/hypr.eclipse`, with `~/.config/hypr` a
+link to it. The parts that concern the shell:
+
+| File | What it does |
+| --- | --- |
+| `conf/programs.lua` | where `eclipsed`, `eclipse-launch`, `eclipse-msg` and `eclipse-lock` are |
+| `conf/autostart.lua` | starts `eclipsed` |
+| `conf/binds.lua` | SUPER opens the launcher, SUPER + L locks, SUPER + SHIFT + B hides the bar, Alt+Tab switches windows; volume, brightness and screenshot keys run `eclipse-msg ...` |
+| `conf/rules.lua` | blur and animation for the shell's layer surfaces |
+
+Keys:
+
+| Key | Does |
+| --- | --- |
+| tap SUPER, or SUPER + Space | launcher |
+| SUPER + L | lock |
+| SUPER + K | settings |
+| SUPER + N | notifications |
+| SUPER + V | clipboard history |
+| SUPER + / | every shortcut |
+| SUPER + Escape | power menu |
+| Alt + Tab | switch windows |
+| Print, Shift + Print, Alt + Print | screenshot an area, the screen, the window |
+
+`eclipse-switch` changes which setup `~/.config/hypr` points at:
+
+```sh
+eclipse-switch                   # which is active
+eclipse-switch noctalia --now    # back to another setup, windows stay open
+eclipse-switch eclipse --now
+```
+
+## Configuration
+
+`~/.config/eclipse/eclipse.conf`, `key = value` lines. Saving the file applies it. Delete a
+line to get its default back. `dots/eclipse/eclipse.conf` documents every setting; the main
+ones:
+
+| Setting | Default | |
+| --- | --- | --- |
+| `bar_left`, `bar_center`, `bar_right` | see file | widgets, in order |
+| `bar_position`, `bar_style` | `top`, `floating` | `bottom`; `full` (edge to edge) |
+| `theme` | `catppuccin` | `tokyo-night`, `gruvbox`, `nord`, `dracula`, `wallpaper` |
+| `theme_mode` | `dark` | or `light` |
+| `accent` | `theme` | `wallpaper`, or `#rrggbb` |
+| `opacity` | `0.94` | bar, panels and popups; 0.3 to 1 |
+| `font`, `font_size` | `JetBrainsMono Nerd Font`, `10` | |
+| `theme_desktop` | `on` | also colour Hyprland, the terminal and apps' dark/light |
+| `clock_format` | `%a %d %b  %H:%M` | strftime |
+| `wallpaper` | `~/.config/hypr/wallpapers/eclipse.png` | `none` to leave it to another tool |
+| `wallpaper.SCREEN` | none | one screen's own picture, e.g. `wallpaper.HDMI-A-1` |
+| `wallpaper_dir` | `~/Pictures/Wallpapers` | what the picker lists |
+| `desk_clock` | `on` | the clock on the wallpaper |
+| `desk_clock_position` | `center` | `top`, `bottom-left`, ... |
+| `desk_clock_font` | `Adwaita Sans, Inter, Sans Bold` | |
+| `desk_clock_size` | `132` | digit height in pixels |
+| `desk_clock_format`, `desk_clock_date` | `%H:%M`, `%A, %d %B` | `off` for no date |
+| `desk_clock_color` | `auto` | or `#rrggbb` |
+| `desk_media`, `desk_media_position` | `on`, `bottom-left` | now-playing card, shown while something plays |
+| `visualizer` | `on` | music bars (cava) on the `visualizer` widget and the card |
+| `desk_calendar`, `desk_calendar_position` | `off`, `top-right` | this month |
+| `idle_lock`, `idle_screen_off` | `5`, `5.5` | minutes idle; `0` for never |
+| `idle_suspend` | `0` | never, unless you set minutes |
+| `lock_before_sleep` | `on` | |
+| `icon_theme` | your GTK or KDE setting | |
+| `launcher_standby` | `on` | |
+| `volume_step` | `5` | per scroll notch on the bar |
+| `volume_sound` | freedesktop "volume change" | `off` for silence |
+| `notify_timeout_ms` | `5000` | |
+| `notify_history` | `on` | keep the history across restarts |
+| `weather_location` | none | for the `weather` widget: a town (`Leeds`) or `latitude,longitude` |
+| `weather_units` | `celsius` | or `fahrenheit` |
+| `bar_left.SCREEN` (and `bar_center.`, `bar_right.`) | the shared ones | that side of the bar on one screen, e.g. `bar_right.HDMI-A-1 = clock` |
+| `bar.SCREEN` | `on` | `off`: no bar on that screen |
+
+Settings (SUPER + K) changes the common ones for you. Keyboard layout, browser and editor
+are in `~/.config/eclipse/user.lua`; monitors in `~/.config/eclipse/hyprland.lua`. Updates
+never overwrite files in `~/.config/eclipse`.
+
+## Project structure
+
+```
+install.sh                  installer for Arch
+CLAUDE.md                   notes for AI coding sessions: layout, commands, rules for testing on a live desktop
+bin/eclipse-switch          switch between Hyprland setups
+bench/bench.py              measurements
+bench/results/              raw output of every measurement quoted here
+docs/PARITY.md              feature checklist against Noctalia v5
+docs/screenshots/
+dots/eclipse/eclipse.conf   default settings, documented
+dots/hypr/                  Hyprland config (Lua), hypridle.conf, scripts, wallpaper
+shell/CMakeLists.txt
+shell/protocols/            wlr-layer-shell XML (the others come from wayland-protocols)
+shell/third_party/          nlohmann/json
+shell/src/core/             shared library
+    client, surface         Wayland connection, input, surfaces and buffers
+    draw, icons             cairo and pango helpers, glyphs
+    theme                   the sixteen colours, built-in themes, the wallpaper palette, fonts
+    config                  eclipse.conf
+    audio                   PipeWire: volume, mute, devices
+    dbus                    sd-bus helpers
+    status                  D-Bus: media, Bluetooth, battery, power profiles, network name
+    wifi                    NetworkManager: networks, connecting
+    backlight               screen brightness (sysfs to read, logind to change)
+    image                   decoding, wallpaper colours
+    icontheme               app icon lookup and cache
+    apps                    .desktop files, launch history, search scoring
+    calc                    the launcher's calculator
+    ipc                     the control socket
+    util
+shell/src/eclipsed/         the daemon
+    main                    event loop, eclipse-msg commands
+    bar, osd, notify, tooltip
+    wallpaper, deskclock    the wallpaper and the clock on it
+    deskwidgets             now-playing card and calendar on the desktop
+    visualizer              cava, while music plays
+    hypr                    Hyprland sockets
+    session                 idle steps, lock before sleep
+    tray                    system tray (StatusNotifierWatcher and host)
+    sysinfo                 CPU, memory, network interface
+shell/src/launch/           launcher and panels
+    main                    window, drawing, input
+    modes                   what each panel lists
+shell/src/lock/             lock screen
+    main                    session lock, drawing, input
+    auth                    PAM
+shell/src/msg/main.c        eclipse-msg
+shell/tests/                lock screen, idle, tray and theme tests
+```
+
+## Performance
+
+Measured on 2026-11-15 with `bench/bench.py`. ThinkPad X13 Gen 3, i5-1250P, 16 GB, Arch
+Linux, kernel 7.3.4, Hyprland 0.57.2, one 1920x1200@60 display at scale 1. Each shell ran
+alone, in its everyday configuration on this machine, with its own wallpaper.
+
+| | Eclipse 0.1.0 | Eclipse now | Noctalia 5.4.1 |
+| --- | --- | --- | --- |
+| Idle memory, PSS: `eclipsed` | 16.5 MB | 10.9 MB | 102.6 MB |
+| Idle memory, PSS: plus the standby launcher | – | 18.1 MB | 102.6 MB |
+| Idle memory, RSS: `eclipsed` | 39.7 MB | 27.6 MB | 149.8 MB |
+| Idle memory, USS (private): `eclipsed` | 6.8 MB | 7.5 MB | 85.9 MB |
+| Threads | 8 | 2 | 34 |
+| Idle CPU over 60 s, share of one core | 0.18 % | 0.05 % | 0.52 % |
+| Wake-ups per second, idle | 8.8 | 0.8 | 11.3 |
+| Volume key to popup, median | 72.5 ms | 11.1 ms | 57.5 ms |
+| Brightness key to popup, median | not measured | 10.6 ms | not measured |
+| Launcher key to launcher on screen, median | 63.1 ms | 16.7 ms | 55.9 ms |
+| Sound panel, median | 67.2 ms | 18.3 ms | not measured |
+| Wi-Fi panel, median | 52.1 ms | 29.5 ms | not measured |
+| Bluetooth panel, median | 28.5 ms | 14.4 ms | not measured |
+| Battery panel, median | 60.0 ms | 18.1 ms | not measured |
+| Brightness panel, median | 20.5 ms | 10.9 ms | not measured |
+| Start to first surface | not measured | 136 ms | 843 ms |
+
+The "0.1.0" panel figures were taken after the standby launcher existed, so they show only
+what replacing `nmcli`, `bluetoothctl`, `busctl` and `brightnessctl` gained.
+
+Measured again at the end of 2026-11-15 with everything above (tray, taskbar, desktop cards,
+visualizer...) and a **second screen attached** (eDP-1 1920x1200@60 scale 1, HDMI-A-1 2560x1440@75 scale 1), while the
+desktop was **in use**: a terminal changing its window title several times a second, which the bar
+redraws each time. So it is not an idle figure and not comparable with the table: `eclipsed`
+10.0 MB PSS (26.2 MB RSS), 2 threads, 0.731 % of one core,
+18.89 wake-ups a second (`bench/results/2026-11-15-eclipse-0.2.0-in-use-two-screens.json`).
+While music plays with the visualizer on, `eclipsed` uses about 5-6 % of one core and cava about 2 %
+and 9 MB. A quiet two-screen idle run is still to be done.
+
+How to read it:
+
+- **PSS** divides shared pages between the processes sharing them and is the fair figure
+  for "what does this cost". **RSS** counts every shared library in full. **USS** is what
+  would be freed if the process exited. All three are summed over the process and its
+  children, from `/proc/<pid>/smaps_rollup`.
+- Latency is the time from starting the command a keybind runs to the popup or panel
+  appearing in Hyprland's layer list, polled every half millisecond. It includes starting
+  that command: 1.6 ms for `eclipse-msg`, 38 ms for `noctalia msg`.
+- Without the standby launcher, Eclipse's launcher takes 58.8 ms.
+- The kernel's battery files stall the reader for 17.5 ms whenever their one-second cache
+  has expired (measured here). 0.1.0 read them from the bar's thread; now UPower is asked.
+- Noctalia's figure includes features Eclipse lacks (weather, plugins, a GPU renderer). It is not a like-for-like comparison and will narrow as Eclipse grows.
+- Not measured yet: memory growth over a long session, rendering time per frame, memory
+  with every panel open.
+
+Reproduce:
+
+```sh
+bench/bench.py idle eclipsed --seconds 60
+bench/bench.py latency --layer '^eclipse-osd$' --alt 'eclipse-msg volume up 2' -- eclipse-msg volume down 2
+bench/bench.py latency --layer '^eclipse-launcher$' --gap 2 \
+    --after 'kill $(cut -d" " -f1 $XDG_RUNTIME_DIR/eclipse-launch.pid)' -- eclipse-msg launch
+bench/bench.py startup eclipsed -- eclipsed      # with eclipsed stopped
+```
+
+## Roadmap
+
+1. **Bar, the rest.** Bar height and per-monitor layouts.
+2. **Network, the rest.** Enterprise Wi-Fi and Bluetooth pairing codes without
+   blueman and nmtui.
+3. **Wallpaper.** Fill modes other than "cover" (fit, centre, tile).
+4. **Measurement.** Long-session memory, frame times, automated runs.
+
+## Known issues
+
+- Not yet tried by hand, because they need a mouse, a held key or a sound: hovering for the
+  tooltips, holding Alt while pressing Tab in the switcher, choosing an area for a screenshot,
+  clicking the action buttons on a notification. The code behind each was tested.
+- Screen recording needs a recorder that isn't installed: `sudo pacman -S wf-recorder`.
+- The visualizer costs about 5-6 % of one core while music plays (nothing otherwise).
+- The idle-lock test fails if someone uses the machine while it runs.
+- Automatic locking (idle, before sleep) stays off until the lock screen has accepted
+  your password once: press SUPER + L and unlock, or run `eclipse-lock --check`.
+- Locking before suspend is tested up to holding logind's inhibitor; a real suspend has
+  not been exercised yet.
+- Not exercised yet, because doing so would have cut the connection being used to develop
+  it: switching Wi-Fi off and on, and joining a network. Listing networks is checked
+  against `nmcli`; the "not in range" failure is checked.
+- Device batteries (the battery panel's "Devices" section, and the battery shown for a
+  connected Bluetooth device) have not been seen yet: nothing with a battery was connected.
+- A Bluetooth connection that succeeds is untested (the only paired headset was off); the
+  failure path is tested.
+- The tray is tested with a stand-in app (registration, icons by name and by pixels,
+  menus, submenus, choosing an entry). Clicking an icon on the bar is not covered by the
+  tests, and it has not been tried with Discord or Steam yet. No tooltips.
+- To theme the terminal, add `include=~/.config/eclipse/theme/foot.ini` as the first line
+  of `~/.config/foot/foot.ini`; terminals already open keep their colours. GTK and Qt apps
+  follow light/dark only. The light variants of Nord and Dracula are derived.
+- Brightness percentages are on a perceptual curve, so the bar's number differs from
+  `brightnessctl`'s linear one.
+- `/etc/pam.d/eclipse-lock` is created only by the installer's package step. Without it
+  the lock screen uses the `login` service.
+- JPEG wallpapers ignore EXIF rotation. GIF, AVIF, JXL and SVG wallpapers are not supported.
+- Sizes are whole-number scales; fractional scaling is drawn at the next whole scale.
+- `dots/hypr/hyprlock.conf` and `dots/hypr/hypridle.conf` are unused.
+
+## Contributing
+
+The project isn't public yet. For now:
+
+- Build with no warnings (`-Wall -Wextra` is on).
+- Run `shell/tests/lock-test.sh` after touching anything in `shell/src/lock` or
+  `shell/src/core/surface.cpp`.
+- Quote a performance number only if `bench/bench.py` produced it, and add the output to
+  `bench/results`.
+- Add every user-visible change to `CHANGELOG.md` under Unreleased.
+
+## Licence
+
+Not chosen yet. Third-party files keep their own licences: `shell/third_party/nlohmann`
+(MIT), `shell/protocols/wlr-layer-shell-unstable-v1.xml` and
+`shell/tests/virtual-keyboard-unstable-v1.xml` (MIT-style, stated in each file).

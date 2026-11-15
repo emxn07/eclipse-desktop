@@ -20,11 +20,17 @@
 #include <ctime>
 #include <fstream>
 #include <future>
+#include <map>
+#include <sys/stat.h>
+#include <filesystem>
+#include <vector>
 
 #include "client.hpp"
 #include "config.hpp"
 #include "draw.hpp"
 #include "icons.hpp"
+#include "icontheme.hpp"
+#include "image.hpp"
 #include "panel.hpp"
 #include "surface.hpp"
 #include "util.hpp"
@@ -33,20 +39,28 @@ namespace {
 
 constexpr int INPUT_H = 52, TITLE_H = 46, ROW_H = 40, HEAD_H = 28, PAD = 8;
 constexpr int MAX_LIST_H = 9 * ROW_H;
-constexpr int BAR_BOTTOM = 8 + 34 + 8; // bar margin + height + gap
-constexpr int BAR_EDGE   = 8 + 34;     // where the bar ends; panels start below it so it stays clickable
 constexpr int CAL_CELL_W = 42, CAL_CELL_H = 34;
+constexpr int APP_ICON   = 26;         // app icons in the launcher, logical px
+constexpr int EDGE       = 4;          // spare room around the panel inside its surface, for the border
+// The wallpaper picker's grid of thumbnails
+constexpr int G_COLS = 3, G_PAD = 12, G_GAP = 8, G_THUMB_H = 88, G_LABEL_H = 22, G_CELL_H = G_THUMB_H + G_LABEL_H + G_GAP;
+constexpr int G_ROWS = MAX_LIST_H / G_CELL_H; // rows on screen at once
 
 std::string pidfile() { return util::env_or("XDG_RUNTIME_DIR", "/tmp") + "/eclipse-launch.pid"; }
 
 // One panel at a time. Returns true if the same panel was open (so this call just closes it).
-bool take_over(const std::string& flag) {
+bool take_over(const std::string& flag, bool back = false) {
     std::ifstream in(pidfile());
     pid_t         pid = 0;
     std::string   open_flag;
     if (in >> pid) std::getline(in >> std::ws, open_flag);
     if (pid > 0 && pid != getpid()) {
         auto comm = util::read_file("/proc/" + std::to_string(pid) + "/comm");
+        // The window switcher is already up and Alt + Tab came again: tell it to move on
+        if (comm && util::trim(*comm) == "eclipse-launch" && flag == "--windows" && open_flag == flag) {
+            kill(pid, back ? SIGUSR2 : SIGUSR1);
+            return true;
+        }
         if (comm && util::trim(*comm) == "eclipse-launch" && kill(pid, SIGTERM) == 0) {
             if (open_flag == flag) return true;
             for (int i = 0; i < 50 && kill(pid, 0) == 0; i++) usleep(10000); // let it go first
@@ -68,7 +82,8 @@ void usage() {
            "  (none)           app launcher; type ? to ask Claude\n");
     for (auto& m : all_modes())
         if (*m.flag) printf("  %-16s %s\n", m.flag, m.title);
-    printf("\n--at X         drop the panel down from the bar under this x position\n"
+    printf("\n--standby      load fonts, then wait for arguments on stdin (eclipsed keeps one ready)\n"
+           "--at X         drop the panel down from the bar under this x position\n"
            "--output NAME  which monitor (as in `hyprctl monitors`)\n"
            "Run the same panel again to close it.\n");
 }
@@ -84,7 +99,68 @@ void mark(const char* what) {
     fprintf(stderr, "%6.1f ms  %s\n", (t.tv_sec - t0.tv_sec) * 1e3 + (t.tv_nsec - t0.tv_nsec) / 1e6, what);
 }
 
-int row_h(const Item& it) { return it.kind == Kind::Header ? HEAD_H : ROW_H; }
+constexpr int COVER = 72, COVER_H = COVER + 16;
+int row_h(const Item& it) { return it.kind == Kind::Header ? HEAD_H : it.kind == Kind::Cover ? COVER_H : ROW_H; }
+
+// Thumbnails of pictures, made once and kept in ~/.cache/eclipse/thumbs (a decoded 4K photo
+// is ~30 MB and ~40 ms; its thumbnail, read back, ~40 KB and well under a millisecond).
+class Thumbs {
+  public:
+    Thumbs(int w, int h) : m_w(w), m_h(h) {
+        m_dir = util::env_or("XDG_CACHE_HOME", util::home() + "/.cache") + "/eclipse/thumbs";
+        std::error_code ec;
+        std::filesystem::create_directories(m_dir, ec);
+    }
+    ~Thumbs() {
+        for (auto& [p, s] : m_done)
+            if (s) cairo_surface_destroy(s);
+    }
+    // The thumbnail if it is ready (from memory or disk); otherwise nullptr, and it is made later
+    cairo_surface_t* get(const std::string& path) {
+        if (auto it = m_done.find(path); it != m_done.end()) return it->second;
+        const std::string file = cache_file(path);
+        cairo_surface_t*  s    = cairo_image_surface_create_from_png(file.c_str());
+        if (cairo_surface_status(s) == CAIRO_STATUS_SUCCESS) return m_done[path] = s;
+        cairo_surface_destroy(s);
+        if (std::find(m_todo.begin(), m_todo.end(), path) == m_todo.end()) m_todo.push_back(path);
+        return nullptr;
+    }
+    bool pending() const { return !m_todo.empty(); }
+    void make_one() { // the slow part: decode, scale, save
+        if (m_todo.empty()) return;
+        const std::string path = m_todo.front();
+        m_todo.erase(m_todo.begin());
+        cairo_surface_t* out = cairo_image_surface_create(CAIRO_FORMAT_RGB24, m_w, m_h);
+        if (cairo_surface_t* img = image::load(path, m_w, m_h)) {
+            cairo_t* cr = cairo_create(out);
+            image::paint_cover(cr, img, m_w, m_h);
+            cairo_destroy(cr);
+            cairo_surface_destroy(img);
+            cairo_surface_write_to_png(out, cache_file(path).c_str());
+        } else {
+            cairo_t* cr = cairo_create(out); // unreadable: a plain tile, so we don't try again
+            draw::color(cr, theme::surface0);
+            cairo_paint(cr);
+            cairo_destroy(cr);
+        }
+        m_done[path] = out;
+    }
+
+  private:
+    std::string cache_file(const std::string& path) const {
+        struct stat st {};
+        stat(path.c_str(), &st);
+        uint64_t h = 1469598103934665603ull; // a changed picture gets a new name, so it is made again
+        for (unsigned char c : path) h = (h ^ c) * 1099511628211ull;
+        char name[96];
+        snprintf(name, sizeof name, "/%016llx-%lld-%dx%d.png", (unsigned long long)h, (long long)st.st_mtime, m_w, m_h);
+        return m_dir + name;
+    }
+    int                                     m_w, m_h;
+    std::string                             m_dir;
+    std::map<std::string, cairo_surface_t*> m_done;
+    std::vector<std::string>                m_todo;
+};
 
 struct Layout {
     double x = 0, y = 0, w = 0, h = 0; // the panel, in surface coordinates
@@ -94,49 +170,175 @@ struct Layout {
 
 } // namespace
 
+// Standby (`eclipse-launch --standby`, started by eclipsed). Loading fonts is by far the
+// slowest part of opening a launcher: about 35 ms for fontconfig to read its caches, in a
+// process that then draws its first frame in 6. So eclipsed keeps one launcher waiting with
+// that already done, and a tap of SUPER only has to hand it the request. It shows, does
+// its job and exits like any other; eclipsed then starts the next one. Nothing is drawn
+// and no buffers exist while it waits.
+//
+// Waits for one line on stdin: the arguments, separated by tabs. False if eclipsed went away.
+bool wait_for_request(Client& client, std::vector<std::string>& args) {
+    std::string line;
+    for (;;) {
+        client.before_poll();
+        pollfd fds[2] = {{client.fd(), POLLIN, 0}, {STDIN_FILENO, POLLIN, 0}};
+        if (poll(fds, 2, -1) < 0 && errno != EINTR) return false;
+        client.after_poll(fds[0].revents & POLLIN);
+        if (fds[0].revents & (POLLERR | POLLHUP)) return false;
+        if (!(fds[1].revents & (POLLIN | POLLHUP))) continue;
+        char    buf[512];
+        ssize_t n = read(STDIN_FILENO, buf, sizeof buf);
+        if (n <= 0) return false;
+        line.append(buf, (size_t)n);
+        auto nl = line.find('\n');
+        if (nl == std::string::npos) continue;
+        line.resize(nl);
+        args.clear();
+        for (size_t a = 0; a <= line.size();) {
+            size_t b = line.find('\t', a);
+            if (b == std::string::npos) b = line.size();
+            if (b > a) args.push_back(line.substr(a, b - a));
+            a = b + 1;
+        }
+        return true;
+    }
+}
+
+void warm_fonts() {
+    int w, h;
+    draw::measure("Ag", {theme::font_big}, w, h);
+    draw::measure("Ag", {theme::font_bold}, w, h);
+    draw::measure("Ag", {theme::font}, w, h);
+}
+
 int main(int argc, char** argv) {
+    std::vector<std::string> args(argv + 1, argv + argc);
+    Client client;
+    bool   connected = false;
+    std::vector<App> warm_apps;
+    std::string      warm_stamp;
+    if (!args.empty() && args[0] == "--standby") {
+        util::ensure_path();
+        config().load();
+        if (!client.connect()) return 1;
+        connected = true;
+        warm_fonts();
+        warm_apps  = launcher_apps(); // reading a couple of hundred .desktop files takes ~10 ms; do it now
+        warm_stamp = apps_stamp();
+        if (!wait_for_request(client, args)) return 0;
+        if (apps_stamp() != warm_stamp) warm_apps.clear(); // something was installed or removed meanwhile
+    }
+
     Mode        mode = Mode::Apps;
-    std::string flag, out_name;
+    std::string flag, out_name, menu_service, menu_path;
     int         at   = -1;
-    for (int i = 1; i < argc; i++) {
-        std::string a = argv[i];
+    bool        back = false; // the window switcher, opened with Shift: start from the far end
+    for (size_t i = 0; i < args.size(); i++) {
+        const std::string& a = args[i];
         if (a == "--help" || a == "-h") { usage(); return 0; }
-        else if (a == "--at" && i + 1 < argc) at = std::atoi(argv[++i]);
-        else if (a == "--output" && i + 1 < argc) out_name = argv[++i];
+        else if (a == "--at" && i + 1 < args.size()) at = std::atoi(args[++i].c_str());
+        else if (a == "--output" && i + 1 < args.size()) out_name = args[++i];
+        else if (a == "--back") back = true;
+        else if (a == "--service" && i + 1 < args.size()) menu_service = args[++i];
+        else if (a == "--menu" && i + 1 < args.size()) menu_path = args[++i];
         else if (mode_from_flag(a, mode)) flag = a;
         else { fprintf(stderr, "eclipse-launch: unknown option %s\n\n", a.c_str()); usage(); return 1; }
     }
     mark("start");
     util::ensure_path();
-    if (take_over(flag)) return 0;
+    if (take_over(flag, back)) return 0;
     config().load();
 
     sigset_t mask;
     sigemptyset(&mask);
     sigaddset(&mask, SIGTERM);
     sigaddset(&mask, SIGINT);
+    sigaddset(&mask, SIGUSR1); // the window switcher: next
+    sigaddset(&mask, SIGUSR2); // and previous
     sigprocmask(SIG_BLOCK, &mask, nullptr);
-    int sig_fd = signalfd(-1, &mask, SFD_CLOEXEC);
+    int sig_fd = signalfd(-1, &mask, SFD_CLOEXEC | SFD_NONBLOCK);
 
     mark("config");
     // Build the rows (which runs system commands) while we connect and load fonts
     Panel p;
     p.mode = mode;
+    p.apps = std::move(warm_apps);
+    p.menu_service = menu_service, p.menu_path = menu_path;
+    p.output       = out_name;
     auto rows_job = std::async(std::launch::async, [&p] { return build_items(p); });
 
-    Client client;
-    if (!client.connect()) { rows_job.wait(); remove_pidfile(); return 1; }
+    if (!connected && !client.connect()) { rows_job.wait(); remove_pidfile(); return 1; }
     mark("wayland connected");
     Output* output = nullptr;
     for (auto& o : client.outputs)
         if (o->name == out_name) output = o.get();
 
-    { // load fonts now, in parallel with the row building, so the first frame is quick
-        int w, h;
-        draw::measure("Ag", {theme::font_big}, w, h);
-        draw::measure("Ag", {theme::font_bold}, w, h);
-        draw::measure("Ag", {theme::font}, w, h);
-    }
+    // Two surfaces. Behind: a full-screen backdrop, so a click anywhere outside closes us
+    // (and, for the launcher, the desktop dims a little). It is one flat colour, which costs
+    // no pixel buffer at all. In front: the panel itself, only as big as a panel ever gets,
+    // so each frame is about a megabyte to draw and hand over instead of the whole screen.
+    //
+    // Both are requested before anything slow: the compositor's replies are then already
+    // waiting by the time the fonts are loaded and the rows are built.
+    const int SURF_H = INPUT_H + PAD + MAX_LIST_H + PAD + 2 * EDGE;
+    const auto bar        = bar_geometry();
+    const int  BAR_EDGE   = bar.outer();     // where the bar ends; panels stop short of it so it stays clickable
+    const int  BAR_BOTTOM = bar.outer() + 8; // and leave this gap
+    const bool from_below = at >= 0 && bar.bottom; // a panel rising from a bar at the bottom
+    LayerSurface::Config bcfg;
+    bcfg.layer  = ZWLR_LAYER_SHELL_V1_LAYER_TOP;
+    bcfg.anchor = ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP | ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM |
+                  ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT | ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT;
+    bcfg.exclusive  = -1;
+    // Panels from the bar leave the bar uncovered, so clicking another widget switches straight to its panel
+    bcfg.margin_top    = at >= 0 && !bar.bottom ? BAR_EDGE : 0;
+    bcfg.margin_bottom = from_below ? BAR_EDGE : 0;
+    bcfg.ns         = "eclipse-launcher-backdrop";
+    bcfg.output     = output;
+    bcfg.solid      = true;
+    if (at < 0) bcfg.solid_rgba[0] = 0x11 / 255.0, bcfg.solid_rgba[1] = 0x11 / 255.0, bcfg.solid_rgba[2] = 0x1b / 255.0, bcfg.solid_rgba[3] = 0.25;
+    LayerSurface backdrop(client, bcfg);
+
+    LayerSurface::Config cfg;
+    cfg.layer    = ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY;
+    cfg.anchor   = at >= 0 ? (from_below ? ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM : ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP) | ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT
+                          : ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP;
+    cfg.width    = mode_info(mode).width + 2 * EDGE;
+    cfg.height   = SURF_H;
+    cfg.exclusive = -1;
+    (from_below ? cfg.margin_bottom : cfg.margin_top) = BAR_BOTTOM - EDGE; // corrected as soon as the backdrop tells us how big the screen is
+    cfg.keyboard = ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_EXCLUSIVE;
+    cfg.ns       = "eclipse-launcher";
+    cfg.output   = output;
+    LayerSurface surf(client, cfg);
+    // Where the panel goes: under the widget that opened it (kept on screen), or centred a
+    // little above the middle. Needs the screen's size, which the backdrop's surface is given.
+    int screen_w = 0, screen_h = 0;
+    auto place = [&](Mode m) {
+        if (screen_w <= 0) return;
+        const int w = mode_info(m).width;
+        if (at >= 0) {
+            const int x = std::clamp(at - w / 2, 12, std::max(12, screen_w - w - 12));
+            if (from_below) surf.set_margins(0, 0, BAR_BOTTOM - EDGE, x - EDGE);
+            else surf.set_margins(BAR_BOTTOM - EDGE, 0, 0, x - EDGE);
+        } else {
+            surf.set_margins(std::max(bar.bottom ? 8 : BAR_BOTTOM, (int)std::round(screen_h * 0.18)) - EDGE, 0, 0, 0);
+        }
+    };
+    backdrop.on_resize = [&](int w, int h) {
+        screen_w = w, screen_h = h + bcfg.margin_top + bcfg.margin_bottom;
+        place(p.mode);
+    };
+    wl_display_flush(client.display);
+    mark("surface requested");
+
+    // App icons at the size this screen needs; found once, then kept in ~/.cache/eclipse/icons
+    int icon_scale = output ? output->scale : 1;
+    for (auto& o : client.outputs) icon_scale = std::max(icon_scale, o->scale);
+    Icons icons(APP_ICON * std::max(1, icon_scale));
+
+    warm_fonts(); // in parallel with the row building, so the first frame is quick (free in a standby)
     mark("fonts loaded");
     p.items   = rows_job.get();
     p.changed = false;
@@ -162,8 +364,18 @@ int main(int argc, char** argv) {
         if (scroll > selected) scroll = 0;
     };
     Mode last_mode = p.mode;
+    size_t last_depth = 0;
     auto after_change = [&] { // a row may have switched panels or changed the list
-        if (p.mode != last_mode) { selected = 0; scroll = 0; last_mode = p.mode; }
+        if (p.menu_stack.size() != last_depth) { // walked into (or back out of) a submenu: start at its first entry
+            last_depth = p.menu_stack.size();
+            selected   = last_depth ? 1 : 0; // row 0 of a submenu is "Back"
+            scroll     = 0;
+        }
+        if (p.mode != last_mode) {
+            selected = 0, scroll = 0, last_mode = p.mode;
+            surf.set_size(mode_info(p.mode).width + 2 * EDGE, SURF_H); // panels differ in width
+            place(p.mode);
+        }
         refresh();
     };
     mark("panel object");
@@ -171,17 +383,6 @@ int main(int argc, char** argv) {
     selected = std::max(0, first_selectable(0, 1));
     mark("rows built");
 
-    LayerSurface::Config cfg;
-    cfg.layer     = ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY;
-    cfg.anchor    = ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP | ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM |
-                 ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT | ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT;
-    cfg.exclusive = -1; // the whole screen, so a click anywhere outside the panel closes it
-    // Panels from the bar leave the bar uncovered, so clicking another widget switches straight to its panel
-    cfg.margin_top = at >= 0 ? BAR_EDGE : 0;
-    cfg.keyboard  = ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_EXCLUSIVE;
-    cfg.ns        = "eclipse-launcher";
-    cfg.output    = output;
-    LayerSurface surf(client, cfg);
     int  dragging   = -1;    // slider being dragged
     long last_apply = 0;     // ms; dragging applies at most every 40 ms
     bool pending    = false; // a dragged value not applied yet
@@ -190,6 +391,8 @@ int main(int argc, char** argv) {
     auto has_input = [&] { return mode_info(p.mode).search || !p.pw_ssid.empty(); };
     auto list_height = [&] {
         if (p.mode == Mode::Calendar) return 30.0 + 6 * CAL_CELL_H + 34;
+        if (!rows.empty() && !rows[0].picture.empty())
+            return (double)std::min(G_ROWS, ((int)rows.size() + G_COLS - 1) / G_COLS) * G_CELL_H;
         if (rows.empty()) return (double)ROW_H;
         double h = 0;
         for (auto& r : rows) h += row_h(r);
@@ -200,17 +403,18 @@ int main(int argc, char** argv) {
         L.w     = info.width;
         L.top_h = has_input() ? INPUT_H : TITLE_H;
         L.h     = L.top_h + PAD + list_height() + PAD;
-        if (at >= 0) {
-            L.x = std::clamp((double)at - L.w / 2, 12.0, std::max(12.0, sw - L.w - 12));
-            L.y = BAR_BOTTOM - BAR_EDGE; // the surface already starts below the bar
-        } else {
-            L.x = std::round((sw - L.w) / 2);
-            L.y = std::max((double)BAR_BOTTOM, std::round(sh * 0.18));
-        }
+        L.x     = EDGE; // the surface is the panel plus a small edge; where it sits on screen is place()'s job
+        L.y     = from_below ? sh - EDGE - L.h : EDGE; // a panel rising from the bar sits at the bottom of its surface
         L.list_y = L.y + L.top_h + PAD;
     };
     // keep the selected row on screen
     auto ensure_visible = [&] {
+        if (!rows.empty() && !rows[0].picture.empty()) { // the grid scrolls by rows of pictures
+            const int row = selected / G_COLS;
+            if (row < scroll) scroll = row;
+            if (row >= scroll + G_ROWS) scroll = row - G_ROWS + 1;
+            return;
+        }
         if (selected < scroll) scroll = selected;
         for (;;) {
             double h = 0;
@@ -230,6 +434,20 @@ int main(int argc, char** argv) {
         }
         return -1;
     };
+    // ---------------------------------------------------------------- picture grid
+    auto grid = [&] { return !rows.empty() && !rows[0].picture.empty(); };
+    auto tile_w = [&] { return (L.w - 2 * G_PAD - (G_COLS - 1) * G_GAP) / G_COLS; };
+    auto tile_at = [&](double x, double y) { // which picture is at surface (x, y), or -1
+        const double gx = x - (L.x + G_PAD), gy = y - L.list_y;
+        if (gx < 0 || gy < 0) return -1;
+        const int col = (int)(gx / (tile_w() + G_GAP)), row = (int)(gy / G_CELL_H);
+        if (col >= G_COLS || row >= G_ROWS) return -1;
+        const int i = (scroll + row) * G_COLS + col;
+        return i < (int)rows.size() ? i : -1;
+    };
+    std::unique_ptr<Thumbs> thumbs; // made when the grid is first shown, at the screen's scale
+    std::unique_ptr<Thumbs> covers; // album art, square
+
     auto slider_track = [&](double& tx, double& tw) {
         tx = L.x + 150;
         tw = L.w - 150 - 64;
@@ -296,11 +514,7 @@ int main(int argc, char** argv) {
         if (first) mark("first draw starts");
         layout(sw, sh);
         ensure_visible();
-        if (at < 0) { // the launcher dims what's behind it a little
-            draw::color(cr, theme::hex(0x11111b, 0.25));
-            cairo_paint(cr);
-        }
-        draw::fill_rounded(cr, L.x, L.y, L.w, L.h, 14, theme::hex(0x1e1e2e, 0.97));
+        draw::fill_rounded(cr, L.x, L.y, L.w, L.h, 14, theme::fade(theme::base, std::min(1.0, theme::opacity + 0.03)));
         draw::rounded_rect(cr, L.x + 0.5, L.y + 0.5, L.w - 1, L.h - 1, 14);
         draw::color(cr, at < 0 ? theme::lavender : theme::surface1);
         cairo_set_line_width(cr, at < 0 ? 1.5 : 1);
@@ -355,6 +569,47 @@ int main(int argc, char** argv) {
             return;
         }
 
+        if (grid()) {
+            const int tw = (int)tile_w();
+            if (!thumbs) thumbs = std::make_unique<Thumbs>(tw * icon_scale, G_THUMB_H * icon_scale);
+            for (int i = scroll * G_COLS; i < (int)rows.size() && i < (scroll + G_ROWS) * G_COLS; i++) {
+                const int    r = i / G_COLS - scroll, c = i % G_COLS;
+                const double x = L.x + G_PAD + c * (tw + G_GAP), y = L.list_y + r * G_CELL_H;
+                cairo_save(cr);
+                draw::rounded_rect(cr, x, y, tw, G_THUMB_H, 8);
+                cairo_clip(cr);
+                if (cairo_surface_t* t = thumbs->get(rows[i].picture)) {
+                    cairo_translate(cr, x, y);
+                    cairo_scale(cr, 1.0 / icon_scale, 1.0 / icon_scale);
+                    cairo_set_source_surface(cr, t, 0, 0);
+                    cairo_paint(cr);
+                } else {
+                    draw::color(cr, theme::surface0); // still being made
+                    cairo_paint(cr);
+                }
+                cairo_restore(cr);
+                if (i == selected) {
+                    draw::rounded_rect(cr, x - 2, y - 2, tw + 4, G_THUMB_H + 4, 10);
+                    draw::color(cr, theme::lavender);
+                    cairo_set_line_width(cr, 2.5);
+                    cairo_stroke(cr);
+                }
+                if (rows[i].current) { // in use: a tick in the corner
+                    draw::fill_rounded(cr, x + tw - 26, y + 6, 20, 20, 10, theme::green);
+                    int gw, gh;
+                    draw::measure(icon::check, {theme::font}, gw, gh);
+                    draw::text_vcenter(cr, x + tw - 16 - gw / 2.0, y + 16, icon::check, {theme::font, theme::crust});
+                }
+                int lw, lh;
+                draw::TextOpts lo{i == selected ? theme::font_bold : theme::font, i == selected ? theme::text : theme::subtext, tw};
+                draw::measure(rows[i].title, lo, lw, lh);
+                draw::text_vcenter(cr, x + (tw - lw) / 2.0, y + G_THUMB_H + G_LABEL_H / 2.0 + 1, rows[i].title, lo);
+            }
+            if (first) mark("first draw done");
+            first = false;
+            return;
+        }
+
         cairo_save(cr);
         cairo_rectangle(cr, L.x, L.list_y, L.w, MAX_LIST_H);
         cairo_clip(cr);
@@ -370,8 +625,51 @@ int main(int argc, char** argv) {
             }
             bool sel = i == selected && it.selectable();
             if (sel) draw::fill_rounded(cr, L.x + 8, y + 2, L.w - 16, h - 4, 9, theme::surface0);
+            if (it.kind == Kind::Cover) {
+                if (!covers) covers = std::make_unique<Thumbs>(COVER * icon_scale, COVER * icon_scale);
+                const double ax = L.x + 16, ay = y + (h - COVER) / 2.0;
+                cairo_save(cr);
+                draw::rounded_rect(cr, ax, ay, COVER, COVER, 10);
+                cairo_clip(cr);
+                cairo_surface_t* art = it.cover.empty() ? nullptr : covers->get(it.cover);
+                if (art) {
+                    cairo_translate(cr, ax, ay);
+                    cairo_scale(cr, 1.0 / icon_scale, 1.0 / icon_scale);
+                    cairo_set_source_surface(cr, art, 0, 0);
+                    cairo_paint(cr);
+                } else {
+                    draw::color(cr, theme::surface1);
+                    cairo_paint(cr);
+                }
+                cairo_restore(cr);
+                if (!art) { // no picture (yet): the note glyph
+                    int gw, gh;
+                    draw::measure(it.icon ? it.icon : icon::music, {theme::font_big}, gw, gh);
+                    draw::text_vcenter(cr, ax + (COVER - gw) / 2.0, ay + COVER / 2.0, it.icon ? it.icon : icon::music, {theme::font_big, it.icon_color});
+                }
+                const double tx = ax + COVER + 14, tw = L.x + L.w - 20 - tx;
+                draw::text_vcenter(cr, tx, y + h / 2.0 - 18, it.title, {theme::font_bold, theme::text, (int)tw});
+                draw::text_vcenter(cr, tx, y + h / 2.0, it.subtitle, {theme::font, theme::subtext, (int)tw});
+                draw::text_vcenter(cr, tx, y + h / 2.0 + 18, it.note, {theme::font, it.icon_color, (int)tw});
+                y += h;
+                continue;
+            }
             double x = L.x + 20;
-            if (it.icon) {
+            if (p.mode == Mode::Apps || p.mode == Mode::Windows) { // the app's own icon, or a plain glyph when it has none
+                cairo_surface_t* pic = it.app_icon.empty() ? nullptr : icons.get(it.app_icon);
+                if (pic) {
+                    cairo_save(cr);
+                    cairo_translate(cr, x - 2, std::round(cy - APP_ICON / 2.0));
+                    cairo_scale(cr, (double)APP_ICON / icons.px(), (double)APP_ICON / icons.px());
+                    cairo_set_source_surface(cr, pic, 0, 0);
+                    cairo_paint(cr);
+                    cairo_restore(cr);
+                } else {
+                    draw::text_vcenter(cr, x + 1, cy, it.icon ? it.icon : icon::app,
+                                       {theme::font_big, it.icon ? it.icon_color : theme::overlay0});
+                }
+                x += APP_ICON + 10;
+            } else if (it.icon) {
                 draw::text_vcenter(cr, x, cy, it.icon, {theme::font_big, it.icon_color});
                 x += 30;
             }
@@ -391,8 +689,8 @@ int main(int argc, char** argv) {
             }
             int right = it.kind == Kind::Toggle ? 60 : 16; // room for the switch
             int nw = draw::text_vcenter(cr, x, cy, it.title,
-                                        {sel || it.kind == Kind::Info ? theme::font_bold : theme::font,
-                                         sel || it.kind == Kind::Info ? theme::text : theme::subtext,
+                                        {it.faded ? theme::font : sel || it.kind == Kind::Info ? theme::font_bold : theme::font,
+                                         it.faded ? theme::overlay0 : sel || it.kind == Kind::Info ? theme::text : theme::subtext,
                                          std::min(280, (int)(L.x + L.w - right - x))});
             if (!it.subtitle.empty()) {
                 int room = (int)(L.x + L.w - right - (x + nw + 12));
@@ -407,14 +705,18 @@ int main(int argc, char** argv) {
     };
 
     // ---------------------------------------------------------------- actions
+    std::function<bool()> on_close; // to run once our surfaces are gone
     auto activate = [&](int i) {
         if (i < 0 || i >= (int)rows.size()) return;
         Item it = rows[i]; // copy: the row list may be rebuilt underneath us
         if (it.kind == Kind::Toggle) {
             if (it.toggle) it.toggle(!it.on);
             p.rebuild();
-        } else if (it.kind == Kind::Action) {
-            if (it.run) {
+        } else if (it.kind == Kind::Action || it.kind == Kind::Cover) {
+            if (it.run && it.after_close) {
+                on_close  = it.run;
+                p.running = false;
+            } else if (it.run) {
                 if (!it.run()) p.running = false;
             } else if (!it.command.empty()) {
                 if (!it.history_id.empty()) p.history.bump(it.history_id);
@@ -471,10 +773,18 @@ int main(int argc, char** argv) {
                 p.running = false;
                 return;
             case XKB_KEY_Return:
-            case XKB_KEY_KP_Enter: activate(selected); return;
-            case XKB_KEY_Up:
+            case XKB_KEY_KP_Enter:
+                if (ctrl && selected < (int)rows.size() && rows[selected].run_ctrl) { // the other way: e.g. just this screen
+                    if (!rows[selected].run_ctrl()) p.running = false;
+                    if (p.running) after_change();
+                    surf.request_redraw();
+                    return;
+                }
+                activate(selected);
+                return;
+            case XKB_KEY_Up: move(grid() ? -G_COLS : -1); return;
             case XKB_KEY_ISO_Left_Tab: move(-1); return;
-            case XKB_KEY_Down:
+            case XKB_KEY_Down: move(grid() ? G_COLS : 1); return;
             case XKB_KEY_Tab: move(1); return;
             case XKB_KEY_Page_Up: move(-8); return;
             case XKB_KEY_Page_Down: move(8); return;
@@ -482,6 +792,7 @@ int main(int argc, char** argv) {
             case XKB_KEY_Right: {
                 int d = sym == XKB_KEY_Left ? -1 : 1;
                 if (p.mode == Mode::Calendar) month(d);
+                else if (grid()) move(d);
                 else nudge(selected, 5 * d);
                 return;
             }
@@ -527,7 +838,7 @@ int main(int argc, char** argv) {
             return;
         }
         if (x < L.x || x >= L.x + L.w) return;
-        int i = row_at(y);
+        int i = grid() ? tile_at(x, y) : row_at(y);
         if (i >= 0 && rows[i].selectable() && i != selected) {
             selected = i;
             surf.request_redraw();
@@ -544,7 +855,7 @@ int main(int argc, char** argv) {
             }
             return;
         }
-        int i = row_at(y);
+        int i = grid() ? tile_at(x, y) : row_at(y);
         if (i < 0 || !rows[i].selectable()) return;
         selected = i;
         if (rows[i].kind == Kind::Slider) { // click anywhere on the row and drag
@@ -565,6 +876,13 @@ int main(int argc, char** argv) {
     surf.on_scroll = [&](int dir, double x, double y) {
         if (x < L.x || x >= L.x + L.w || y < L.y || y >= L.y + L.h) return;
         if (p.mode == Mode::Calendar) { month(dir); return; }
+        if (grid()) { // a row of pictures at a time
+            const int last_row = std::max(0, ((int)rows.size() + G_COLS - 1) / G_COLS - G_ROWS);
+            scroll             = std::clamp(scroll + dir, 0, last_row);
+            if (selected / G_COLS < scroll || selected / G_COLS >= scroll + G_ROWS) selected = scroll * G_COLS;
+            surf.request_redraw();
+            return;
+        }
         int i = row_at(y);
         if (i >= 0 && rows[i].kind == Kind::Slider) { nudge(i, dir > 0 ? -5 : 5); return; }
         // the wheel scrolls the list
@@ -576,17 +894,71 @@ int main(int argc, char** argv) {
         if (selected < scroll) selected = std::max(0, first_selectable(scroll, 1));
         surf.request_redraw();
     };
+    backdrop.on_click      = [&](uint32_t, double, double) { p.running = false; }; // clicked outside
     surf.on_keyboard_leave = [&] { p.running = false; };
+    // Alt + Tab: letting go of Alt picks the highlighted window. Started with Alt already up
+    // (a very quick tap), it goes straight back to the previous window.
+    surf.on_modifiers = [&](bool alt) {
+        if (p.mode != Mode::Windows || alt || rows.empty() || !p.running) return;
+        activate(selected);
+        p.running = false;
+    };
+    if (p.mode == Mode::Windows && rows.size() > 1) selected = back ? (int)rows.size() - 1 : 1; // the previous window
     surf.on_closed         = [&] { p.running = false; };
+
+    // Icons for the rows on screen are fetched as they're drawn. The rest are prepared one at
+    // a time whenever there is nothing else to do, so scrolling or searching never has to
+    // wait for an icon to be found and drawn the first time it is ever shown.
+    size_t warm = 0;
+    int    rechecks = 0;
 
     while (p.running) {
         client.before_poll();
-        pollfd fds[3] = {{client.fd(), POLLIN, 0}, {client.repeat_fd(), POLLIN, 0}, {sig_fd, POLLIN, 0}};
-        if (poll(fds, 3, -1) < 0 && errno != EINTR) break;
+        const bool idle_work = (p.mode == Mode::Apps && warm < p.apps.size()) || (thumbs && thumbs->pending()) || (covers && covers->pending());
+        pollfd fds[4] = {{client.fd(), POLLIN, 0}, {client.repeat_fd(), POLLIN, 0}, {sig_fd, POLLIN, 0}, {p.audio.fd(), POLLIN, 0}};
+        int n = poll(fds, 4, idle_work ? 0 : p.recheck_ms > 0 && rechecks < 20 ? p.recheck_ms : -1);
+        if (n < 0 && errno != EINTR) break;
         client.after_poll(fds[0].revents & POLLIN);
         if (fds[0].revents & (POLLERR | POLLHUP)) break;
         if (fds[1].revents & POLLIN) client.on_repeat_timer();
-        if (fds[2].revents & POLLIN) p.running = false;
+        if (fds[2].revents & POLLIN) {
+            signalfd_siginfo si;
+            while (read(sig_fd, &si, sizeof si) == sizeof si) {
+                if (si.ssi_signo == SIGUSR1) move(1);
+                else if (si.ssi_signo == SIGUSR2) move(-1);
+                else p.running = false;
+            }
+        }
+        if (fds[3].revents) p.audio.dispatch();
+        if (p.audio_changed && dragging < 0) { // something else changed the volume or the devices
+            p.audio_changed = false;
+            if (p.mode == Mode::Audio) { p.rebuild(); refresh(); surf.request_redraw(); }
+        }
+        if (n == 0 && !idle_work && p.recheck_ms > 0) { // rows were waiting on something: see if it has arrived
+            p.recheck_ms = 0;
+            rechecks++;
+            p.rebuild();
+            refresh();
+            surf.request_redraw();
+        }
+        if (n == 0 && thumbs && thumbs->pending()) {
+            thumbs->make_one();
+            surf.request_redraw();
+        } else if (n == 0 && covers && covers->pending()) {
+            covers->make_one();
+            surf.request_redraw();
+        } else if (n == 0 && idle_work) {
+            bool known = false;
+            const std::string& name = p.apps[warm++].icon;
+            icons.peek(name, known);
+            if (!known) icons.get(name);
+        }
+    }
+    if (on_close) { // gone from the screen first, and Hyprland has heard, then act
+        surf.close();
+        backdrop.close();
+        wl_display_roundtrip(client.display);
+        on_close();
     }
     remove_pidfile();
     return 0;

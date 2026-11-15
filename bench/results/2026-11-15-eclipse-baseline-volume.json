@@ -1,0 +1,22 @@
+{
+  "mode": "latency",
+  "layer": "^eclipse-osd$",
+  "command": [
+    "sh",
+    "-c",
+    "wpctl set-volume @DEFAULT_AUDIO_SINK@ 2%- && pkill -RTMIN+4 -x eclipsed"
+  ],
+  "runs": 6,
+  "seen": 6,
+  "ms": [
+    65.8,
+    68.3,
+    68.4,
+    72.5,
+    76.7,
+    77.5
+  ],
+  "median_ms": 72.5,
+  "min_ms": 65.8,
+  "max_ms": 77.5
+}

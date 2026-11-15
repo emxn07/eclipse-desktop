@@ -1,4 +1,5 @@
 #pragma once
+#include <map>
 #include <string>
 
 // Settings read from ~/.config/eclipse/eclipse.conf (simple `key = value` lines).
@@ -8,7 +9,9 @@ struct Config {
     std::string terminal     = "foot";   // must accept a command after it, like `foot btop`
     std::string editor       = "";        // empty: the first text editor that's installed
     std::string launcher     = "eclipse-launch";
+    std::string launcher_standby = "on";  // keep one launcher pre-loaded so it opens at once (a few MB); off to save them
     std::string claude       = "foot --app-id eclipse-claude claude";
+    std::string claude_folder = "";      // where Claude starts; empty: ~/Projects if it exists, else home
     std::string system_mon   = "foot --app-id eclipse-float btop";
     // nmtui in dark colours instead of its default cyan
     std::string network      = "foot --app-id eclipse-float env NEWT_COLORS='root=white,black;window=white,black;"
@@ -26,14 +29,64 @@ struct Config {
     std::string clock_format = "%a %d %b  %H:%M";
     std::string wallpaper    = "~/.config/hypr/wallpapers/eclipse.png"; // "none" leaves it to another tool
     std::string wallpaper_dir = "~/Pictures/Wallpapers";                // what the wallpaper picker lists
-    std::string bar_left     = "claude logo search wallpaper workspaces title";
+    std::map<std::string, std::string> wallpaper_on; // `wallpaper.HDMI-A-1 = ...`: one screen's own picture
+    // The picture for this screen: its own if it has one, else `wallpaper`
+    std::string wallpaper_for(const std::string& output) const {
+        auto it = wallpaper_on.find(output);
+        return it != wallpaper_on.end() && !it->second.empty() ? it->second : wallpaper;
+    }
+    std::string bar_left     = "claude logo search wallpaper workspaces taskbar title";
     std::string bar_center   = "clock";
-    std::string bar_right    = "media notifications clipboard network bluetooth volume brightness battery cpu memory power";
-    std::string dock         = "always";    // always, autohide (appears when you point at the bottom) or off
-    std::string dock_apps    = "firefox spotify discord"; // desktop file names, in order
+    std::string bar_position = "top";       // top or bottom
+    std::string bar_style    = "floating";  // floating (a rounded strip with a gap round it) or full (edge to edge)
+    std::string bar_right    = "privacy media visualizer tray notifications clipboard network bluetooth volume brightness battery awake cpu memory power";
+    // One screen's own bar: `bar_left.HDMI-A-1 = ...` (likewise bar_center., bar_right.) replaces
+    // that side on that screen; `bar.HDMI-A-1 = off` leaves the screen without a bar.
+    std::map<std::string, std::string> bar_on;  // "left.HDMI-A-1" -> widgets, "bar.HDMI-A-1" -> off
+    const std::string& bar_widgets(const char* side, const std::string& output) const { // side: left, center, right
+        auto it = bar_on.find(std::string(side) + "." + output);
+        if (it != bar_on.end()) return it->second;
+        return side[0] == 'l' ? bar_left : side[0] == 'c' ? bar_center : bar_right;
+    }
+    bool bar_shown_on(const std::string& output) const {
+        auto it = bar_on.find("bar." + output);
+        return it == bar_on.end() || it->second != "off";
+    }
+    std::string icon_theme   = "";          // empty: the one your GTK / KDE settings name
+    std::string weather_location = "";      // for the `weather` widget: a town ("Leeds") or "latitude,longitude"
+    std::string weather_units    = "celsius"; // or fahrenheit
+    // colours and fonts (see theme.hpp)
+    std::string theme        = "catppuccin";      // catppuccin, tokyo-night, gruvbox, nord, dracula, or wallpaper
+    std::string theme_mode   = "dark";            // dark or light
+    std::string accent       = "theme";           // theme (the theme's own), wallpaper, or #rrggbb
+    std::string opacity      = "0.94";            // of bar, panel and popup backgrounds, 0.3 to 1
+    std::string font         = "JetBrainsMono Nerd Font";
+    int         font_size    = 10;
+    std::string theme_desktop = "on";             // also colour Hyprland's borders, the terminal and apps' dark/light (see theme.hpp)
+    // the big clock on the wallpaper
+    std::string desk_clock          = "on";              // on or off
+    std::string desk_clock_position = "center";          // center, top, bottom, left, right, top-left, top-right, bottom-left, bottom-right
+    std::string desk_clock_font     = "Adwaita Sans, Inter, Sans Bold";
+    int         desk_clock_size     = 132;               // height of the digits, px
+    std::string desk_clock_format   = "%H:%M";
+    std::string desk_clock_date     = "%A, %d %B";       // "off" for no date line
+    std::string desk_clock_color    = "auto";            // auto (from the wallpaper) or #rrggbb
+    std::string desk_media             = "on";            // now-playing card on the desktop (only while something plays)
+    std::string visualizer             = "on";            // bars that move with the music (cava), on the card and the `visualizer` widget
+    std::string desk_media_position    = "bottom-left";
+    std::string desk_calendar          = "off";           // this month on the desktop
+    std::string desk_calendar_position = "top-right";
     std::string volume_sound = "/usr/share/sounds/freedesktop/stereo/audio-volume-change.oga"; // "off" for silence
+    // when you leave the PC alone: minutes, decimals allowed, 0 for never
+    std::string idle_lock         = "5";
+    std::string idle_screen_off   = "5.5";
+    std::string idle_suspend      = "0";      // never, unless you ask: a PC that sleeps by itself is a surprise
+    std::string idle_suspend_command = "systemctl suspend";
+    std::string lock_before_sleep = "on";     // lock first whenever the computer suspends
     int         persistent_workspaces = 5;   // always show 1..N
     int         notify_timeout_ms     = 5000;
+    std::string notify_history        = "on";  // keep the history across restarts (off: only until logout)
+    int         volume_step           = 5;    // percent per scroll notch on the bar
 
     void load();
     void fill_in_defaults();
@@ -47,6 +100,30 @@ bool config_set(const std::string& key, const std::string& value);
 
 // The little "pop" after a volume change, so you can hear the new level (eclipse.conf: volume_sound)
 void play_volume_sound();
+
+// Minutes from a setting like "5", "5.5", "0" or "off" (0 means never)
+double minutes(const std::string& setting);
+
+// Automatic locking only switches itself on once the lock screen has let you back in with
+// your real password at least once (eclipse-lock, or eclipse-lock --check). Until then a
+// PAM set-up nobody has tried could lock you out while you're away.
+std::string lock_verified_path();
+bool        lock_verified();
+void        mark_lock_verified();
+
+// Start Claude Code (eclipse.conf: claude) in claude_folder, with an optional first prompt.
+void open_claude(const std::string& prompt = "");
+
+// Where the bar is, for everything that has to fit around it (panels, tooltips, the desktop clock).
+struct BarGeometry {
+    bool   bottom = false; // on the bottom edge instead of the top
+    int    height = 34;
+    int    edge   = 8;     // gap between the bar and its screen edge
+    int    side   = 12;    // gap at its two ends
+    double radius = 10;
+    int    outer() const { return edge + height; } // from the screen edge to the bar's far side
+};
+BarGeometry bar_geometry();
 
 // "~/x" -> "/home/you/x"
 std::string expand_home(const std::string& p);

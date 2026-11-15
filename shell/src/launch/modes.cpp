@@ -1,51 +1,43 @@
 // The rows each panel shows, read fresh from the system every time it opens or changes.
 
 #include <signal.h>
+#include <sys/socket.h>
+#include <sys/un.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include <algorithm>
+#include <optional>
 #include <cmath>
 #include <ctime>
 #include <filesystem>
 #include <fstream>
-#include <future>
+#include <memory>
 #include <nlohmann/json.hpp>
 #include <set>
 #include <sstream>
 
+#include "backlight.hpp"
+#include "calc.hpp"
 #include "config.hpp"
+#include "dbus.hpp"
 #include "icons.hpp"
+#include "theme.hpp"
+#include "icontheme.hpp"
+#include "ipc.hpp"
 #include "panel.hpp"
 #include "util.hpp"
+#include "weather.hpp"
 
 namespace fs = std::filesystem;
 
 // ------------------------------------------------------------------ helpers
-std::string shell_quote(const std::string& s) {
-    std::string out = "'";
-    for (char c : s) {
-        if (c == '\'') out += "'\\''";
-        else out += c;
-    }
-    return out + "'";
-}
 
-void tell_eclipsed(const char* sig) { util::capture(std::string("pkill -") + sig + " -x eclipsed"); }
+std::string tell_eclipsed(const char* command) { return ipc::send(command).value_or(""); }
 
 namespace {
 
 std::string cap(const std::string& cmd) { return util::capture(cmd).value_or(""); }
-
-// Run several commands at once and wait for all of them: a panel that needs four readings
-// takes as long as the slowest one instead of all four added up.
-std::vector<std::string> cap_all(const std::vector<std::string>& cmds) {
-    std::vector<std::future<std::string>> jobs;
-    for (auto& c : cmds) jobs.push_back(std::async(std::launch::async, [c] { return cap(c); }));
-    std::vector<std::string> out;
-    for (auto& j : jobs) out.push_back(j.get());
-    return out;
-}
-bool        have(const std::string& prog) { return !cap("command -v " + prog).empty(); }
 
 std::vector<std::string> lines_of(const std::string& s) {
     std::vector<std::string> v;
@@ -76,21 +68,76 @@ Item slider(const std::string& t, const char* ic, int v, std::function<void(int)
     i.value = std::clamp(v, 0, 100); i.set = std::move(f); return i;
 }
 
-// Run something in the background and pop up a notification saying how it went.
-std::string with_result(const std::string& cmd, const std::string& ok, const std::string& fail, const std::string& why = "") {
-    return "if " + cmd + " >/dev/null 2>&1; then notify-send -a Eclipse " + shell_quote(ok) +
-           "; else notify-send -u critical -a Eclipse " + shell_quote(fail) + (why.empty() ? "" : " " + shell_quote(why)) +
-           "; fi; pkill -USR1 -x eclipsed";
-}
-
-// "Volume: 0.45 [MUTED]" from wpctl
-void parse_volume(const std::string& out, int& percent, bool& muted) {
-    double v = 0;
-    percent         = sscanf(out.c_str(), "Volume: %lf", &v) == 1 ? (int)std::lround(v * 100) : -1;
-    muted           = out.find("MUTED") != std::string::npos;
+// Ask eclipsed to do something that takes a while and report how it went in a notification.
+// The arguments travel as one tab-separated line (they may contain spaces). False if eclipsed
+// isn't running, in which case the caller does the job itself, without the report.
+bool hand_to_eclipsed(const std::vector<std::string>& words) {
+    std::string line;
+    for (auto& w : words) line += (line.empty() ? "" : "\t") + w;
+    return ipc::send(line).has_value();
 }
 
 // ------------------------------------------------------------------ launcher
+// One request to Hyprland's control socket ("" if Hyprland isn't there).
+std::string hypr_request(const std::string& cmd) {
+    const std::string sig = util::env_or("HYPRLAND_INSTANCE_SIGNATURE", "");
+    if (sig.empty()) return "";
+    const std::string path = util::env_or("XDG_RUNTIME_DIR", "/tmp") + "/hypr/" + sig + "/.socket.sock";
+    sockaddr_un addr{};
+    addr.sun_family = AF_UNIX;
+    if (path.size() >= sizeof addr.sun_path) return "";
+    memcpy(addr.sun_path, path.c_str(), path.size() + 1);
+    int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+    if (fd < 0) return "";
+    std::string out;
+    if (connect(fd, (sockaddr*)&addr, sizeof addr) == 0 && write(fd, cmd.data(), cmd.size()) == (ssize_t)cmd.size()) {
+        char    buf[8192];
+        ssize_t n;
+        while ((n = read(fd, buf, sizeof buf)) > 0) out.append(buf, (size_t)n);
+    }
+    close(fd);
+    return out;
+}
+
+void read_windows(Panel& p) {
+    if (p.windows_read) return;
+    p.windows_read = true;
+    try {
+        for (auto& w : nlohmann::json::parse(hypr_request("j/clients"))) {
+            if (!w.value("mapped", true)) continue;
+            Panel::OpenWindow x{w.value("address", ""), w.value("title", ""), w.value("class", ""), ""};
+            if (w.contains("workspace")) x.workspace = w["workspace"].value("name", "");
+            p.windows.push_back(std::move(x));
+        }
+    } catch (...) {
+    }
+}
+
+// Switch to a window, bringing it back to where you are first if it was minimised
+std::function<bool()> focus_window(const std::string& addr, bool minimised) {
+    return [addr, minimised] {
+        if (minimised) {
+            std::string here = "1";
+            try { here = std::to_string(nlohmann::json::parse(hypr_request("j/activeworkspace")).value("id", 1)); } catch (...) {}
+            hypr_request("dispatch hl.dsp.window.move({ workspace = " + here + ", window = \"address:" + addr + "\", follow = false })");
+        }
+        hypr_request("dispatch hl.dsp.focus({ window = \"address:" + addr + "\" })");
+        return false;
+    };
+}
+
+// The installed app a window belongs to (same rules as the taskbar), for its name and icon
+const App* app_of_window(const Panel& p, const std::string& cls) {
+    const std::string c = lower(cls);
+    for (auto& a : p.apps) {
+        std::string id = lower(a.id);
+        if (id.size() > 8 && id.compare(id.size() - 8, 8, ".desktop") == 0) id.resize(id.size() - 8);
+        const std::string tail = id.substr(id.rfind('.') == std::string::npos ? 0 : id.rfind('.') + 1);
+        if ((!a.wm_class.empty() && lower(a.wm_class) == c) || id == c || tail == c || lower(a.name) == c) return &a;
+    }
+    return nullptr;
+}
+
 void add_settings_apps(std::vector<App>& apps) {
     // "eclipse:" commands open another panel instead of running a program
     apps.push_back({"eclipse-settings", "Settings", "", "Bar, clock, wallpaper, notifications",
@@ -120,39 +167,203 @@ Item app_item(Panel& p, const App& a) {
         it.icon_color = theme::lavender;
         it.run        = [&p, m, id = a.id] { p.history.bump(id); p.switch_to(m); return true; };
     } else {
-        it.command = a.terminal ? config().terminal + " " + a.exec : a.exec;
+        it.command  = a.terminal ? config().terminal + " " + a.exec : a.exec;
+        it.app_icon = a.icon;
     }
     return it;
 }
 
+// ------------------------------------------------------------------ files and web addresses
+// Opened with the app set for their type (core/apps: the same choice xdg-open makes), and
+// the row says which app that is.
+Item open_item(const std::string& title, const std::string& target, const std::string& mime, const std::string& what) {
+    Item it;
+    it.title = title;
+    if (auto a = default_app(mime)) {
+        it.subtitle = what + "opens in " + a->name;
+        it.app_icon = a->icon;
+        it.command  = (a->terminal ? config().terminal + " " : "") + open_command(*a, target);
+    } else {
+        it.subtitle   = what + "no app is set for " + mime;
+        it.icon       = icon::file_edit;
+        it.icon_color = theme::subtext;
+        it.command    = "xdg-open " + shell_quote(target); // it may still know better
+    }
+    return it;
+}
+
+// "/etc/fs", "~/Down", "~/Projects/": the matching files and folders. Enter opens a file
+// or goes into a folder; Ctrl + Enter opens the folder itself.
+bool path_results(Panel& p, std::vector<Item>& out) {
+    std::string q = p.query;
+    if (q.rfind("file://", 0) == 0) q = q.substr(7);
+    if (q.empty() || (q[0] != '/' && q[0] != '~')) return false;
+    const std::string home = util::home();
+    const std::string path = expand_home(q);
+    const bool        into = path.back() == '/';
+    const fs::path    dir  = into ? fs::path(path) : fs::path(path).parent_path();
+    const std::string pre  = into ? "" : lower(fs::path(path).filename().string());
+    auto shown = [&](const fs::path& f) {
+        std::string s = f.string();
+        return s.rfind(home + "/", 0) == 0 ? "~" + s.substr(home.size()) : s;
+    };
+    struct E { fs::path path; bool dir; bool exact; };
+    std::vector<E>  found;
+    std::error_code ec;
+    for (auto& e : fs::directory_iterator(dir, fs::directory_options::skip_permission_denied, ec)) {
+        const std::string name = e.path().filename().string();
+        if (name[0] == '.' && (pre.empty() || pre[0] != '.')) continue; // hidden unless you start with a dot
+        const std::string l = lower(name);
+        if (l.rfind(pre, 0) != 0) continue;
+        found.push_back({e.path(), e.is_directory(ec), l == pre});
+    }
+    std::sort(found.begin(), found.end(), [](const E& a, const E& b) {
+        if (a.exact != b.exact) return a.exact;
+        if (a.dir != b.dir) return a.dir;
+        return lower(a.path.filename().string()) < lower(b.path.filename().string());
+    });
+    if (into && fs::is_directory(dir, ec)) // the folder itself first
+        found.insert(found.begin(), {dir, true, true});
+    if (found.size() > 60) found.resize(60);
+    for (auto& f : found) {
+        const std::string target = f.path.string();
+        std::string       title  = f.path == dir ? shown(dir) : f.path.filename().string() + (f.dir ? "/" : "");
+        Item it = open_item(title, target, f.dir ? "inode/directory" : mime_type(target), "");
+        if (f.dir && f.path != dir) { // Enter goes in (you're looking for something inside); Ctrl + Enter opens it
+            it.subtitle = "folder · Ctrl+Enter " + it.subtitle;
+            it.run_ctrl = [cmd = it.command] {
+                util::spawn(cmd);
+                return false;
+            };
+            it.command.clear();
+            it.run = [&p, s = shown(f.path) + "/"] {
+                p.query = s;
+                p.rebuild();
+                return true;
+            };
+        }
+        out.push_back(std::move(it));
+    }
+    if (found.empty()) out.push_back(info(fs::is_directory(dir, ec) ? "Nothing here starts with that" : "No such folder", shown(dir), icon::info));
+    return true;
+}
+
+// "https://...", "www.example.com", "archlinux.org/news": a web address. Anything else with
+// a scheme (mailto:, steam://, obsidian://) goes to the app that handles that scheme.
+std::optional<std::pair<std::string, std::string>> as_address(const std::string& raw) { // {address, its mime}
+    const std::string q = util::trim(raw);
+    if (q.empty() || q.find_first_of(" \t") != std::string::npos) return std::nullopt;
+    const size_t colon = q.find(':');
+    if (colon != std::string::npos && colon > 1) {
+        const std::string scheme = lower(q.substr(0, colon));
+        const bool        word   = std::all_of(scheme.begin(), scheme.end(), [](char c) { return std::isalnum((unsigned char)c) || c == '+' || c == '-' || c == '.'; });
+        if (word && std::isalpha((unsigned char)scheme[0]) && (q.compare(colon, 3, "://") == 0 || scheme == "mailto"))
+            return std::pair{q, "x-scheme-handler/" + scheme};
+    }
+    // A host name: letters, digits and dashes in dotted parts, ending in a two-letter-or-longer
+    // name of letters ("1.5" is a number, not an address), then perhaps :port and /path.
+    const size_t      end  = q.find_first_of("/:?#");
+    const std::string host = q.substr(0, end);
+    const size_t      dot  = host.rfind('.');
+    if (dot == std::string::npos || dot == 0 || host.find("..") != std::string::npos) return std::nullopt;
+    const std::string tld = host.substr(dot + 1);
+    if (tld.size() < 2 || !std::all_of(tld.begin(), tld.end(), [](char c) { return std::isalpha((unsigned char)c); })) return std::nullopt;
+    if (!std::all_of(host.begin(), host.end(), [](char c) { return std::isalnum((unsigned char)c) || c == '-' || c == '.'; })) return std::nullopt;
+    return std::pair{"https://" + q, std::string("x-scheme-handler/https")};
+}
+
 std::vector<Item> app_results(Panel& p) {
     std::vector<Item> out;
-    auto claude = [&](const std::string& prompt) {
-        Item it = command("Ask Claude", prompt.empty() ? "Type what you want done, e.g. ? download the Arch ISO" : prompt,
-                          icon::claude, theme::peach, prompt.empty() ? "" : config().claude + " " + shell_quote(prompt));
-        out.push_back(it);
+    auto open = [&] { // Claude Code with no prompt
+        out.push_back(action("Claude", "Open Claude Code", icon::claude, theme::peach, [] {
+            open_claude();
+            return false;
+        }));
     };
-    if (!p.query.empty() && p.query[0] == '?') {
-        claude(util::trim(p.query.substr(1)));
+    auto ask = [&](const std::string& prompt) {
+        out.push_back(action("Ask Claude", prompt, icon::claude, theme::peach, [prompt] {
+            open_claude(prompt);
+            return false;
+        }));
+    };
+    if (!p.query.empty() && p.query[0] == '?') { // "? download the Arch ISO"; a bare "?" just opens it
+        const std::string prompt = util::trim(p.query.substr(1));
+        if (prompt.empty()) open();
+        else ask(prompt);
         return out;
     }
+    if (path_results(p, out)) return out;
+    // A web address with a scheme (or www.) goes first; a bare "example.com" after the apps,
+    // as it might as well be the name of a file you meant to search for.
+    const std::string typed   = util::trim(p.query);
+    const auto        address = as_address(typed);
+    const bool        sure    = address && (address->first != "https://" + typed || typed.rfind("www.", 0) == 0); // had a scheme, or www.
+    if (sure) out.push_back(open_item("Open " + typed, address->first, address->second, ""));
     std::string q = lower(util::trim(p.query));
-    std::vector<std::pair<int, const App*>> scored;
+    // Typing its name finds Claude itself, ahead of anything that merely contains the letters
+    if (q.size() >= 3 && std::string("claude").rfind(q, 0) == 0) open();
+    // A sum works out at the top: "12*7+3", "sqrt(2)". Enter copies the answer.
+    if (auto v = calc::evaluate(p.query)) {
+        const std::string answer = calc::format(*v);
+        out.push_back(action("= " + answer, util::trim(p.query) + "  ·  Enter copies it", icon::calculator, theme::lavender, [answer] {
+            util::spawn("printf '%s' " + shell_quote(answer) + " | wl-copy");
+            return false;
+        }));
+    }
+
+    // Apps, their extra actions ("New Private Window"), and open windows, by how well they match
+    std::vector<std::pair<int, Item>> ranked;
     for (auto& a : p.apps)
-        if (int s = score(a, q)) scored.push_back({s + p.history.count(a.id) * 25, &a});
-    std::stable_sort(scored.begin(), scored.end(), [](auto& x, auto& y) {
+        if (int s = score(a, q)) ranked.push_back({s + p.history.count(a.id) * 25, app_item(p, a)});
+    if (q.size() >= 2) {
+        for (auto& a : p.apps)
+            for (auto& act : a.actions) {
+                App as; // scored on the action's own name, then the app's
+                as.name    = act.name;
+                as.generic = a.name;
+                const std::string hist = a.id + "#" + act.name;
+                int s = score(as, q);
+                if (s < 400) continue; // the loose letters-in-order match is fine for apps, too noisy for actions
+                Item it;
+                it.title      = act.name;
+                it.subtitle   = a.name;
+                it.app_icon   = a.icon;
+                it.command    = a.terminal ? config().terminal + " " + act.exec : act.exec;
+                it.history_id = hist;
+                ranked.push_back({s - 50 + p.history.count(hist) * 25, it}); // just below an app that matches as well
+            }
+        read_windows(p);
+        for (auto& w : p.windows) {
+            const App* owner = app_of_window(p, w.cls);
+            App        as;
+            as.name     = w.title.empty() ? w.cls : w.title;
+            as.generic  = w.cls + " " + (owner ? owner->name : "");
+            int s       = score(as, q);
+            if (!s) continue;
+            const bool minimised = w.workspace == "special:minimized";
+            Item it;
+            it.title    = as.name;
+            it.subtitle = std::string(minimised ? "minimised window" : "open window · workspace " + w.workspace) + (owner ? " · " + owner->name : "");
+            it.app_icon = owner ? owner->icon : w.cls;
+            it.run      = focus_window(w.address, minimised);
+            it.after_close = true;
+            ranked.push_back({s + 10, it}); // a window you already have open edges out starting a new one
+        }
+    }
+    std::stable_sort(ranked.begin(), ranked.end(), [](auto& x, auto& y) {
         if (x.first != y.first) return x.first > y.first;
-        return lower(x.second->name) < lower(y.second->name);
+        return lower(x.second.title) < lower(y.second.title);
     });
-    for (auto& [s, a] : scored) out.push_back(app_item(p, *a));
-    if (!q.empty()) claude(util::trim(p.query)); // always offer Claude last
+    for (auto& [s, it] : ranked) out.push_back(std::move(it));
+    if (address && !sure) out.push_back(open_item("Open " + typed, address->first, address->second, ""));
+    if (!q.empty() && std::string("claude").rfind(q, 0) != 0) ask(util::trim(p.query)); // always offer Claude last
     return out;
 }
 
 // ------------------------------------------------------------------ power
 std::vector<Item> power_items() {
     return {
-        command("Lock", "Lock the screen", icon::lock, theme::lavender, "pidof hyprlock || hyprlock"),
+        command("Lock", "Lock the screen", icon::lock, theme::lavender, "eclipse-lock"),
         command("Log out", "End the session", icon::logout, theme::blue, "hyprctl dispatch 'hl.dsp.exit()'"),
         command("Suspend", "Sleep, keeping your work open", icon::sleep, theme::teal, "systemctl suspend"),
         command("Restart", "Restart the computer", icon::restart, theme::peach, "systemctl reboot"),
@@ -162,11 +373,24 @@ std::vector<Item> power_items() {
 
 // ------------------------------------------------------------------ wallpaper
 std::vector<Item> wallpaper_items(Panel& p) {
-    std::vector<Item>   items;
-    std::error_code     ec;
-    fs::path            current = fs::weakly_canonical(expand_home(config().wallpaper), ec);
+    std::vector<Item>     items;
+    std::error_code       ec;
+    const Config&         c = config();
+    std::set<std::string> in_use; // every screen's picture
+    in_use.insert(fs::weakly_canonical(expand_home(c.wallpaper), ec).string());
+    for (auto& [out, path] : c.wallpaper_on)
+        if (!path.empty()) in_use.insert(fs::weakly_canonical(expand_home(path), ec).string());
+    // Ctrl + Enter means the screen we were opened on; from a keybind, the focused one
+    std::string here = p.output;
+    if (here.empty()) {
+        try {
+            for (auto& m : nlohmann::json::parse(hypr_request("j/monitors")))
+                if (m.value("focused", false)) here = m.value("name", "");
+        } catch (...) {
+        }
+    }
     std::set<std::string> seen;
-    for (std::string dir : {expand_home(config().wallpaper_dir), util::home() + "/.config/hypr/wallpapers"}) {
+    for (std::string dir : {expand_home(c.wallpaper_dir), util::home() + "/.config/hypr/wallpapers"}) {
         std::vector<fs::path> files;
         for (auto& e : fs::directory_iterator(dir, ec)) {
             std::string ext = lower(e.path().extension().string());
@@ -176,24 +400,41 @@ std::vector<Item> wallpaper_items(Panel& p) {
         std::sort(files.begin(), files.end());
         for (auto& f : files) {
             if (!seen.insert(f.string()).second) continue;
-            bool        now  = f == current;
-            std::string path = f.string();
-            items.push_back(action(f.stem().string(), now ? "on the desktop now" : "", now ? icon::check_circle : icon::image,
-                                   now ? theme::green : theme::blue, [&p, path] {
-                                       config_set("wallpaper", path);
-                                       tell_eclipsed("USR2");
-                                       config().load();
-                                       p.rebuild(); // stay open so you can try a few
-                                       return true;
-                                   }));
+            const std::string path = f.string();
+            Item it = action(f.stem().string(), "", icon::image, theme::blue, [&p, path] {
+                config_set("wallpaper", path); // every screen: drop any screen's own picture too
+                for (auto& [out, own] : config().wallpaper_on)
+                    if (!own.empty()) config_set("wallpaper." + out, "");
+                tell_eclipsed("reload");
+                config().load();
+                p.rebuild(); // stay open so you can try a few
+                return true;
+            });
+            if (!here.empty())
+                it.run_ctrl = [&p, path, here] {
+                    config_set("wallpaper." + here, path);
+                    tell_eclipsed("reload");
+                    config().load();
+                    p.rebuild();
+                    return true;
+                };
+            it.picture = path;
+            it.current = in_use.count(path) > 0;
+            items.push_back(std::move(it));
         }
     }
     if (items.empty())
-        items.push_back(info("No pictures found", "Put some in " + config().wallpaper_dir + " (set in Settings file)", icon::info));
+        items.push_back(info("No pictures found", "Put some in " + c.wallpaper_dir + " (set in Settings file)", icon::info));
     return items;
 }
 
 // ------------------------------------------------------------------ notifications
+// Where eclipsed keeps the history (see Notifier::history_path)
+std::string notification_history() {
+    if (config().notify_history == "off") return runtime_file("eclipse-notifications");
+    return util::env_or("XDG_STATE_HOME", util::home() + "/.local/state") + "/eclipse/notifications";
+}
+
 bool dnd_on() {
     std::ifstream f(runtime_file("eclipse-state"));
     for (std::string l; std::getline(f, l);)
@@ -204,10 +445,10 @@ bool dnd_on() {
 std::vector<Item> notification_items(Panel& p) {
     std::vector<Item> items;
     items.push_back(toggle("Do Not Disturb", "Only urgent notifications pop up", icon::bell_off, dnd_on(),
-                           [](bool) { tell_eclipsed("RTMIN+2"); usleep(100000); }));
+                           [](bool v) { tell_eclipsed(v ? "dnd on" : "dnd off"); }));
 
     std::vector<Item> notes;
-    std::ifstream     f(runtime_file("eclipse-notifications"));
+    std::ifstream     f(notification_history());
     auto unescape = [](const std::string& s) {
         std::string o;
         for (size_t i = 0; i < s.size(); i++) {
@@ -240,8 +481,8 @@ std::vector<Item> notification_items(Panel& p) {
         items.push_back(info("You're all caught up", "New notifications show here", icon::check_circle, theme::green));
     } else {
         items.push_back(action("Clear all", "", icon::broom, theme::subtext, [&p] {
-            tell_eclipsed("RTMIN+3");
-            std::ofstream(runtime_file("eclipse-notifications"), std::ios::trunc);
+            tell_eclipsed("notifications clear");
+            std::ofstream(notification_history(), std::ios::trunc);
             p.rebuild();
             return true;
         }));
@@ -252,71 +493,56 @@ std::vector<Item> notification_items(Panel& p) {
 }
 
 // ------------------------------------------------------------------ wifi
-std::vector<std::string> nmcli_fields(const std::string& line) {
-    std::vector<std::string> f(1);
-    for (size_t i = 0; i < line.size(); i++) {
-        if (line[i] == '\\' && i + 1 < line.size()) f.back() += line[++i];
-        else if (line[i] == ':') f.emplace_back();
-        else f.back() += line[i];
-    }
-    return f;
+// NetworkManager is asked directly (core/wifi): no nmcli, and a password never appears on a
+// command line.
+Wifi& wifi_of(Panel& p) {
+    if (!p.wifi) p.wifi = std::make_unique<Wifi>(p.status.system_bus());
+    return *p.wifi;
+}
+
+// Connect, with eclipsed watching the attempt so it can say how it ended.
+void wifi_connect(Panel& p, const Wifi::Net& net, const std::string& password) {
+    if (!hand_to_eclipsed({"wifi-connect", net.ssid, password})) wifi_of(p).connect_blind(net, password);
 }
 
 std::vector<Item> wifi_items(Panel& p) {
     std::vector<Item> items;
-    auto r = cap_all({"nmcli radio wifi", "nmcli -t -f NAME,TYPE connection show",
-                      "nmcli -t -f IN-USE,SSID,SIGNAL,SECURITY device wifi list --rescan no"});
-    bool on = r[0] == "enabled";
+    Wifi&             wifi = wifi_of(p);
+    Item settings = command("More network settings", "Hidden networks, eduroam-style logins, VPN", icon::cog, theme::subtext,
+                            config().network);
+    if (!wifi.available()) {
+        items.push_back(info("No Wi-Fi here", "NetworkManager isn't running, or there is no Wi-Fi card", icon::wifi_off));
+        items.push_back(settings);
+        return items;
+    }
+    const bool on = wifi.enabled();
     items.push_back(toggle("Wi-Fi", "", icon::wifi[3], on, [&p](bool v) {
-        cap(std::string("nmcli radio wifi ") + (v ? "on" : "off"));
-        if (v) usleep(1500000); // give it a moment to find networks
-        tell_eclipsed("USR1");
+        wifi_of(p).set_enabled(v);
+        tell_eclipsed("refresh");
         p.rebuild();
     }));
-    Item settings = command("More network settings", "Hidden networks, eduroam-style logins, VPN", icon::cog,
-                            theme::subtext, config().network);
     if (!on) {
         items.push_back(settings);
         return items;
     }
 
-    std::set<std::string> saved;
-    for (auto& l : lines_of(r[1])) {
-        auto f = nmcli_fields(l);
-        if (f.size() >= 2 && f[1] == "802-11-wireless") saved.insert(f[0]);
-    }
-    struct Net { std::string ssid, security; int signal = 0; bool in_use = false; };
-    std::vector<Net> nets;
-    for (auto& l : lines_of(r[2])) {
-        auto f = nmcli_fields(l);
-        if (f.size() < 4 || f[1].empty()) continue; // hidden networks have no name
-        Net  n{f[1], f[3], std::atoi(f[2].c_str()), f[0] == "*"};
-        auto it = std::find_if(nets.begin(), nets.end(), [&](auto& x) { return x.ssid == n.ssid; });
-        if (it == nets.end()) nets.push_back(n);
-        else { it->signal = std::max(it->signal, n.signal); it->in_use |= n.in_use; } // several access points
-    }
-    std::stable_sort(nets.begin(), nets.end(), [](auto& a, auto& b) { return a.in_use != b.in_use ? a.in_use : a.signal > b.signal; });
-
-    items.push_back(header(nets.empty() ? "Looking for networks… reopen in a moment" : "Networks"));
+    auto nets = wifi.networks();
+    if (nets.empty()) p.recheck_ms = 700; // just switched on, or still scanning: look again shortly
+    items.push_back(header(nets.empty() ? "Looking for networks…" : "Networks"));
     for (auto& n : nets) {
-        bool        open = n.security.empty() || n.security == "--";
-        bool        ent  = n.security.find("802.1X") != std::string::npos;
-        std::string sig  = std::to_string(n.signal) + "%";
-        const char* ic   = icon::wifi[std::clamp(n.signal / 25, 0, 3)];
-        std::string ok = "Connected to " + n.ssid, fail = "Couldn't connect to " + n.ssid;
+        const std::string sig = std::to_string(n.signal) + "%";
+        const char*       ic  = icon::wifi[std::clamp(n.signal / 25, 0, 3)];
         if (n.in_use) {
             items.push_back(action(n.ssid, "connected · " + sig, ic, theme::green, [] { return true; }));
-        } else if (saved.count(n.ssid)) {
-            items.push_back(command(n.ssid, "saved · " + sig, ic, theme::teal,
-                                    with_result("nmcli connection up id " + shell_quote(n.ssid), ok, fail)));
-        } else if (open) {
-            items.push_back(command(n.ssid, "open · " + sig, ic, theme::teal,
-                                    with_result("nmcli device wifi connect " + shell_quote(n.ssid), ok, fail)));
-        } else if (ent) {
+        } else if (n.saved || !n.secured) {
+            items.push_back(action(n.ssid, (n.saved ? "saved · " : "open · ") + sig, ic, theme::teal, [&p, n] {
+                wifi_connect(p, n, "");
+                return false;
+            }));
+        } else if (n.enterprise) {
             items.push_back(command(n.ssid, "needs a username · opens network settings", ic, theme::teal, config().network));
         } else {
-            std::string ssid = n.ssid;
-            items.push_back(action(n.ssid, "password · " + sig, ic, theme::teal, [&p, ssid] {
+            items.push_back(action(n.ssid, "password · " + sig, ic, theme::teal, [&p, ssid = n.ssid] {
                 p.pw_ssid = ssid;
                 p.query.clear();
                 return true;
@@ -324,149 +550,229 @@ std::vector<Item> wifi_items(Panel& p) {
         }
     }
     items.push_back(settings);
-    util::spawn("nmcli device wifi rescan"); // fresher list next time
+    wifi.rescan(); // fresher list next time
     return items;
 }
 
 // ------------------------------------------------------------------ bluetooth
+// BlueZ is asked directly (core/status): no bluetoothctl.
 std::vector<Item> bluetooth_items(Panel& p) {
     std::vector<Item> items;
-    auto r = cap_all({"bluetoothctl show", "bluetoothctl devices Connected", "bluetoothctl devices Paired",
-                      "command -v blueman-manager"});
-    std::string& show = r[0];
-    if (show.empty() || show.find("Controller") == std::string::npos) {
-        items.push_back(info("No Bluetooth adapter found", "Is Bluetooth turned on in the BIOS / service running?", icon::bt_off));
+    Status::Bluetooth bt;
+    auto              devices = p.status.bluetooth_devices(&bt);
+    if (!bt.ok) {
+        items.push_back(info("No Bluetooth adapter found", "Is Bluetooth switched on in the BIOS, and the service running?", icon::bt_off));
         return items;
     }
-    bool powered = show.find("Powered: yes") != std::string::npos;
-    items.push_back(toggle("Bluetooth", "", icon::bt, powered, [&p](bool v) {
-        cap(std::string("bluetoothctl power ") + (v ? "on" : "off"));
+    items.push_back(toggle("Bluetooth", "", icon::bt, bt.powered, [&p](bool v) {
+        p.status.bluetooth_set_power(v);
+        p.recheck_ms = 400; // the adapter takes a moment to come up
         p.rebuild();
     }));
-    bool        blueman  = !r[3].empty();
-    std::string pair_cmd = blueman ? "blueman-manager" : "foot --app-id eclipse-float bluetoothctl";
-    if (powered) {
-        std::set<std::string> connected;
-        for (auto& l : lines_of(r[1]))
-            if (l.rfind("Device ", 0) == 0) connected.insert(l.substr(7, 17));
-        auto paired = lines_of(r[2]);
-        items.push_back(header(paired.empty() ? "No paired devices yet" : "Your devices"));
-        for (auto& l : paired) {
-            if (l.rfind("Device ", 0) != 0 || l.size() < 25) continue;
-            std::string mac = l.substr(7, 17), name = l.substr(25);
-            bool        on  = connected.count(mac);
-            items.push_back(command(name, on ? "connected · click to disconnect" : "click to connect", on ? icon::bt_on : icon::headphones,
-                                    on ? theme::green : theme::blue,
-                                    on ? with_result("bluetoothctl disconnect " + mac, "Disconnected " + name, "Couldn't disconnect " + name)
-                                       : with_result("bluetoothctl connect " + mac, "Connected to " + name, "Couldn't connect to " + name,
-                                                     "Is it switched on and nearby?")));
+    const bool        blueman  = util::on_path("blueman-manager");
+    const std::string pair_cmd = blueman ? "blueman-manager" : config().bluetooth;
+    if (bt.powered) {
+        std::erase_if(devices, [](auto& d) { return !d.paired; });
+        std::stable_sort(devices.begin(), devices.end(), [](auto& a, auto& b) { return a.connected > b.connected; });
+        items.push_back(header(devices.empty() ? "No paired devices yet" : "Your devices"));
+        for (auto& d : devices) {
+            const char* ic = d.connected ? icon::bt_on
+                           : d.icon.find("audio") != std::string::npos ? icon::headphones
+                           : d.icon.find("input-keyboard") != std::string::npos ? icon::keyboard
+                           : icon::bt;
+            const std::string bat = d.battery >= 0 ? " · battery " + std::to_string(d.battery) + "%" : "";
+            items.push_back(action(d.name, d.connected ? "connected" + bat + " · click to disconnect" : "click to connect", ic,
+                                   d.connected ? theme::green : theme::blue, [&p, d] {
+                                       if (!hand_to_eclipsed({d.connected ? "bluetooth-disconnect" : "bluetooth-connect", d.path, d.name}))
+                                           p.status.bluetooth_connect(d.path, !d.connected);
+                                       return false;
+                                   }));
         }
     }
-    items.push_back(command("Pair a new device", blueman ? "" : "type: scan on, then pair <address>", icon::plus,
-                            theme::subtext, pair_cmd));
+    if (bt.powered && !p.bt_search) {
+        items.push_back(action("Look for new devices", "Put the device in pairing mode first", icon::plus, theme::blue, [&p] {
+            p.bt_search = true;
+            p.status.bluetooth_search(true); // stops by itself when this panel closes
+            p.rebuild();
+            return true;
+        }));
+    } else if (bt.powered) {
+        // Nearby and not paired: named ones only, strongest signal first
+        auto all = p.status.bluetooth_devices();
+        std::erase_if(all, [](auto& d) { return d.paired || !d.named; });
+        std::stable_sort(all.begin(), all.end(), [](auto& a, auto& b) { return a.rssi > b.rssi; });
+        items.push_back(header(all.empty() ? "Looking for devices…" : "Nearby · click one to pair"));
+        for (auto& d : all) {
+            const char* ic = d.icon.find("audio") != std::string::npos ? icon::headphones
+                           : d.icon.find("input") != std::string::npos ? icon::keyboard
+                           : icon::bt;
+            const std::string sig = d.rssi > -999 ? (d.rssi > -60 ? "close by" : d.rssi > -80 ? "in range" : "far away") : "";
+            items.push_back(action(d.name, sig, ic, theme::blue, [&p, d] {
+                if (!hand_to_eclipsed({"bluetooth-pair", d.path, d.name}))
+                    p.status.bluetooth_pair(d.path, [](const std::string&) {});
+                return false;
+            }));
+        }
+        p.recheck_ms = 1500; // new devices keep turning up
+    }
+    items.push_back(command("Pair with a code (keyboards...)", blueman ? "Bluetooth Manager" : "bluetoothctl", icon::cog, theme::subtext, pair_cmd));
     return items;
 }
 
 // ------------------------------------------------------------------ sound
+// Everything here talks to PipeWire directly (core/audio): a slider drag is applied in
+// microseconds, with no helper programs, and the bar hears about it from PipeWire itself.
 std::vector<Item> audio_items(Panel& p) {
     std::vector<Item> items;
-    int  vol, micv;
-    bool muted, micm;
-    auto r = cap_all({"wpctl get-volume @DEFAULT_AUDIO_SINK@", "wpctl get-volume @DEFAULT_AUDIO_SOURCE@",
-                      "pactl -f json list sinks", "pactl get-default-sink"});
-    parse_volume(r[0], vol, muted);
-    parse_volume(r[1], micv, micm);
+    using K = Audio::Kind;
+    if (!p.audio.connected()) {
+        p.audio.on_change = [&p] { p.audio_changed = true; };
+        if (p.audio.connect()) p.audio.wait_ready(400);
+    }
+    if (!p.audio.connected()) {
+        items.push_back(info("Sound isn't available", "PipeWire isn't running", icon::vol_mute));
+        return items;
+    }
+    const auto out = p.audio.output(), in = p.audio.input();
 
-    if (vol >= 0) {
-        items.push_back(slider("Volume", muted ? icon::vol_mute : icon::vol_hi, vol, [](int v) {
-            cap("wpctl set-volume -l 1 @DEFAULT_AUDIO_SINK@ " + std::to_string(v) + "%");
-            tell_eclipsed("USR1");
-        }));
-        if (!muted) items.back().done = play_volume_sound; // hear the new level
-        items.push_back(toggle("Mute", "", icon::vol_mute, muted, [&p](bool v) {
-            cap(std::string("wpctl set-mute @DEFAULT_AUDIO_SINK@ ") + (v ? "1" : "0"));
-            tell_eclipsed("USR1");
-            p.rebuild();
-        }));
+    if (out.ok) {
+        items.push_back(slider("Volume", out.muted ? icon::vol_mute : icon::vol_hi, out.percent,
+                               [&p](int v) { p.audio.set_volume(K::Output, v); }));
+        if (!out.muted) items.back().done = play_volume_sound; // hear the new level
+        items.push_back(toggle("Mute", "", icon::vol_mute, out.muted, [&p](bool v) { p.audio.set_mute(K::Output, v); }));
     } else {
         items.push_back(info("No sound output found", "", icon::vol_mute));
     }
-    if (micv >= 0) {
-        items.push_back(slider("Microphone", micm ? icon::mic_off : icon::mic, micv, [](int v) {
-            cap("wpctl set-volume -l 1 @DEFAULT_AUDIO_SOURCE@ " + std::to_string(v) + "%");
-        }));
-        items.push_back(toggle("Mute microphone", "", icon::mic_off, micm, [&p](bool v) {
-            cap(std::string("wpctl set-mute @DEFAULT_AUDIO_SOURCE@ ") + (v ? "1" : "0"));
-            p.rebuild();
-        }));
+    if (in.ok) {
+        items.push_back(slider("Microphone", in.muted ? icon::mic_off : icon::mic, in.percent,
+                               [&p](int v) { p.audio.set_volume(K::Input, v); }));
+        items.push_back(toggle("Mute microphone", "", icon::mic_off, in.muted, [&p](bool v) { p.audio.set_mute(K::Input, v); }));
     }
 
-    // Output devices, with the long shared part of their names trimmed off
-    try {
-        auto        sinks = nlohmann::json::parse(r[2]);
-        std::string def   = r[3];
-        std::vector<std::pair<std::string, std::string>> outs; // name, description
-        for (auto& s : sinks) outs.push_back({s.value("name", ""), s.value("description", "")});
-        if (outs.size() > 1) {
-            std::string pre = outs[0].second;
-            for (auto& o : outs) {
+    // Each app that is playing, with its own volume (the same scale as the main one)
+    auto playing = p.audio.streams();
+    if (!playing.empty()) {
+        items.push_back(header("Apps"));
+        for (auto& st : playing) {
+            const uint32_t id = st.id;
+            Item it = slider(st.app, st.muted ? icon::vol_mute : icon::speaker, st.percent,
+                             [&p, id](int v) { p.audio.set_stream_volume(id, v); });
+            it.subtitle = st.title;
+            items.push_back(std::move(it));
+        }
+    }
+
+    // Devices, with the long shared part of their names trimmed off
+    auto list = [&](K kind, const char* heading) {
+        auto devs = p.audio.devices(kind);
+        if (devs.size() < 2 && kind == K::Input) return; // one microphone: nothing to choose
+        if (devs.size() > 1) {
+            std::string pre = devs[0].description;
+            for (auto& d : devs) {
                 size_t i = 0;
-                while (i < pre.size() && i < o.second.size() && pre[i] == o.second[i]) i++;
+                while (i < pre.size() && i < d.description.size() && pre[i] == d.description[i]) i++;
                 pre.resize(i);
             }
             pre = pre.substr(0, pre.rfind(' ') == std::string::npos ? 0 : pre.rfind(' ') + 1);
-            for (auto& o : outs)
-                if (o.second.size() > pre.size()) o.second = o.second.substr(pre.size());
+            for (auto& d : devs)
+                if (d.description.size() > pre.size()) d.description = d.description.substr(pre.size());
         }
-        for (auto& o : outs) // "(Stereo)" tells nobody anything
-            if (auto at = o.second.find(" (Stereo)"); at != std::string::npos) o.second.erase(at, 9);
-        if (!outs.empty()) items.push_back(header("Play sound through"));
-        for (auto& [name, desc] : outs) {
-            bool        cur = name == def;
-            std::string d   = lower(desc + name);
-            const char* ic  = d.find("hdmi") != std::string::npos || d.find("displayport") != std::string::npos ? icon::monitor
-                            : d.find("bluez") != std::string::npos || d.find("headphone") != std::string::npos ? icon::headphones
+        if (!devs.empty()) items.push_back(header(heading));
+        for (auto& d : devs) {
+            if (auto at = d.description.find(" (Stereo)"); at != std::string::npos) d.description.erase(at, 9); // tells nobody anything
+            std::string low = lower(d.description + d.name);
+            const char* ic  = kind == K::Input ? icon::mic
+                            : low.find("hdmi") != std::string::npos || low.find("displayport") != std::string::npos ? icon::monitor
+                            : low.find("bluez") != std::string::npos || low.find("headphone") != std::string::npos ? icon::headphones
                             : icon::speaker;
-            std::string n = name;
-            items.push_back(action(desc, cur ? "in use" : "", cur ? icon::check_circle : ic, cur ? theme::green : theme::blue, [&p, n] {
-                cap("pactl set-default-sink " + shell_quote(n));
-                tell_eclipsed("USR1");
-                p.rebuild();
-                return true;
-            }));
+            std::string name = d.name;
+            items.push_back(action(d.description, d.is_default ? "in use" : "", d.is_default ? icon::check_circle : ic,
+                                   d.is_default ? theme::green : theme::blue, [&p, kind, name] {
+                                       p.audio.set_default(kind, name);
+                                       p.rebuild();
+                                       return true;
+                                   }));
         }
-    } catch (...) {
-    }
+    };
+    list(K::Output, "Play sound through");
+    list(K::Input, "Record from");
     items.push_back(command("Advanced mixer", "Per-app volume and devices", icon::tune, theme::subtext, config().audio));
     return items;
 }
 
 // ------------------------------------------------------------------ brightness
+// Monitors on a cable, through DDC/CI (ddcutil). Asking a monitor takes ~0.2 s, so the panel
+// shows what was found last time at once and asks again in the background; the answer
+// arrives a moment later. Changes are queued on a lock and each applies the latest level, so
+// holding an arrow key can't leave the monitor at an old one.
+void external_brightness(Panel& p, std::vector<Item>& items) {
+    if (!util::on_path("ddcutil")) return;
+    const std::string dir   = util::env_or("XDG_CACHE_HOME", util::home() + "/.cache") + "/eclipse";
+    const std::string cache = dir + "/ddc";
+    static long       asked = 0; // this panel's background check
+    struct stat       st{};
+    const long        made = stat(cache.c_str(), &st) == 0 ? st.st_mtime : 0;
+    if (!asked) {
+        asked = time(nullptr);
+        util::spawn("mkdir -p " + shell_quote(dir) + "; T=\"$(printf '\\t')\"; ddcutil detect --brief 2>/dev/null | "
+                    "awk '/^Display/{d=1} /^Invalid/{d=0} d&&/I2C bus:/{sub(/.*i2c-/,\"\");b=$0} "
+                    "d&&/DRM connector:/{sub(/.*card[0-9]+-/,\"\");c=$0} d&&/Monitor:/{n=split($2,m,\":\");print c\"\\t\"b\"\\t\"m[2]; d=0}' | "
+                    "while IFS=\"$T\" read -r con bus model; do v=$(ddcutil --bus \"$bus\" getvcp 10 --brief 2>/dev/null | awk '{print $4}'); "
+                    "[ -n \"$v\" ] && printf '%s\\t%s\\t%s\\t%s\\n' \"$con\" \"$bus\" \"$v\" \"$model\"; done > " +
+                    shell_quote(cache + ".part") + " && mv " + shell_quote(cache + ".part") + " " + shell_quote(cache));
+    }
+    if (made < asked) p.recheck_ms = 300; // the fresh answer isn't in yet
+    std::istringstream in(util::read_file(cache).value_or(""));
+    for (std::string line; std::getline(in, line);) {
+        std::vector<std::string> f;
+        std::stringstream        ss(line);
+        for (std::string x; std::getline(ss, x, '\t');) f.push_back(x);
+        if (f.size() < 3) continue;
+        const std::string con = f[0], bus = f[1], model = f.size() > 3 && !f[3].empty() ? f[3] : f[0];
+        int               v   = std::atoi(f[2].c_str());
+        const std::string want = dir + "/ddc-want-" + bus;
+        auto chosen = std::make_shared<int>(v);
+        items.push_back(slider(model, icon::monitor, v, [chosen](int x) { *chosen = x; }));
+        items.back().done = [want, bus, cache, chosen] {
+            const int level = *chosen;
+            std::ofstream(want) << level;
+            util::spawn("flock " + shell_quote(want + ".lock") + " sh -c 'ddcutil --bus " + bus + " setvcp 10 \"$(cat " + shell_quote(want) +
+                        ")\" --noverify'");
+            // remember it, so the next panel opens at this level
+            std::string all = util::read_file(cache).value_or(""), out;
+            std::istringstream lines(all);
+            for (std::string l; std::getline(lines, l);) {
+                std::vector<std::string> g;
+                std::stringstream        ls(l);
+                for (std::string x; std::getline(ls, x, '\t');) g.push_back(x);
+                if (g.size() >= 3 && g[1] == bus) g[2] = std::to_string(level);
+                for (size_t i = 0; i < g.size(); i++) out += (i ? "\t" : "") + g[i];
+                out += "\n";
+            }
+            std::ofstream(cache) << out;
+        };
+    }
+}
+
+// Read from /sys, changed through logind (core/backlight): no brightnessctl.
 std::vector<Item> brightness_items(Panel& p) {
     std::vector<Item> items;
-    // brightnessctl -m: "intel_backlight,backlight,19393,100%,19393"
-    auto f = lines_of(cap("brightnessctl -m -c backlight"));
-    int  pct = -1;
-    if (!f.empty()) {
-        std::stringstream ss(f[0]);
-        std::string       part;
-        for (int i = 0; std::getline(ss, part, ','); i++)
-            if (i == 3) pct = std::atoi(part.c_str());
-    }
-    if (pct < 0) items.push_back(info("This screen's brightness can't be changed here", "Use the buttons on the monitor", icon::sun));
+    const auto        now = backlight::read();
+    if (!now.ok) items.push_back(info("This screen's brightness can't be changed here", "Use the buttons on the monitor", icon::sun));
     else
-        items.push_back(slider("Brightness", icon::sun, pct, [](int v) {
-            cap("brightnessctl -q set " + std::to_string(std::max(v, 1)) + "%"); // never all the way to black
-            tell_eclipsed("USR1");
+        items.push_back(slider("Brightness", icon::sun, now.percent, [&p](int v) {
+            backlight::set(p.status.system_bus(), std::max(v, 1)); // never all the way to black
+            tell_eclipsed("refresh");
         }));
-    if (have("hyprsunset")) {
-        bool on = !cap("pgrep -x hyprsunset").empty();
-        items.push_back(toggle("Night light", "Warmer colours, easier on the eyes at night", icon::night, on, [&p](bool v) {
-            if (v) util::spawn("hyprsunset -t 4000");
-            else cap("pkill -x hyprsunset");
-            usleep(150000);
-            p.rebuild();
-        }));
+    external_brightness(p, items);
+    if (util::on_path("hyprsunset")) {
+        items.push_back(toggle("Night light", "Warmer colours, easier on the eyes at night", icon::night, util::pid_of("hyprsunset") > 0,
+                               [&p](bool v) {
+                                   if (v) util::spawn("hyprsunset -t 4000");
+                                   else if (int pid = util::pid_of("hyprsunset")) kill(pid, SIGTERM);
+                                   p.recheck_ms = 150; // let it start or stop before we look again
+                                   p.rebuild();
+                               }));
     }
     return items;
 }
@@ -478,20 +784,32 @@ std::vector<Item> battery_items(Panel& p) {
     std::error_code   ec;
     for (auto& e : fs::directory_iterator("/sys/class/power_supply", ec))
         if (e.path().filename().string().rfind("BAT", 0) == 0) { bat = e.path().string(); break; }
-    auto rd = [&](const char* f) { return util::trim(util::read_file(bat + "/" + f).value_or("")); };
-    if (bat.empty()) {
+    auto hm = [](double h) {
+        int m = (int)std::lround(h * 60);
+        return m >= 60 ? std::to_string(m / 60) + " h " + std::to_string(m % 60) + " min" : std::to_string(m) + " min";
+    };
+    if (auto u = p.status.battery(); u.ok) { // UPower already has it all, and answers at once
+        std::string sub;
+        if (u.charging) sub = u.seconds > 0 ? "charging · full in about " + hm(u.seconds / 3600.0) : "charging";
+        else if (u.plugged) sub = u.percent >= 99 ? "plugged in · full" : "plugged in · held here to look after the battery";
+        else sub = u.seconds > 0 ? "on battery · about " + hm(u.seconds / 3600.0) + " left" : "on battery";
+        if (u.watts >= 0.5) {
+            char w[32];
+            snprintf(w, sizeof w, " · %.1f W", u.watts);
+            sub += w;
+        }
+        items.push_back(info(std::to_string(u.percent) + "%", sub, u.plugged ? icon::plug : icon::bat_full,
+                             u.percent <= 15 && !u.plugged ? theme::red : theme::green));
+    } else if (bat.empty()) {
         items.push_back(info("No battery", "This computer runs on mains power", icon::plug));
-    } else {
+    } else { // no UPower: the kernel's own files (slower: the first read waits on the embedded controller)
+        auto        rd     = [&](const char* f) { return util::trim(util::read_file(bat + "/" + f).value_or("")); };
         int         pct    = std::atoi(rd("capacity").c_str());
         std::string status = rd("status");
         // time left: energy/power (µWh/µW) or charge/current (µAh/µA)
         double now  = std::atof(rd("energy_now").c_str()), rate = std::atof(rd("power_now").c_str());
         double full = std::atof(rd("energy_full").c_str());
         if (now <= 0) { now = std::atof(rd("charge_now").c_str()); rate = std::atof(rd("current_now").c_str()); full = std::atof(rd("charge_full").c_str()); }
-        auto hm = [](double h) {
-            int m = (int)std::lround(h * 60);
-            return m >= 60 ? std::to_string(m / 60) + " h " + std::to_string(m % 60) + " min" : std::to_string(m) + " min";
-        };
         std::string sub;
         if (status == "Discharging") sub = rate > 0 ? "on battery · about " + hm(now / rate) + " left" : "on battery";
         else if (status == "Charging") sub = rate > 0 && full > now ? "charging · full in about " + hm((full - now) / rate) : "charging";
@@ -501,26 +819,52 @@ std::vector<Item> battery_items(Panel& p) {
         items.push_back(info(std::to_string(pct) + "%", sub, status == "Discharging" ? icon::bat_full : icon::plug,
                              pct <= 15 && status == "Discharging" ? theme::red : theme::green));
     }
-    // Power modes straight from power-profiles-daemon over D-Bus (powerprofilesctl takes ~0.2 s to start)
-    std::string bus;
-    for (const char* b : {"org.freedesktop.UPower.PowerProfiles /org/freedesktop/UPower/PowerProfiles org.freedesktop.UPower.PowerProfiles",
-                          "net.hadess.PowerProfiles /net/hadess/PowerProfiles net.hadess.PowerProfiles"})
-        if (!cap(std::string("busctl get-property ") + b + " ActiveProfile").empty()) { bus = b; break; }
-    if (!bus.empty()) {
-        std::string cur = cap("busctl get-property " + bus + " ActiveProfile"); // s "balanced"
-        cur = cur.size() > 3 ? cur.substr(3, cur.size() - 4) : "";
-        std::string list = cap("busctl --json=short get-property " + bus + " Profiles");
+    // How worn this computer's battery is, and the batteries of mice, headsets and the like
+    const auto devices = p.status.power_devices();
+    for (auto& d : devices) {
+        if (!d.laptop || d.health <= 0) continue;
+        std::string sub;
+        if (d.full_wh > 0 && d.design_wh > 0) {
+            char wh[64];
+            snprintf(wh, sizeof wh, "%.1f of %.1f Wh", d.full_wh, d.design_wh); // full now, of full when new
+            sub = wh;
+        }
+        if (d.cycles >= 0) sub += (sub.empty() ? "" : " · ") + std::to_string(d.cycles) + " cycles";
+        const int h = (int)std::lround(std::min(d.health, 100.0));
+        items.push_back(info("Health " + std::to_string(h) + "%", sub, icon::heart_pulse,
+                             h >= 80 ? theme::green : h >= 60 ? theme::yellow : theme::red));
+    }
+    bool first_device = true;
+    for (auto& d : devices) {
+        if (d.laptop) continue;
+        if (first_device) items.push_back(header("Devices"));
+        first_device = false;
+        struct K { int type; const char* name; const char* ic; };
+        static constexpr K kinds[] = {{5, "Mouse", icon::mouse},           {6, "Keyboard", icon::keyboard},   {8, "Phone", icon::phone},
+                                      {10, "Tablet", icon::monitor},       {12, "Game controller", icon::gamepad}, {13, "Pen", icon::pencil},
+                                      {14, "Touchpad", icon::mouse},       {17, "Headset", icon::headphones}, {18, "Speakers", icon::speaker},
+                                      {19, "Headphones", icon::headphones}};
+        const char* kind = "Device";
+        const char* ic   = icon::bt;
+        for (auto& k : kinds)
+            if (k.type == d.type) kind = k.name, ic = k.ic;
+        items.push_back(info(d.name.empty() ? kind : d.name, d.percent >= 0 ? std::to_string(d.percent) + "%" : "battery level not reported", ic,
+                             d.percent >= 0 && d.percent <= 15 ? theme::red : theme::blue));
+    }
+    // Power modes, straight from power-profiles-daemon over D-Bus
+    const auto profiles = p.status.power_profiles();
+    if (profiles.ok) {
         items.push_back(header("Power mode"));
         struct P { const char* id; const char* name; const char* sub; const char* ic; };
         for (P m : {P{"power-saver", "Power saver", "Longest battery life", icon::leaf},
                     P{"balanced", "Balanced", "The usual", icon::balance},
                     P{"performance", "Performance", "Fastest, uses more power", icon::rocket}}) {
-            if (list.find(std::string("\"") + m.id + "\"") == std::string::npos) continue;
-            bool        on = cur == m.id;
-            std::string id = m.id;
+            if (std::find(profiles.available.begin(), profiles.available.end(), m.id) == profiles.available.end()) continue;
+            const bool        on = profiles.active == m.id;
+            const std::string id = m.id;
             items.push_back(action(m.name, on ? std::string("on · ") + m.sub : m.sub, on ? icon::check_circle : m.ic,
-                                   on ? theme::green : theme::blue, [&p, id, bus] {
-                                       cap("busctl set-property " + bus + " ActiveProfile s " + id);
+                                   on ? theme::green : theme::blue, [&p, id] {
+                                       p.status.set_power_profile(id);
                                        p.rebuild();
                                        return true;
                                    }));
@@ -529,19 +873,76 @@ std::vector<Item> battery_items(Panel& p) {
     return items;
 }
 
+// ------------------------------------------------------------------ weather
+// What eclipsed last fetched for the bar's `weather` widget (core/weather).
+std::vector<Item> weather_items() {
+    std::vector<Item> items;
+    const auto        w = weather::read();
+    const auto        k = util::read_file(weather::dir() + "/key").value_or("");
+    if (!w.ok || k != util::trim(config().weather_location) + "|" + config().weather_units) {
+        items.push_back(info(config().weather_location.empty() ? "Where are you?" : "No weather yet",
+                             config().weather_location.empty() ? "Set weather_location = your town in ~/.config/eclipse/eclipse.conf"
+                                                               : "Put the weather widget on the bar; it fetches every 30 minutes",
+                             weather::icon(3, true)));
+        return items;
+    }
+    items.push_back(info(std::to_string(w.temp) + w.unit + "  " + weather::describe(w.code),
+                         (w.feels != w.temp ? "feels like " + std::to_string(w.feels) + "° · " : std::string()) + w.place,
+                         weather::icon(w.code, w.day), theme::yellow));
+    items.push_back(header("Next days"));
+    for (size_t i = 0; i < w.days.size(); i++) {
+        const auto& d = w.days[i];
+        std::string name = i == 0 ? "Today" : i == 1 ? "Tomorrow" : d.date;
+        tm          t{};
+        if (i > 1 && strptime(d.date.c_str(), "%Y-%m-%d", &t)) {
+            char buf[32];
+            strftime(buf, sizeof buf, "%A", &t);
+            name = buf;
+        }
+        std::string sub = std::to_string(d.hi) + "° / " + std::to_string(d.lo) + "° · " + weather::describe(d.code);
+        if (d.rain >= 0) sub += " · rain " + std::to_string(d.rain) + "%";
+        items.push_back(info(name, sub, weather::icon(d.code, true), d.rain >= 50 ? theme::blue : theme::yellow));
+    }
+    char      when[16];
+    time_t    f = w.fetched;
+    tm        lt;
+    localtime_r(&f, &lt);
+    strftime(when, sizeof when, "%H:%M", &lt);
+    items.push_back(info("Open-Meteo", std::string("updated at ") + when, icon::info));
+    return items;
+}
+
 // ------------------------------------------------------------------ media
+// Album art as a local file. Players give a file:// address, or (Spotify) an https:// one;
+// those are fetched once, in the background, into ~/.cache/eclipse/art.
+std::string local_art(Panel& p, const std::string& url) {
+    if (url.rfind("file://", 0) == 0) return url.substr(7);
+    if (url.rfind("https://", 0) != 0 && url.rfind("http://", 0) != 0) return "";
+    const std::string dir = util::env_or("XDG_CACHE_HOME", util::home() + "/.cache") + "/eclipse/art";
+    uint64_t h = 1469598103934665603ull;
+    for (unsigned char c : url) h = (h ^ c) * 1099511628211ull;
+    char name[32];
+    snprintf(name, sizeof name, "/%016llx", (unsigned long long)h);
+    const std::string file = dir + name;
+    if (access(file.c_str(), R_OK) == 0) return file;
+    std::error_code ec;
+    fs::create_directories(dir, ec);
+    if (access((file + ".part").c_str(), F_OK) != 0)
+        util::spawn("curl -sfL --max-time 15 -o " + shell_quote(file + ".part") + " " + shell_quote(url) + " && mv " +
+                    shell_quote(file + ".part") + " " + shell_quote(file) + " || rm -f " + shell_quote(file + ".part"));
+    p.recheck_ms = 500; // look again when it has arrived
+    return "";
+}
+
 std::vector<Item> media_items(Panel& p) {
     std::vector<Item> items;
-    auto              m = p.status.media();
-    if (!m.ok) {
+    auto              all = p.status.players();
+    if (all.empty()) {
         items.push_back(info("Nothing is playing", "Play something in Spotify, a browser or any music app", icon::music_off,
                              theme::overlay0));
         return items;
     }
-    std::string from = m.player.substr(m.player.rfind('.') + 1);
-    items.push_back(info(m.title.empty() ? "Unknown track" : m.title,
-                         (m.artist.empty() ? "" : m.artist + " · ") + from, icon::music, m.playing ? theme::teal : theme::overlay0));
-    auto ctl = [&p, player = m.player](const char* method) {
+    auto ctl = [&p](const std::string& player, const char* method) {
         return [&p, player, method] {
             p.status.media_command(player, method);
             usleep(200000); // let the player catch up before reading it again
@@ -549,9 +950,23 @@ std::vector<Item> media_items(Panel& p) {
             return true;
         };
     };
-    items.push_back(action(m.playing ? "Pause" : "Play", "", m.playing ? icon::pause : icon::play, theme::lavender, ctl("PlayPause")));
-    items.push_back(action("Next", "", icon::next, theme::subtext, ctl("Next")));
-    items.push_back(action("Previous", "", icon::prev, theme::subtext, ctl("Previous")));
+    for (size_t i = 0; i < all.size(); i++) {
+        const auto& m = all[i];
+        Item cover;
+        cover.kind       = Kind::Cover;
+        cover.title      = m.title.empty() ? "Unknown track" : m.title;
+        cover.subtitle   = m.artist;
+        cover.note       = m.name + (m.playing ? " · playing · Enter pauses" : " · paused · Enter plays");
+        cover.icon       = m.playing ? icon::music : icon::music_off;
+        cover.icon_color = m.playing ? theme::teal : theme::overlay0;
+        cover.cover      = local_art(p, m.art);
+        cover.run        = ctl(m.player, "PlayPause");
+        items.push_back(std::move(cover));
+        if (i == 0) { // the first (playing) one gets the buttons; others play/pause from their cover
+            items.push_back(action("Next", "", icon::next, theme::subtext, ctl(m.player, "Next")));
+            items.push_back(action("Previous", "", icon::prev, theme::subtext, ctl(m.player, "Previous")));
+        }
+    }
     return items;
 }
 
@@ -590,6 +1005,8 @@ const Widget WIDGETS[] = {
     {"clipboard", "Clipboard"},      {"network", "Wi-Fi"},           {"bluetooth", "Bluetooth"},
     {"volume", "Volume"},            {"brightness", "Brightness"},   {"battery", "Battery"},
     {"cpu", "CPU use"},              {"memory", "Memory use"},       {"power", "Power button"},
+    {"visualizer", "Music visualizer"}, {"keyboard", "Keyboard layout"},
+    {"tray", "System tray"},          {"taskbar", "Open windows"},    {"awake", "Stay awake button"},
 };
 
 std::vector<std::string> words(const std::string& s) {
@@ -650,40 +1067,147 @@ void set_widget(const std::string& id, bool show) {
 std::vector<Item> settings_items(Panel& p) {
     std::vector<Item> items;
     auto& c = config();
+    // Enter on one of these steps through the usual choices
+    auto cycle = [&p](const char* key, const std::vector<std::string>& choices, const std::string& now) {
+        size_t at = choices.size() - 1;
+        for (size_t i = 0; i < choices.size(); i++)
+            if (choices[i] == now) at = i;
+        config_set(key, choices[(at + 1) % choices.size()]);
+        config().load();
+        p.rebuild();
+        return true;
+    };
 
     items.push_back(header("Look"));
     items.push_back(action("Wallpaper", "Pick a picture for the desktop", icon::images, theme::blue,
                            [&p] { p.switch_to(Mode::Wallpaper); return true; }));
+
+    items.push_back(action("Theme: " + c.theme, "Enter for the next one", icon::palette, theme::lavender, [&p] {
+        auto   all = theme::names();
+        size_t at  = 0;
+        for (size_t i = 0; i < all.size(); i++)
+            if (all[i] == config().theme) at = i;
+        config_set("theme", all[(at + 1) % all.size()]);
+        config().load();
+        p.rebuild();
+        return true;
+    }));
+    items.push_back(toggle("Light mode", "", icon::sun, c.theme_mode == "light", [&p](bool v) {
+        config_set("theme_mode", v ? "light" : "dark");
+        config().load();
+        p.rebuild();
+    }));
+    items.push_back(toggle("Accent colour from the wallpaper", "Instead of the theme's own", icon::image, c.accent == "wallpaper", [&p](bool v) {
+        config_set("accent", v ? "wallpaper" : "theme");
+        config().load();
+        p.rebuild();
+    }));
+
+    items.push_back(toggle("Bar at the bottom", "Instead of the top", icon::dock_top, c.bar_position == "bottom", [&p](bool v) {
+        config_set("bar_position", v ? "bottom" : "top");
+        config().load();
+        p.rebuild();
+    }));
+    items.push_back(toggle("Full-width bar", "Edge to edge, square corners", icon::dock_top, c.bar_style == "full", [&p](bool v) {
+        config_set("bar_style", v ? "full" : "floating");
+        config().load();
+        p.rebuild();
+    }));
 
     items.push_back(header("Clock"));
     bool h24  = c.clock_format.find("%H") != std::string::npos || c.clock_format.find("%R") != std::string::npos;
     bool date = c.clock_format.find("%d") != std::string::npos;
     auto set_clock = [](bool h24, bool date) {
         config_set("clock_format", std::string(date ? "%a %d %b  " : "") + (h24 ? "%H:%M" : "%I:%M %p"));
+        config_set("desk_clock_format", h24 ? "%H:%M" : "%I:%M"); // the desktop clock follows
     };
     items.push_back(toggle("24-hour clock", "", icon::clock, h24, [&p, set_clock, date](bool v) { set_clock(v, date); config().load(); p.rebuild(); }));
     items.push_back(toggle("Show the date", "", icon::calendar, date, [&p, set_clock, h24](bool v) { set_clock(h24, v); config().load(); p.rebuild(); }));
 
     items.push_back(header("Notifications"));
     items.push_back(toggle("Do Not Disturb", "Only urgent notifications pop up", icon::bell_off, dnd_on(),
-                           [&p](bool) { tell_eclipsed("RTMIN+2"); usleep(100000); p.rebuild(); }));
+                           [&p](bool v) { tell_eclipsed(v ? "dnd on" : "dnd off"); p.rebuild(); }));
 
-    items.push_back(header("Dock"));
-    bool dock_on = c.dock != "off";
-    items.push_back(toggle("Show the dock", "Your favourite apps along the bottom", icon::dock, dock_on, [&p](bool v) {
-        config_set("dock", v ? "always" : "off");
+    items.push_back(header("Clock on the wallpaper"));
+    const bool desk_on = c.desk_clock != "off";
+    items.push_back(toggle("Show a big clock on the desktop", "It takes its colour from the wallpaper", icon::clock, desk_on, [&p](bool v) {
+        config_set("desk_clock", v ? "on" : "off");
         config().load();
         p.rebuild();
     }));
-    if (dock_on) {
-        items.push_back(toggle("Hide it until you point at the bottom", "More room for windows", icon::dock,
-                               c.dock == "autohide", [&p](bool v) {
-                                   config_set("dock", v ? "autohide" : "always");
+    if (desk_on) {
+        items.push_back(toggle("Show the date under it", "", icon::calendar, c.desk_clock_date != "off" && !c.desk_clock_date.empty(),
+                               [&p](bool v) {
+                                   config_set("desk_clock_date", v ? Config().desk_clock_date : "off");
                                    config().load();
                                    p.rebuild();
                                }));
-        items.push_back(action("Choose dock apps", "", icon::pin, theme::blue, [&p] { p.switch_to(Mode::Dock); return true; }));
+        items.push_back(action("Where: " + c.desk_clock_position, "Enter moves it to the next place", icon::tune, theme::blue, [&p] {
+            static const char* places[] = {"center", "top", "top-right", "right", "bottom-right", "bottom", "bottom-left", "left", "top-left"};
+            size_t at = 0;
+            for (size_t i = 0; i < std::size(places); i++)
+                if (config().desk_clock_position == places[i]) at = i;
+            config_set("desk_clock_position", places[(at + 1) % std::size(places)]);
+            config().load();
+            p.rebuild();
+            return true;
+        }));
+        // the slider's 0-100 covers digits 60 to 260 px tall
+        items.push_back(slider("Size", icon::clock, (std::clamp(c.desk_clock_size, 60, 260) - 60) / 2,
+                               [](int v) { config_set("desk_clock_size", std::to_string(60 + v * 2)); }));
     }
+
+    items.push_back(header("When you're away"));
+    // Enter steps through the usual choices; any number of minutes can be typed into the settings file
+    auto idle_row = [&p](const char* key, const std::string& current, const char* label, const char* ic) {
+        const double m = minutes(current);
+        char now[48];
+        if (m <= 0) snprintf(now, sizeof now, "never");
+        else if (m == (int)m) snprintf(now, sizeof now, "after %d min", (int)m);
+        else snprintf(now, sizeof now, "after %g min", m);
+        return action(label, now, ic, theme::blue, [&p, key = std::string(key), m] {
+            static const double steps[] = {0, 1, 2, 5, 10, 15, 30, 60};
+            double next = steps[0];
+            for (size_t i = 0; i < std::size(steps); i++)
+                if (steps[i] > m) { next = steps[i]; break; }
+            char v[16];
+            snprintf(v, sizeof v, "%g", next);
+            config_set(key, v);
+            config().load();
+            p.rebuild();
+            return true;
+        });
+    };
+    items.push_back(idle_row("idle_lock", c.idle_lock, "Lock the screen", icon::lock));
+    items.push_back(idle_row("idle_screen_off", c.idle_screen_off, "Turn the screen off", icon::monitor));
+    items.push_back(idle_row("idle_suspend", c.idle_suspend, "Suspend", icon::sleep));
+    items.push_back(toggle("Lock before sleeping", "Whenever the computer suspends, lid included", icon::lock, c.lock_before_sleep != "off",
+                           [&p](bool v) {
+                               config_set("lock_before_sleep", v ? "on" : "off");
+                               config().load();
+                               p.rebuild();
+                           }));
+    if (!lock_verified())
+        items.push_back(info("Automatic locking isn't on yet", "Lock once with SUPER + L and unlock, and it will be", icon::info, theme::yellow));
+
+    items.push_back(header("On the desktop"));
+    const std::vector<std::string> places{"top-left", "top", "top-right", "right", "bottom-right", "bottom", "bottom-left", "left", "center"};
+    items.push_back(toggle("What's playing", "Album art and title; click it to play or pause", icon::music, c.desk_media != "off", [&p](bool v) {
+        config_set("desk_media", v ? "on" : "off");
+        config().load();
+        p.rebuild();
+    }));
+    if (c.desk_media != "off")
+        items.push_back(action("  Where: " + c.desk_media_position, "Enter moves it", icon::tune, theme::blue,
+                               [cycle, places, &c] { return cycle("desk_media_position", places, c.desk_media_position); }));
+    items.push_back(toggle("This month's calendar", "", icon::calendar, c.desk_calendar != "off", [&p](bool v) {
+        config_set("desk_calendar", v ? "on" : "off");
+        config().load();
+        p.rebuild();
+    }));
+    if (c.desk_calendar != "off")
+        items.push_back(action("  Where: " + c.desk_calendar_position, "Enter moves it", icon::tune, theme::blue,
+                               [cycle, places, &c] { return cycle("desk_calendar_position", places, c.desk_calendar_position); }));
 
     items.push_back(header("Sound"));
     items.push_back(toggle("Play a sound when the volume changes", "So you can hear the new level", icon::vol_hi,
@@ -703,6 +1227,63 @@ std::vector<Item> settings_items(Panel& p) {
         }));
     }
 
+    // ---- more of eclipse.conf, without opening it
+    items.push_back(header("Appearance"));
+    items.push_back(slider("Bar and panels", icon::palette, (int)std::lround(theme::opacity * 100), [](int v) {
+        char buf[16];
+        snprintf(buf, sizeof buf, "%.2f", std::max(30, v) / 100.0);
+        config_set("opacity", buf); // eclipsed applies it as soon as the file changes
+    }));
+    items.back().subtitle = "how solid";
+    items.push_back(action("Text size: " + std::to_string(c.font_size), "Enter for the next size", icon::pencil, theme::blue,
+                           [cycle, &c] { return cycle("font_size", {"9", "10", "11", "12", "13", "14"}, std::to_string(c.font_size)); }));
+    {
+        // icon themes that have app icons (cursor-only themes don't count)
+        std::vector<std::string> themes{""};
+        std::set<std::string>    seen;
+        for (std::string base : {util::home() + "/.local/share/icons", std::string("/usr/share/icons")}) {
+            std::error_code ec;
+            for (auto& e : fs::directory_iterator(base, ec)) {
+                const std::string name = e.path().filename().string();
+                auto index = util::read_file(e.path().string() + "/index.theme");
+                if (!index || index->find("Directories=") == std::string::npos || name == "hicolor" || !seen.insert(name).second) continue;
+                themes.push_back(name);
+            }
+        }
+        std::sort(themes.begin() + 1, themes.end());
+        const std::string shown = c.icon_theme.empty() ? "as your system (" + Icons::theme_name() + ")" : c.icon_theme;
+        items.push_back(action("App icons: " + shown, "Enter for the next icon theme", icon::app, theme::blue,
+                               [cycle, themes, &c] { return cycle("icon_theme", themes, c.icon_theme); }));
+    }
+    items.push_back(toggle("Colour other apps too", "Hyprland's borders, the terminal, light/dark for GTK and Qt", icon::palette,
+                           c.theme_desktop != "off", [&p](bool v) {
+                               config_set("theme_desktop", v ? "on" : "off");
+                               config().load();
+                               p.rebuild();
+                           }));
+    items.push_back(header("Notifications and bar"));
+    {
+        const int t = c.notify_timeout_ms;
+        const std::string now = t <= 0 ? "until clicked" : std::to_string(t / 1000) + " seconds";
+        items.push_back(action("Popups stay for " + now, "Enter for the next choice", icon::bell, theme::blue,
+                               [cycle, t] { return cycle("notify_timeout_ms", {"3000", "5000", "8000", "15000", "0"}, std::to_string(t)); }));
+    }
+    items.push_back(toggle("Keep notification history after logout", "", icon::bell, c.notify_history != "off", [&p](bool v) {
+        config_set("notify_history", v ? "on" : "off");
+        config().load();
+        p.rebuild();
+    }));
+    items.push_back(action("Workspaces always shown: " + std::to_string(c.persistent_workspaces), "Enter for the next number", icon::dock_top,
+                           theme::blue, [cycle, &c] {
+                               return cycle("persistent_workspaces", {"1", "2", "3", "4", "5", "6", "7", "8", "9", "10"},
+                                            std::to_string(c.persistent_workspaces));
+                           }));
+    items.push_back(toggle("Keep the launcher ready", "Opens instantly; uses about 7 MB", icon::rocket, c.launcher_standby != "off", [&p](bool v) {
+        config_set("launcher_standby", v ? "on" : "off");
+        config().load();
+        p.rebuild();
+    }));
+
     items.push_back(header("Help and more"));
     items.push_back(action("Keyboard shortcuts", "Every key combination", icon::keyboard, theme::blue,
                            [&p] { p.switch_to(Mode::Keys); return true; }));
@@ -713,36 +1294,120 @@ std::vector<Item> settings_items(Panel& p) {
     return items;
 }
 
-// ------------------------------------------------------------------ dock apps
-std::vector<Item> dock_items(Panel& p) {
+// ------------------------------------------------------------------ window switcher (Alt + Tab)
+// Every window, most recently used first, so one Alt + Tab goes back to the last one.
+std::vector<Item> window_items(Panel& p) {
     std::vector<Item> items;
-    if (p.apps.empty()) p.apps = load_apps();
-    auto pinned = words(config().dock_apps);
-    auto id_of  = [](const App& a) {
-        std::string id = a.id;
-        if (id.size() > 8 && id.compare(id.size() - 8, 8, ".desktop") == 0) id.resize(id.size() - 8);
-        return id;
-    };
-    auto set_pinned = [&p, pinned, id_of](const App& a, bool on) {
-        auto list = pinned;
-        std::string id = id_of(a);
-        list.erase(std::remove_if(list.begin(), list.end(), [&](auto& x) { const App* f = find_app(p.apps, x); return x == id || (f && f->id == a.id); }), list.end());
-        if (on) list.push_back(id);
-        config_set("dock_apps", join(list));
-        config().load();
-        p.rebuild();
-    };
-    // What's on the dock first, in dock order; then everything else A to Z
-    std::vector<const App*> on, off;
-    for (auto& key : pinned)
-        if (const App* a = find_app(p.apps, key)) on.push_back(a);
-    for (auto& a : p.apps)
-        if (a.exec.rfind("eclipse:", 0) != 0 && std::find(on.begin(), on.end(), &a) == on.end()) off.push_back(&a);
-    std::sort(off.begin(), off.end(), [](auto* x, auto* y) { return lower(x->name) < lower(y->name); });
-    items.push_back(header(on.empty() ? "Nothing on the dock yet" : "On the dock"));
-    for (auto* a : on) items.push_back(toggle(a->name, a->comment, icon::app, true, [a, set_pinned](bool v) { set_pinned(*a, v); }));
-    items.push_back(header("Add to the dock"));
-    for (auto* a : off) items.push_back(toggle(a->name, a->comment, icon::app, false, [a, set_pinned](bool v) { set_pinned(*a, v); }));
+    if (p.apps.empty()) p.apps = launcher_apps(); // for the icons
+    struct W { std::string addr, title, cls, ws; int recent; };
+    std::vector<W> wins;
+    try {
+        for (auto& w : nlohmann::json::parse(hypr_request("j/clients")))
+            if (w.value("mapped", true))
+                wins.push_back({w.value("address", ""), w.value("title", ""), w.value("class", ""),
+                                w.contains("workspace") ? w["workspace"].value("name", "") : "", w.value("focusHistoryID", 999)});
+    } catch (...) {
+    }
+    std::sort(wins.begin(), wins.end(), [](auto& a, auto& b) { return a.recent < b.recent; });
+    for (auto& w : wins) {
+        const App* owner     = app_of_window(p, w.cls);
+        const bool minimised = w.ws == "special:minimized";
+        Item it;
+        it.title    = w.title.empty() ? w.cls : w.title;
+        it.subtitle = (owner ? owner->name : w.cls) + (minimised ? " · minimised" : " · workspace " + w.ws);
+        it.app_icon = owner ? owner->icon : w.cls;
+        it.icon     = icon::window;
+        it.run      = focus_window(w.addr, minimised);
+        it.after_close = true;
+        items.push_back(std::move(it));
+    }
+    if (items.empty()) items.push_back(info("No windows open", "", icon::window));
+    return items;
+}
+
+// ------------------------------------------------------------------ a tray app's menu
+// Tray apps describe their right-click menu over D-Bus (com.canonical.dbusmenu) instead of
+// drawing it, precisely so that a shell can show it in its own style. Each level is fetched
+// when it is opened.
+std::vector<Item> tray_menu_items(Panel& p) {
+    constexpr const char* MENU = "com.canonical.dbusmenu";
+    std::vector<Item>     items;
+    sd_bus*               bus = p.status.user_bus();
+    if (!bus || p.menu_service.empty() || p.menu_path.empty()) {
+        items.push_back(info("No menu", "", icon::info));
+        return items;
+    }
+    const int   parent = p.menu_stack.empty() ? 0 : p.menu_stack.back();
+    const char *svc = p.menu_service.c_str(), *path = p.menu_path.c_str();
+    {
+        dbus::Error err; // lets the app fill the menu in; many only build it now
+        sd_bus_call_method(bus, svc, path, MENU, "AboutToShow", &err, nullptr, "i", parent);
+    }
+    if (!p.menu_stack.empty())
+        items.push_back(action("Back", "", icon::left, theme::subtext, [&p] {
+            p.menu_stack.pop_back();
+            p.rebuild();
+            return true;
+        }));
+
+    dbus::Error err;
+    dbus::Msg   r;
+    if (sd_bus_call_method(bus, svc, path, MENU, "GetLayout", &err, &r.m, "iias", parent, 1, 0) < 0) {
+        items.push_back(info("The app didn't answer", err.text(), icon::info));
+        return items;
+    }
+    uint32_t revision = 0;
+    int32_t  id       = 0;
+    sd_bus_message_read(r.m, "u", &revision);
+    sd_bus_message_enter_container(r.m, 'r', "ia{sv}av");
+    sd_bus_message_read(r.m, "i", &id);
+    dbus::Dict root;
+    dbus::read_dict(r.m, root);
+    if (sd_bus_message_enter_container(r.m, 'a', "v") > 0) {
+        while (sd_bus_message_enter_container(r.m, 'v', "(ia{sv}av)") > 0) {
+            sd_bus_message_enter_container(r.m, 'r', "ia{sv}av");
+            int32_t child = 0;
+            sd_bus_message_read(r.m, "i", &child);
+            dbus::Dict d;
+            dbus::read_dict(r.m, d);
+            sd_bus_message_skip(r.m, "av");
+            sd_bus_message_exit_container(r.m);
+            sd_bus_message_exit_container(r.m);
+
+            if (d.has("visible") && !d.flag("visible")) continue;
+            if (d.str("type") == "separator") continue;
+            std::string label;
+            const std::string raw = d.str("label");
+            for (size_t i = 0; i < raw.size(); i++) { // "_Quit" marks Q as the shortcut letter; "__" is a real underscore
+                if (raw[i] == '_' && (i + 1 >= raw.size() || raw[i + 1] != '_')) continue;
+                if (raw[i] == '_') i++;
+                label += raw[i];
+            }
+            if (label.empty()) continue;
+            const bool enabled = !d.has("enabled") || d.flag("enabled");
+            const bool submenu = d.str("children-display") == "submenu";
+            const bool checked = !d.str("toggle-type").empty() && d.num("toggle-state") == 1;
+            if (!enabled) {
+                Item it  = info(label, "", nullptr, theme::overlay0);
+                it.faded = true;
+                items.push_back(it);
+            } else if (submenu) {
+                items.push_back(action(label, "›", nullptr, theme::subtext, [&p, child] {
+                    p.menu_stack.push_back(child);
+                    p.rebuild();
+                    return true;
+                }));
+            } else {
+                items.push_back(action(label, checked ? "✓" : "", nullptr, theme::subtext, [&p, child, bus] {
+                    dbus::Error e;
+                    sd_bus_call_method(bus, p.menu_service.c_str(), p.menu_path.c_str(), "com.canonical.dbusmenu", "Event", &e, nullptr, "isvu",
+                                       child, "clicked", "i", 0, (uint32_t)time(nullptr));
+                    return false;
+                }));
+            }
+        }
+    }
+    if (items.empty()) items.push_back(info("This app's menu is empty", "", icon::info));
     return items;
 }
 
@@ -810,24 +1475,32 @@ std::vector<Item> keys_items() {
 
 } // namespace
 
+std::vector<App> launcher_apps() {
+    auto apps = load_apps();
+    add_settings_apps(apps);
+    return apps;
+}
+
 // ------------------------------------------------------------------ modes
 const std::vector<ModeInfo>& all_modes() {
     static const std::vector<ModeInfo> m = {
         {Mode::Apps, "", "Search apps, or type ? to ask Claude", "\U000F0349", true, 580},
         {Mode::Power, "--power", "Power", icon::power, false, 360},
-        {Mode::Wallpaper, "--wallpaper", "Wallpaper", icon::images, true, 460},
+        {Mode::Wallpaper, "--wallpaper", "Wallpaper · Enter: every screen · Ctrl+Enter: this one", icon::images, true, 580},
         {Mode::Notifications, "--notifications", "Notifications", icon::bell, false, 460},
         {Mode::Wifi, "--wifi", "Wi-Fi", icon::wifi[3], false, 440},
         {Mode::Bluetooth, "--bluetooth", "Bluetooth", icon::bt, false, 420},
         {Mode::Audio, "--audio", "Sound", icon::vol_hi, false, 460},
         {Mode::Brightness, "--brightness", "Brightness", icon::sun, false, 400},
         {Mode::Battery, "--battery", "Battery", icon::bat_full, false, 420},
-        {Mode::Media, "--media", "Now playing", icon::music, false, 420},
+        {Mode::Media, "--media", "Now playing", icon::music, false, 460},
         {Mode::Calendar, "--calendar", "Calendar", icon::calendar, false, 340},
         {Mode::Clipboard, "--clipboard", "Clipboard", icon::clipboard, true, 540},
         {Mode::Settings, "--settings", "Settings", icon::cog, false, 460},
         {Mode::Keys, "--keys", "Keyboard shortcuts", icon::keyboard, true, 620},
-        {Mode::Dock, "--dock", "Dock apps: search, then switch on", icon::dock, true, 500},
+        {Mode::TrayMenu, "--tray-menu", "Menu", icon::app, false, 320},
+        {Mode::Windows, "--windows", "Windows · release Alt to switch", icon::window, false, 560},
+        {Mode::Weather, "--weather", "Weather", weather::icon(2, true), false, 460},
     };
     return m;
 }
@@ -847,7 +1520,7 @@ bool mode_from_flag(const std::string& flag, Mode& out) {
 std::vector<Item> build_items(Panel& p) {
     switch (p.mode) {
         case Mode::Apps:
-            if (p.apps.empty()) { p.apps = load_apps(); add_settings_apps(p.apps); }
+            if (p.apps.empty()) p.apps = launcher_apps();
             return {};
         case Mode::Power: return power_items();
         case Mode::Wallpaper: return wallpaper_items(p);
@@ -862,7 +1535,9 @@ std::vector<Item> build_items(Panel& p) {
         case Mode::Clipboard: return clipboard_items(p);
         case Mode::Settings: return settings_items(p);
         case Mode::Keys: return keys_items();
-        case Mode::Dock: return dock_items(p);
+        case Mode::TrayMenu: return tray_menu_items(p);
+        case Mode::Windows: return window_items(p);
+        case Mode::Weather: return weather_items();
     }
     return {};
 }
@@ -873,10 +1548,11 @@ std::vector<Item> filter_items(Panel& p) {
         Item it = action("Connect to " + ssid, p.query.empty() ? "type the password, then Enter · Esc goes back" : "Enter to connect",
                          icon::lock, theme::lavender, [&p, ssid] {
                              if (p.query.empty()) return true;
-                             util::spawn(with_result("nmcli device wifi connect " + shell_quote(ssid) + " password " +
-                                                         shell_quote(p.query),
-                                                     "Connected to " + ssid, "Couldn't connect to " + ssid,
-                                                     "Wrong password, or the network turned it down."));
+                             for (auto& n : wifi_of(p).networks())
+                                 if (n.ssid == ssid) {
+                                     wifi_connect(p, n, p.query);
+                                     break;
+                                 }
                              return false;
                          });
         return {it};

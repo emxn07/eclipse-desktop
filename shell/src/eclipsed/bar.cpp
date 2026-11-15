@@ -5,10 +5,12 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <ctime>
 #include <sstream>
 
 #include "config.hpp"
 #include "draw.hpp"
+#include "icons.hpp"
 #include "util.hpp"
 
 namespace {
@@ -41,6 +43,10 @@ const char* ICON_BAT_EMPTY  = "\U000F008E";
 const char* ICON_GAUGE      = "\U000F029A";
 const char* ICON_MEM        = "\U000F035B";
 const char* ICON_POWER      = "\U000F0425";
+const char* ICON_APP        = "\U000F08C6"; // a tray app without an icon
+const char* ICON_COFFEE     = "\U000F0176"; // md-coffee: staying awake
+const char* ICON_KEYBOARD   = "\U000F030C"; // md-keyboard
+const char* ICON_COFFEE_OFF = "\U000F06CA"; // md-coffee-outline
 
 constexpr double PAD       = 8;   // inner padding at the bar's ends
 constexpr double PILL_H    = 22;
@@ -48,6 +54,8 @@ constexpr double GAP       = 4;   // between widgets
 constexpr double WS_GAP    = 3;   // between workspace numbers
 constexpr int    MEDIA_MAX = 220; // widest the song title gets
 constexpr int    MIN_LABEL = 40;  // narrower than this, a flexible label is dropped
+constexpr int    TRAY_ICON = 18;  // tray icons, logical px
+constexpr int    VIZ_BARS  = 12, VIZ_W = 3, VIZ_GAP = 2; // the visualizer widget
 
 std::string battery_icon(const SysInfo::Battery& b) {
     if (b.charging) return ICON_BAT_CHG;
@@ -69,14 +77,17 @@ std::string battery_icon(const SysInfo::Battery& b) {
 Bar::Bar(Client& c, Output* o, BarState& st) : m_client(c), m_output(o), m_state(st) {
     LayerSurface::Config cfg;
     cfg.layer        = ZWLR_LAYER_SHELL_V1_LAYER_TOP;
-    cfg.anchor       = ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP | ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT |
-                 ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT;
+    const auto g     = bar_geometry();
+    cfg.anchor       = (g.bottom ? ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM : ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP) |
+                 ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT | ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT;
     cfg.height       = HEIGHT;
     cfg.exclusive    = HEIGHT;
-    cfg.margin_top   = 8;
-    cfg.margin_left  = 12;
-    cfg.margin_right = 12;
+    cfg.margin_top    = g.bottom ? 0 : g.edge;
+    cfg.margin_bottom = g.bottom ? g.edge : 0;
+    cfg.margin_left  = g.side;
+    cfg.margin_right = g.side;
     cfg.ns           = "eclipse-bar";
+    cfg.paced        = true; // the visualizer: never more frames than the screen shows
     cfg.output       = o;
     m_surface        = std::make_unique<LayerSurface>(c, cfg);
 
@@ -84,13 +95,28 @@ Bar::Bar(Client& c, Output* o, BarState& st) : m_client(c), m_output(o), m_state
     m_surface->on_motion = [this](double x, double) {
         const Piece* before = at(m_hover_x);
         m_hover_x           = x;
-        if (at(x) != before) m_surface->request_redraw();
+        const Piece* now    = at(x);
+        if (now != before) {
+            m_surface->request_redraw();
+            if (m_state.tooltip) m_state.tooltip(m_output, now ? (int)(now->x + now->w / 2) : 0, now ? now->tip : "");
+        }
     };
     m_surface->on_leave = [this] {
+        if (m_state.tooltip) m_state.tooltip(m_output, 0, "");
         m_hover_x = -1;
         m_surface->request_redraw();
     };
-    m_surface->on_click  = [this](uint32_t b, double x, double) { click(b, x); };
+    // Visualizer frames come thirty times a second: send only that small patch, not the bar
+    m_surface->damage_hint = [this](int, int h, double& x, double& y, double& dw, double& dh) {
+        const Piece* v = m_viz_only && !m_full ? viz_piece() : nullptr;
+        if (!v) return false;
+        x = v->x, y = 0, dw = v->w, dh = h;
+        return true;
+    };
+    m_surface->on_click  = [this](uint32_t b, double x, double) {
+        if (m_state.tooltip) m_state.tooltip(m_output, 0, ""); // a click answers the question the tooltip was for
+        click(b, x);
+    };
     m_surface->on_scroll = [this](int dir, double x, double) { scroll(dir, x); };
 }
 
@@ -204,6 +230,57 @@ std::vector<Bar::Piece> Bar::build(const std::string& names) {
             snprintf(mem, sizeof mem, "%.1fG", s.mem_used);
             add(Hit::Mem, ICON_MEM, theme::mauve, mem);
         } else if (name == "power") add(Hit::Power, ICON_POWER, theme::red);
+        else if (name == "taskbar") {
+            if (!s.taskbar) continue;
+            for (auto& e : s.taskbar->entries(m_output->name)) {
+                Piece p;
+                p.hit    = Hit::Task;
+                p.window = e.address;
+                p.image  = e.icon;
+                p.active = e.active;
+                p.dim    = e.minimised;
+                p.tip    = (e.title.empty() ? std::string("Window") : e.title) + (e.minimised ? "  (minimised: click to bring back)" : "");
+                if (!p.image) p.icon = ICON_APP, p.icon_color = theme::subtext;
+                out.push_back(p);
+            }
+        } else if (name == "visualizer") {
+            if (!s.viz || !s.viz->running()) continue; // only while music plays
+            Piece p;
+            p.hit = Hit::Viz;
+            out.push_back(p);
+        } else if (name == "keyboard") {
+            if (!s.hypr || s.hypr->layouts.empty()) continue;
+            const int   i    = std::clamp(s.hypr->layout_index, 0, (int)s.hypr->layouts.size() - 1);
+            std::string code = s.hypr->layouts[i];
+            for (auto& ch : code) ch = (char)toupper((unsigned char)ch);
+            add(Hit::Layout, ICON_KEYBOARD, theme::subtext, code);
+        } else if (name == "privacy") { // only while something is recording
+            std::string icons;
+            auto        put = [&](const char* g) { icons += (icons.empty() ? "" : "  ") + std::string(g); };
+            if (!s.privacy.mic.empty()) put(icon::mic);
+            if (!s.privacy.camera.empty() || !s.camera_apps.empty()) put(icon::video);
+            if (s.privacy.screen) put(icon::monitor);
+            if (!icons.empty()) add(Hit::Privacy, icons, theme::red);
+        } else if (name == "weather") {
+            if (s.weather.ok) add(Hit::Weather, weather::icon(s.weather.code, s.weather.day), theme::yellow, std::to_string(s.weather.temp) + "°");
+            else if (!s.weather_problem.empty()) add(Hit::Weather, weather::icon(3, true), theme::overlay0);
+        } else if (name == "awake") {
+            add(Hit::Awake, s.awake ? ICON_COFFEE : ICON_COFFEE_OFF, s.awake ? theme::peach : theme::subtext)->tip =
+                s.awake ? "Staying awake: the screen won't lock or turn off. Click to stop" : "Click to stay awake (no locking or screen-off)";
+        } else if (name == "tray") {
+            if (!s.tray) continue;
+            const auto& items = s.tray->items();
+            for (size_t i = 0; i < items.size(); i++) {
+                if (!items[i]->visible()) continue;
+                Piece p;
+                p.hit   = Hit::Tray;
+                p.tray  = (int)i;
+                p.image = items[i]->icon;
+                p.tip   = items[i]->title;
+                if (!p.image) p.icon = ICON_APP, p.icon_color = theme::subtext;
+                out.push_back(p);
+            }
+        }
         else {
             static std::string warned;
             if (warned.find(" " + name + " ") == std::string::npos) {
@@ -212,7 +289,103 @@ std::vector<Bar::Piece> Bar::build(const std::string& names) {
             }
         }
     }
+    for (auto& p : out)
+        if (p.tip.empty()) p.tip = tip_for(p);
     return out;
+}
+
+std::string Bar::tip_for(const Piece& p) const {
+    const auto& s = m_state;
+    auto pct      = [](int v) { return std::to_string(v) + "%"; };
+    auto hm       = [](long min) { return min >= 60 ? std::to_string(min / 60) + " h " + std::to_string(min % 60) + " min" : std::to_string(min) + " min"; };
+    switch (p.hit) {
+        case Hit::Claude: return "Claude Code  (SUPER + A)";
+        case Hit::Logo: return "Apps  ·  right-click: Settings";
+        case Hit::Search: return "Search apps, windows, sums  (tap SUPER)";
+        case Hit::Wallpaper: return "Change the wallpaper";
+        case Hit::Title: return s.hypr ? s.hypr->active_title : ""; // the whole of it, when the bar cuts it short
+        case Hit::Workspace: {
+            int n = 0;
+            if (s.hypr)
+                for (auto& w : s.hypr->workspaces)
+                    if (w.id == p.ws) n = w.windows;
+            return "Workspace " + std::to_string(p.ws) + (n ? "  ·  " + std::to_string(n) + (n == 1 ? " window" : " windows") : "  ·  empty");
+        }
+        case Hit::Clock: {
+            char   buf[64];
+            time_t t = time(nullptr);
+            tm     lt;
+            localtime_r(&t, &lt);
+            strftime(buf, sizeof buf, "%A %d %B %Y  ·  click: calendar", &lt);
+            return buf;
+        }
+        case Hit::Media:
+            if (!s.media.ok) return "Nothing is playing";
+            return (s.media.artist.empty() ? "" : s.media.artist + " – ") + (s.media.title.empty() ? "Unknown track" : s.media.title) +
+                   "  ·  " + s.media.name + "  ·  scroll: next / previous";
+        case Hit::Notifications:
+            if (!s.notes) return "";
+            if (s.notes->dnd()) return "Do Not Disturb is on  ·  right-click turns it off";
+            if (s.notes->unread()) return std::to_string(s.notes->unread()) + " new  ·  right-click: Do Not Disturb";
+            return "Notifications  ·  right-click: Do Not Disturb";
+        case Hit::Clipboard: return "Clipboard history  (SUPER + V)";
+        case Hit::Net:
+            if (!s.net.up) return "Not connected  ·  click: Wi-Fi networks";
+            if (s.net.wireless) return "Wi-Fi: " + (s.net.name.empty() ? s.net.iface : s.net.name) + "  ·  signal " + pct(s.net.signal) +
+                                       "  ·  right-click: more settings";
+            return "Wired: " + (s.net.name.empty() ? s.net.iface : s.net.name);
+        case Hit::Bluetooth:
+            if (!s.bt.powered) return "Bluetooth is off  ·  right-click turns it on";
+            return std::string("Bluetooth is on") +
+                   (s.bt.connected ? "  ·  " + std::to_string(s.bt.connected) + " connected" : "") + "  ·  right-click turns it off";
+        case Hit::Volume:
+            if (s.vol.muted) return "Muted  ·  right-click to unmute";
+            return "Volume " + pct(s.vol.percent) + "  ·  scroll to change, right-click to mute";
+        case Hit::Brightness: return "Screen brightness " + pct(s.bright.percent) + "  ·  scroll to change";
+        case Hit::Battery: {
+            const auto& b = s.bat;
+            std::string t = pct(b.percent);
+            if (b.charging) t += b.minutes ? "  ·  full in about " + hm(b.minutes) : "  ·  charging";
+            else if (b.plugged) t += "  ·  plugged in";
+            else if (b.minutes) t += "  ·  about " + hm(b.minutes) + " left";
+            return t + "  ·  click: power modes";
+        }
+        case Hit::Cpu: return "Processor " + pct(s.cpu) + " busy  ·  click: system monitor";
+        case Hit::Mem: {
+            char buf[96];
+            snprintf(buf, sizeof buf, "Memory: %.1f of %.1f GB in use  ·  click: system monitor", s.mem_used, s.mem_total);
+            return buf;
+        }
+        case Hit::Power: return "Lock, log out, suspend, restart, shut down";
+        case Hit::Privacy: {
+            auto list = [](const std::vector<std::string>& v) {
+                std::string t;
+                for (auto& x : v) t += (t.empty() ? "" : ", ") + x;
+                return t;
+            };
+            std::vector<std::string> cams = s.camera_apps;
+            for (auto& v : s.privacy.video_apps)
+                if (std::find(cams.begin(), cams.end(), v) == cams.end()) cams.push_back(v);
+            std::string t;
+            if (!s.privacy.mic.empty()) t += "Microphone: " + list(s.privacy.mic);
+            if (!s.privacy.camera.empty() || !s.camera_apps.empty())
+                t += (t.empty() ? "" : "  ·  ") + std::string("Camera") + (cams.empty() ? "" : ": " + list(cams));
+            if (s.privacy.screen) t += (t.empty() ? "" : "  ·  ") + std::string("Screen shared") + (s.privacy.video_apps.empty() ? "" : " with " + list(s.privacy.video_apps));
+            return t + "  ·  click: sound";
+        }
+        case Hit::Weather: {
+            if (!s.weather.ok) return s.weather_problem;
+            const auto& w = s.weather;
+            std::string t = std::string(weather::describe(w.code)) + "  ·  " + std::to_string(w.temp) + w.unit;
+            if (w.feels != w.temp) t += ", feels like " + std::to_string(w.feels) + "°";
+            if (!w.days.empty()) t += "  ·  today " + std::to_string(w.days[0].hi) + "° / " + std::to_string(w.days[0].lo) + "°";
+            return t + "  ·  " + w.place + "  ·  click: forecast";
+        }
+        case Hit::Layout:
+            if (!s.hypr) return "";
+            return "Keyboard: " + s.hypr->layout_name + (s.hypr->layouts.size() > 1 ? "  ·  click: next layout" : "");
+        default: return "";
+    }
 }
 
 void Bar::set_label_width(Piece& p, int lw) {
@@ -229,6 +402,14 @@ void Bar::measure(Piece& p) {
         p.w       = p.ws_active ? std::max(34, w + 22) : std::max(24, w + 14);
         return;
     }
+    if (p.hit == Hit::Tray || p.hit == Hit::Task) {
+        p.w = TRAY_ICON + (p.hit == Hit::Task ? 14 : 10);
+        return;
+    }
+    if (p.hit == Hit::Viz) {
+        p.w = VIZ_BARS * (VIZ_W + VIZ_GAP) - VIZ_GAP + 16;
+        return;
+    }
     p.icon_w = 0;
     if (!p.icon.empty()) draw::measure(p.icon, {theme::font_big}, p.icon_w, h);
     int lw = 0;
@@ -239,6 +420,17 @@ void Bar::measure(Piece& p) {
 
 void Bar::paint(cairo_t* cr, const Piece& p, double cy) {
     bool hovered = m_hover_x >= p.x && m_hover_x < p.x + p.w;
+    if (p.hit == Hit::Viz) { // pairs of cava's bars, mirrored round the middle line
+        if (!m_state.viz) return;
+        const auto&  lv = m_state.viz->levels();
+        const double h  = PILL_H - 4;
+        for (int i = 0; i < VIZ_BARS; i++) {
+            const int    a = lv.size() >= (size_t)(2 * i + 2) ? (lv[2 * i] + lv[2 * i + 1]) / 2 : 0;
+            const double bh = std::max(2.0, h * a / 255.0);
+            draw::fill_rounded(cr, p.x + 8 + i * (VIZ_W + VIZ_GAP), cy - bh / 2, VIZ_W, bh, 1.5, theme::fade(theme::teal, 0.9));
+        }
+        return;
+    }
 
     if (p.hit == Hit::Workspace) {
         draw::TextOpts o{p.ws_active ? theme::font_bold : theme::font};
@@ -257,6 +449,26 @@ void Bar::paint(cairo_t* cr, const Piece& p, double cy) {
 
     const bool clickable = p.hit != Hit::Title;
     if (hovered && clickable) draw::fill_rounded(cr, p.x, cy - PILL_H / 2, p.w, PILL_H, 7, theme::surface0);
+    if (p.hit == Hit::Task) { // the focused window: a short line under it; minimised ones: faded
+        if (p.active) draw::fill_rounded(cr, p.x + p.w / 2 - 6, cy + 9, 12, 2.5, 1.25, theme::lavender);
+    }
+    if (p.hit == Hit::Tray || p.hit == Hit::Task) {
+        const double alpha = p.dim ? 0.4 : 1.0;
+        if (p.image) {
+            const double k = (double)TRAY_ICON / cairo_image_surface_get_width(p.image);
+            cairo_save(cr);
+            cairo_translate(cr, std::round(p.x + (p.w - TRAY_ICON) / 2), std::round(cy - TRAY_ICON / 2.0));
+            cairo_scale(cr, k, k);
+            cairo_set_source_surface(cr, p.image, 0, 0);
+            cairo_paint_with_alpha(cr, alpha);
+            cairo_restore(cr);
+        } else {
+            int tw, th;
+            draw::measure(p.icon, {theme::font_big}, tw, th);
+            draw::text_vcenter(cr, p.x + (p.w - tw) / 2.0, cy, p.icon, {theme::font_big, theme::fade(p.icon_color, alpha)});
+        }
+        return;
+    }
     double x = p.x + (p.hit == Hit::Title ? 0 : 10);
     if (!p.icon.empty()) {
         draw::text_vcenter(cr, x, cy, p.icon, {theme::font_big, p.icon_color});
@@ -266,20 +478,45 @@ void Bar::paint(cairo_t* cr, const Piece& p, double cy) {
         draw::text_vcenter(cr, x, cy, p.label, {p.bold ? theme::font_bold : theme::font, p.label_color, p.label_w});
 }
 
+const Bar::Piece* Bar::viz_piece() const {
+    for (auto& p : m_pieces)
+        if (p.hit == Hit::Viz) return &p;
+    return nullptr;
+}
+
+void Bar::redraw_visualizer() {
+    if (!viz_piece()) {
+        if (m_state.viz && m_state.viz->running()) redraw(); // it just started: make room for it
+        return;
+    }
+    if (!m_full) m_viz_only = true;
+    m_surface->request_redraw();
+}
+
 void Bar::draw(cairo_t* cr, int w, int h) {
     const double cy = h / 2.0;
+    if (m_viz_only && !m_full) { // a visualizer frame: only its patch (the surface clips to it)
+        m_viz_only = false;
+        if (const Piece* v = viz_piece()) { // the surface has already clipped to this patch (and a pixel round it)
+            draw::fill_rounded(cr, 0, 0, w, h, bar_geometry().radius, theme::panel());
+            paint(cr, *v, cy);
+            return;
+        }
+    }
+    m_full = false, m_viz_only = false;
 
     // background
-    draw::fill_rounded(cr, 0, 0, w, h, 10, theme::hex(0x1e1e2e, 0.92));
-    draw::rounded_rect(cr, 0.5, 0.5, w - 1, h - 1, 10);
-    draw::color(cr, theme::hex(0x313244, 0.9));
+    const double radius = bar_geometry().radius;
+    draw::fill_rounded(cr, 0, 0, w, h, radius, theme::panel());
+    draw::rounded_rect(cr, 0.5, 0.5, w - 1, h - 1, radius);
+    draw::color(cr, theme::fade(theme::surface0, 0.9));
     cairo_set_line_width(cr, 1);
     cairo_stroke(cr);
 
     auto& cfg    = config();
-    auto  left   = build(cfg.bar_left);
-    auto  center = build(cfg.bar_center);
-    auto  right  = build(cfg.bar_right);
+    auto  left   = build(cfg.bar_widgets("left", m_output->name));
+    auto  center = build(cfg.bar_widgets("center", m_output->name));
+    auto  right  = build(cfg.bar_widgets("right", m_output->name));
     for (auto* v : {&left, &center, &right})
         for (auto& p : *v) measure(p);
 
@@ -346,9 +583,11 @@ void Bar::draw(cairo_t* cr, int w, int h) {
 
 // ------------------------------------------------------------------ input
 // Open one of eclipse-launch's panels, dropped down under this widget.
-void Bar::open_panel(const char* panel, const Piece& p) {
-    int x = 12 + (int)(p.x + p.w / 2); // the bar sits 12 px in from the screen edge
-    util::spawn(config().launcher + " " + panel + " --at " + std::to_string(x) + " --output '" + m_output->name + "'");
+void Bar::open_panel(const char* panel, const Piece& p, const std::vector<std::string>& more) {
+    int x = bar_geometry().side + (int)(p.x + p.w / 2); // the bar sits this far in from the screen edge
+    std::vector<std::string> args{panel, "--at", std::to_string(x), "--output", m_output->name};
+    args.insert(args.end(), more.begin(), more.end());
+    if (m_state.launch) m_state.launch(args);
 }
 
 // Left click opens a panel for almost everything (like Noctalia); right and middle
@@ -360,9 +599,11 @@ void Bar::click(uint32_t button, double x) {
     auto& s    = m_state;
     bool  left = button == BTN_LEFT;
     switch (p->hit) {
-        case Hit::Claude: util::spawn(cfg.claude); break;
+        case Hit::Claude: open_claude(); break;
         case Hit::Logo: open_panel(button == BTN_RIGHT ? "--settings" : "--apps", *p); break;
-        case Hit::Search: util::spawn(cfg.launcher); break;
+        case Hit::Search:
+            if (s.launch) s.launch({});
+            break;
         case Hit::Wallpaper: open_panel("--wallpaper", *p); break;
         case Hit::Workspace:
             if (s.hypr) s.hypr->focus_workspace(p->ws);
@@ -390,26 +631,48 @@ void Bar::click(uint32_t button, double x) {
             break;
         case Hit::Bluetooth:
             if (button == BTN_RIGHT && s.status) {
-                s.status->bluetooth_toggle();
-                s.bt = s.status->bluetooth();
-                m_surface->request_redraw();
+                s.status->bluetooth_toggle(); // BlueZ announces the change; the bar and the popup follow that
             } else {
                 open_panel("--bluetooth", *p);
             }
             break;
         case Hit::Volume:
             if (left) open_panel("--audio", *p);
-            else if (s.sys) { // right click: mute
-                s.sys->toggle_mute();
-                s.vol = s.sys->volume();
-                m_surface->request_redraw();
-            }
+            else if (s.audio) s.audio->toggle_mute(Audio::Kind::Output); // right click: mute (the bar redraws on the change)
             break;
         case Hit::Brightness: open_panel("--brightness", *p); break;
         case Hit::Battery: open_panel("--battery", *p); break;
         case Hit::Cpu:
         case Hit::Mem: util::spawn(cfg.system_mon); break;
         case Hit::Power: open_panel("--power", *p); break;
+        case Hit::Task:
+            if (!s.taskbar) break;
+            if (button == BTN_RIGHT) s.taskbar->toggle_minimise(p->window);
+            else if (button == BTN_MIDDLE) s.taskbar->close(p->window);
+            else s.taskbar->click(p->window);
+            break;
+        case Hit::Awake:
+            if (s.toggle_awake) s.toggle_awake();
+            break;
+        case Hit::Privacy: open_panel("--audio", *p); break;
+        case Hit::Weather: open_panel("--weather", *p); break;
+        case Hit::Layout:
+            if (s.hypr) s.hypr->next_layout();
+            break;
+        case Hit::Tray: {
+            if (!s.tray || p->tray < 0 || p->tray >= (int)s.tray->items().size()) break;
+            const Tray::Item& it = *s.tray->items()[p->tray];
+            const auto g = bar_geometry();
+            const int  sx = g.side + (int)(p->x + p->w / 2), sy = g.outer();
+            auto menu = [&] { // the app's own menu, shown as one of our panels; or let the app try
+                if (!it.menu.empty()) open_panel("--tray-menu", *p, {"--service", it.service, "--menu", it.menu});
+                else s.tray->context_menu(it, sx, sy);
+            };
+            if (button == BTN_MIDDLE) s.tray->secondary(it, sx, sy);
+            else if (button == BTN_RIGHT || (it.menu_only && !it.menu.empty())) menu();
+            else s.tray->activate(it, sx, sy);
+            break;
+        }
         default: break;
     }
 }
@@ -418,19 +681,20 @@ void Bar::scroll(int dir, double x) {
     const Piece* p = at(x);
     if (!p) return;
     auto& s = m_state;
-    if (p->hit == Hit::Volume && s.sys) {
-        s.sys->change_volume(dir > 0 ? -5 : 5);
-        s.vol = s.sys->volume();
+    if (p->hit == Hit::Volume && s.audio) {
+        const int step = std::max(1, config().volume_step);
+        s.audio->change_volume(Audio::Kind::Output, dir > 0 ? -step : step); // applied at once; the bar redraws on the change
         if (!s.vol.muted) play_volume_sound();
-        m_surface->request_redraw();
-    } else if (p->hit == Hit::Brightness && s.sys) {
-        s.sys->change_brightness(dir > 0 ? -5 : 5);
-        s.bright = s.sys->brightness();
+    } else if (p->hit == Hit::Brightness && s.status) {
+        backlight::set(s.status->system_bus(), std::max(1, backlight::read().percent + (dir > 0 ? -5 : 5)));
+        s.bright = backlight::read();
         m_surface->request_redraw();
     } else if (p->hit == Hit::Media && s.status && s.media.ok) {
         s.status->media_command(s.media.player, dir > 0 ? "Next" : "Previous");
         s.media = s.status->media();
         m_surface->request_redraw();
+    } else if (p->hit == Hit::Tray && s.tray && p->tray >= 0 && p->tray < (int)s.tray->items().size()) {
+        s.tray->scroll(*s.tray->items()[p->tray], dir > 0 ? -1 : 1);
     } else if (p->hit == Hit::Workspace && s.hypr) {
         s.hypr->request(std::string("dispatch hl.dsp.focus({ workspace = \"") + (dir > 0 ? "e+1" : "e-1") + "\" })");
     }

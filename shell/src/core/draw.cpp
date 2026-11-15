@@ -26,7 +26,20 @@ cairo_t* scratch() {
 
 PangoLayout* layout_for(cairo_t* cr, const std::string& s, const TextOpts& o) {
     PangoLayout* l = pango_cairo_create_layout(cr);
-    pango_layout_set_font_description(l, font_desc(o.font));
+    if (o.px > 0) {
+        PangoFontDescription* d = pango_font_description_copy_static(font_desc(o.font));
+        pango_font_description_set_absolute_size(d, o.px * PANGO_SCALE);
+        pango_layout_set_font_description(l, d);
+        pango_font_description_free(d);
+    } else {
+        pango_layout_set_font_description(l, font_desc(o.font));
+    }
+    if (o.spacing != 0) {
+        PangoAttrList* attrs = pango_attr_list_new();
+        pango_attr_list_insert(attrs, pango_attr_letter_spacing_new((int)(o.spacing * PANGO_SCALE)));
+        pango_layout_set_attributes(l, attrs);
+        pango_attr_list_unref(attrs);
+    }
     if (o.markup) pango_layout_set_markup(l, s.c_str(), -1);
     else pango_layout_set_text(l, s.c_str(), -1);
     if (o.max_width > 0) {

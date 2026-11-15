@@ -1,0 +1,12 @@
+{
+  "mode": "startup",
+  "name": "eclipsed",
+  "command": [
+    "~/.local/bin/eclipsed"
+  ],
+  "first_surface_ms": 136.4,
+  "cpu_ms_after_settle": 120,
+  "settle_seconds": 4.0,
+  "pss_mb_after_settle": 10.9,
+  "pid": 37031
+}

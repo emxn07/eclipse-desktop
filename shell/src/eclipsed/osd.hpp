@@ -12,6 +12,7 @@ class Osd {
     ~Osd();
     int  fd() const { return m_timer; }
     void show(const char* icon, int percent, bool dimmed); // dimmed: muted
+    void show_text(const char* icon, const std::string& text, bool dimmed); // "Wi-Fi off": a word instead of a level
     void on_timer();                                        // call when fd() is readable
     void collect() { m_dead.reset(); }                      // free a hidden surface; once per loop
 
@@ -24,4 +25,5 @@ class Osd {
     const char*                   m_icon    = "";
     int                           m_percent = 0;
     bool                          m_dimmed  = false;
+    std::string                   m_text;   // set: show this instead of the level
 };

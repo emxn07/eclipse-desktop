@@ -1,0 +1,12 @@
+{
+  "mode": "startup",
+  "name": "noctalia",
+  "command": [
+    "noctalia"
+  ],
+  "first_surface_ms": 843.5,
+  "cpu_ms_after_settle": 1020,
+  "settle_seconds": 8.0,
+  "pss_mb_after_settle": 111.4,
+  "pid": 20877
+}

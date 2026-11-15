@@ -59,6 +59,11 @@ inline constexpr const char* cog         = "\U000F0493";
 inline constexpr const char* tune        = "\U000F062E";
 inline constexpr const char* pencil      = "\U000F03EB";
 inline constexpr const char* keyboard    = "\U000F030C";
+inline constexpr const char* mouse       = "\U000F037D";
+inline constexpr const char* gamepad     = "\U000F0297";
+inline constexpr const char* phone       = "\U000F011C";
+inline constexpr const char* heart_pulse = "\U000F05F6";
+inline constexpr const char* video       = "\U000F0567";
 inline constexpr const char* calendar    = "\U000F0E17";
 inline constexpr const char* clock       = "\U000F0150";
 inline constexpr const char* left        = "\U000F0141";
@@ -68,8 +73,8 @@ inline constexpr const char* help        = "\U000F0625";
 inline constexpr const char* dock_top    = "\U000F1513";
 inline constexpr const char* palette     = "\U000F03D8";
 inline constexpr const char* file_edit   = "\U000F0DC9";
-inline constexpr const char* dock        = "\U000F10A9"; // md-dock_bottom
-inline constexpr const char* pin         = "\U000F0403";
 inline constexpr const char* app         = "\U000F08C6";
+inline constexpr const char* calculator  = "\U000F00EC"; // md-calculator
+inline constexpr const char* window      = "\U000F05AF"; // md-window_maximize
 
 } // namespace icon

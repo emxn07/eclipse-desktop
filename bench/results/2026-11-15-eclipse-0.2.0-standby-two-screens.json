@@ -1,0 +1,31 @@
+{
+  "mode": "idle",
+  "name": "eclipse-launch",
+  "processes": [
+    "66524:eclipse-launch"
+  ],
+  "threads": 2,
+  "seconds": 10.0,
+  "rss_mb": 21.3,
+  "pss_mb": 7.5,
+  "uss_mb": 5.0,
+  "pss_anon_mb": 4.1,
+  "pss_file_mb": 3.3,
+  "pss_shmem_mb": 0.0,
+  "swap_mb": 0.0,
+  "pss_min_max_mb": [
+    7.5,
+    7.5
+  ],
+  "cpu_ms": 0,
+  "cpu_percent_of_one_core": 0.0,
+  "wakeups_per_second": 0.0,
+  "environment": {
+    "hyprland": "0.57.2",
+    "kernel": "7.3.4-arch1-1",
+    "monitors": [
+      "eDP-1 1920x1200@60 scale 1",
+      "HDMI-A-1 2560x1440@75 scale 1"
+    ]
+  }
+}

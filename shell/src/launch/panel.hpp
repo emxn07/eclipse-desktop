@@ -1,17 +1,20 @@
 #pragma once
 #include <functional>
+#include <memory>
 #include <string>
 #include <vector>
 
 #include "apps.hpp"
+#include "audio.hpp"
 #include "status.hpp"
+#include "wifi.hpp"
 #include "theme.hpp"
 
 // Everything eclipse-launch can show. The launcher is one; the rest are the panels
 // that drop down from the bar.
 enum class Mode {
     Apps, Power, Wallpaper, Notifications, Wifi, Bluetooth, Audio, Brightness,
-    Battery, Media, Calendar, Clipboard, Settings, Keys, Dock
+    Battery, Media, Calendar, Clipboard, Settings, Keys, TrayMenu, Windows, Weather
 };
 
 enum class Kind {
@@ -20,6 +23,7 @@ enum class Kind {
     Slider,  // 0-100: Left/Right, scroll, or click on the track
     Header,  // a small section title
     Info,    // text that can't be selected
+    Cover,   // album art with the title beside it (media); Enter runs it like an action
 };
 
 struct Item {
@@ -27,6 +31,7 @@ struct Item {
     std::string  title, subtitle;
     const char*  icon       = nullptr;
     theme::Color icon_color = theme::subtext;
+    std::string  app_icon;                // launcher: the app's own icon (its desktop file's Icon=)
 
     std::string           command;    // Action: run this in the background, then close
     std::string           history_id; // launcher: counts launches so favourites rise
@@ -40,6 +45,14 @@ struct Item {
     std::function<void()>    done;        // after a slider stops moving (e.g. play the volume sound)
 
     std::function<void()> remove;         // Delete key (clipboard entries)
+    std::function<bool()> run_ctrl;       // Ctrl + Enter: the other way of doing it (wallpaper: just this screen)
+    std::string           picture;        // a grid of thumbnails instead of rows (wallpapers): the file
+    bool                  current = false; // picture grid: this one is in use
+    bool                  after_close = false; // run `run` only once our panel is gone (focusing a window: Hyprland
+                                               // gives focus back to the old window when an exclusive panel closes)
+    std::string           cover;           // Cover rows: the picture (a local file once fetched)
+    std::string           note;            // Cover rows: a third, smaller line
+    bool faded = false;                   // Info: drawn dim (a menu entry that is switched off)
 
     bool selectable() const { return kind != Kind::Header && kind != Kind::Info; }
 };
@@ -60,11 +73,24 @@ const std::vector<ModeInfo>& all_modes();
 struct Panel {
     Mode        mode = Mode::Apps;
     std::string query;
+    std::string output;       // the screen we were opened on (--output), if we know
     std::string pw_ssid;      // Wi-Fi: typing this network's password
     int         cal_offset = 0; // Calendar: months away from this one
+    std::string menu_service, menu_path; // TrayMenu: whose menu (bus name, object)
+    std::vector<int> menu_stack;         // TrayMenu: the submenus we have walked into
     Status      status;
+    Audio       audio;        // connected only while the Sound panel is in use
+    std::unique_ptr<Wifi> wifi; // made when the Wi-Fi panel first needs it
+    bool        bt_search = false; // Bluetooth: looking for new devices
+    int         recheck_ms = 0; // rows are waiting on something (a scan, Bluetooth waking up): build them again after this long
+    bool        audio_changed = false; // PipeWire reported a change; rebuild the rows when convenient
     History     history;
     std::vector<App> apps;
+    struct OpenWindow {
+        std::string address, title, cls, workspace; // workspace: its name; "special:minimized" while minimised
+    };
+    std::vector<OpenWindow> windows;        // asked of Hyprland the first time the search needs them
+    bool                    windows_read = false;
     std::vector<Item> items;  // the current mode's rows, before filtering
     bool        running = true;
     bool        changed = true; // rows need rebuilding
@@ -73,6 +99,9 @@ struct Panel {
     void rebuild() { changed = true; }
 };
 
+// Every installed app plus Eclipse's own entries (Settings, Wi-Fi...), as the launcher lists them.
+std::vector<App> launcher_apps();
+
 // Rows for the current mode (reads system state).
 std::vector<Item> build_items(Panel& p);
 // What to show given the search text.
@@ -80,4 +109,4 @@ std::vector<Item> filter_items(Panel& p);
 
 // Small helpers shared by the modes
 std::string shell_quote(const std::string& s);
-void        tell_eclipsed(const char* signal); // e.g. "USR1", "RTMIN+2"
+std::string tell_eclipsed(const char* command); // an eclipse-msg command, e.g. "refresh"; returns the reply

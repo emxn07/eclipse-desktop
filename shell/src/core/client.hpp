@@ -8,6 +8,10 @@
 #include <vector>
 
 #include "cursor-shape-v1-client-protocol.h"
+#include "ext-idle-notify-v1-client-protocol.h"
+#include "ext-session-lock-v1-client-protocol.h"
+#include "single-pixel-buffer-v1-client-protocol.h"
+#include "viewporter-client-protocol.h"
 // The protocol names one argument `namespace`, which is a C++ keyword.
 #define namespace namespace_
 #include "wlr-layer-shell-unstable-v1-client-protocol.h"
@@ -32,7 +36,8 @@ class Client {
     Client(const Client&)            = delete;
     Client& operator=(const Client&) = delete;
 
-    bool connect();
+    // need_layer_shell: false for the lock screen, which draws on session-lock surfaces instead
+    bool connect(bool need_layer_shell = true);
     int  fd() const { return wl_display_get_fd(display); }
     int  repeat_fd() const { return m_repeat_fd; }
 
@@ -52,6 +57,10 @@ class Client {
     wl_keyboard*         keyboard      = nullptr;
     wp_cursor_shape_manager_v1* cursor_mgr    = nullptr;
     wp_cursor_shape_device_v1*  cursor_device = nullptr;
+    ext_session_lock_manager_v1* lock_manager = nullptr; // only the lock screen uses it
+    ext_idle_notifier_v1*        idle_notifier = nullptr; // "nobody has touched anything for N minutes"
+    wp_viewporter*                      viewporter   = nullptr; // these two together: a surface of one
+    wp_single_pixel_buffer_manager_v1*  single_pixel = nullptr; // colour, any size, with a 4-byte buffer
 
     std::vector<std::unique_ptr<Output>> outputs;
     std::function<void(Output*)>         on_output_ready;

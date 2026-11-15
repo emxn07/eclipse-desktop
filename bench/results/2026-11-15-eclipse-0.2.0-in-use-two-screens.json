@@ -1,0 +1,31 @@
+{
+  "mode": "idle",
+  "name": "eclipsed",
+  "processes": [
+    "65229:eclipsed"
+  ],
+  "threads": 2,
+  "seconds": 60.2,
+  "rss_mb": 26.2,
+  "pss_mb": 10.0,
+  "uss_mb": 6.6,
+  "pss_anon_mb": 4.8,
+  "pss_file_mb": 4.8,
+  "pss_shmem_mb": 0.3,
+  "swap_mb": 0.0,
+  "pss_min_max_mb": [
+    9.0,
+    10.0
+  ],
+  "cpu_ms": 440,
+  "cpu_percent_of_one_core": 0.731,
+  "wakeups_per_second": 18.89,
+  "environment": {
+    "hyprland": "0.57.2",
+    "kernel": "7.3.4-arch1-1",
+    "monitors": [
+      "eDP-1 1920x1200@60 scale 1",
+      "HDMI-A-1 2560x1440@75 scale 1"
+    ]
+  }
+}

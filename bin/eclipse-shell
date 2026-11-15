@@ -1,0 +1,40 @@
+#!/bin/sh
+# eclipse-shell: runs eclipsed, and starts it again if it crashes.
+#
+# Hyprland starts this instead of eclipsed itself (dots/hypr/conf/autostart.lua). If eclipsed
+# crashes, the bar, wallpaper and notifications come back a second later and a notification
+# says so. It stops when eclipsed exits on purpose (eclipse-msg quit, eclipse-switch, the
+# session ending), and gives up if eclipsed crashes more than 5 times in a minute.
+#
+# What eclipsed printed is kept in ~/.local/state/eclipse/eclipsed.log (this run) and
+# eclipsed.log.old (the run before, e.g. the one that crashed).
+
+state="${XDG_STATE_HOME:-$HOME/.local/state}/eclipse"
+mkdir -p "$state"
+log="$state/eclipsed.log"
+here="$(dirname "$(readlink -f "$0")")"
+daemon="$here/eclipsed"
+[ -x "$daemon" ] || daemon=eclipsed
+
+crashes=0
+since=$(date +%s)
+while :; do
+    [ -f "$log" ] && mv -f "$log" "$log.old"
+    "$daemon" 2>"$log"
+    status=$?
+    [ "$status" -eq 0 ] && exit 0                                  # quit on purpose
+    [ -S "${XDG_RUNTIME_DIR:-/tmp}/${WAYLAND_DISPLAY:-wayland-0}" ] ||
+        [ -S "${WAYLAND_DISPLAY:-/nonexistent}" ] || exit 0           # the desktop itself has gone
+
+    now=$(date +%s)
+    if [ $((now - since)) -gt 60 ]; then crashes=0; since=$now; fi
+    crashes=$((crashes + 1))
+    if [ "$crashes" -gt 5 ]; then
+        notify-send -u critical -a Eclipse "Eclipse keeps crashing" \
+            "It has stopped restarting it. What happened is in $log.old" 2>/dev/null
+        exit 1
+    fi
+    sleep 1
+    ECLIPSE_RESTARTED="$status" # eclipsed sees this and says it was restarted
+    export ECLIPSE_RESTARTED
+done

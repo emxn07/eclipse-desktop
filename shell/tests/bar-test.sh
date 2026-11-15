@@ -1,0 +1,98 @@
+#!/usr/bin/env bash
+# Tests showing and hiding the bar (`eclipse-msg bar ...`, SUPER + SHIFT + B), without
+# touching the session you are sitting in.
+#
+# A second Hyprland is started (an ordinary window) and a separate eclipsed runs inside it
+# with its own config, runtime and state folders. Hiding must remove the bar's surface and
+# give its space back to windows; showing must bring both back.
+#
+#   bar-test.sh <build>      (the folder holding eclipsed and eclipse-msg)
+set -u
+build="$(cd "${1:?usage: bar-test.sh <build>}" && pwd)"
+work="$(mktemp -d)"
+fails=0
+ok()   { printf '  \033[32mok\033[0m    %s\n' "$*"; }
+bad()  { printf '  \033[31mFAIL\033[0m  %s\n' "$*"; fails=$((fails + 1)); }
+check() { if eval "$2"; then ok "$1"; else bad "$1"; fi; }
+command -v Hyprland >/dev/null && [ -n "${WAYLAND_DISPLAY:-}" ] || { echo "bar-test: needs Hyprland and a Wayland session"; exit 77; }
+
+real_runtime="$XDG_RUNTIME_DIR"
+cat > "$work/hypr.lua" <<'LUA'
+hl.config({
+    misc = { disable_hyprland_logo = true, disable_splash_rendering = true },
+    animations = { enabled = false },
+})
+LUA
+before_inst="$(ls "$real_runtime/hypr" 2>/dev/null)"
+before_sock="$(ls "$real_runtime" | grep -E '^wayland-[0-9]+$')"
+timeout 60 Hyprland --config "$work/hypr.lua" > "$work/hypr.log" 2>&1 &
+hypr_pid=$!
+daemon=""
+cleanup() { [ -n "$daemon" ] && kill "$daemon" 2>/dev/null; kill "$hypr_pid" 2>/dev/null; rm -rf "$work"; }
+trap cleanup EXIT
+sig="" sock=""
+for _ in $(seq 100); do
+    sig="$(comm -13 <(echo "$before_inst") <(ls "$real_runtime/hypr") | head -1)"
+    sock="$(comm -13 <(echo "$before_sock") <(ls "$real_runtime" | grep -E '^wayland-[0-9]+$') | head -1)"
+    [ -n "$sig" ] && [ -n "$sock" ] && [ -S "$real_runtime/hypr/$sig/.socket.sock" ] && break
+    sleep 0.1
+done
+[ -n "$sig" ] && [ -n "$sock" ] || { echo "bar-test: the test compositor didn't start"; exit 1; }
+
+mkdir -p "$work/bin" "$work/run" "$work/config/eclipse" "$work/state"
+ln -s "$real_runtime/hypr" "$work/run/hypr"
+cp "$build/eclipsed" "$work/bin/eclipsed"
+cat > "$work/config/eclipse/eclipse.conf" <<'CONF'
+wallpaper = none
+desk_clock = off
+desk_media = off
+launcher_standby = off
+idle_lock = 0
+idle_screen_off = 0
+idle_suspend = 0
+CONF
+touch "$work/config/eclipse/.welcomed"
+env XDG_RUNTIME_DIR="$work/run" XDG_CONFIG_HOME="$work/config" XDG_STATE_HOME="$work/state" \
+    WAYLAND_DISPLAY="$real_runtime/$sock" HYPRLAND_INSTANCE_SIGNATURE="$sig" "$work/bin/eclipsed" 2> "$work/eclipsed.log" &
+daemon=$!
+msg() { XDG_RUNTIME_DIR="$work/run" "$build/eclipse-msg" "$@"; }
+# How many bar surfaces the test compositor has, and the space reserved at the screen's edges
+bars()     { hyprctl -i "$sig" -j layers | grep -c '"eclipse-bar"'; }
+reserved() { hyprctl -i "$sig" -j monitors | python3 -c 'import json,sys; print(sum(json.load(sys.stdin)[0]["reserved"]))'; }
+wait_for() { for _ in $(seq 30); do eval "$1" && return 0; sleep 0.1; done; return 1; }
+
+echo "bar show / hide (test compositor on $sock)"
+wait_for '[ "$(bars)" -ge 1 ]'
+check "eclipsed draws a bar" '[ "$(bars)" = 1 ]'
+check "which reserves space at the edge" '[ "$(reserved)" -gt 0 ]'
+check "status says shown" '[ "$(msg bar status)" = shown ]'
+
+check "bar hide replies hidden" '[ "$(msg bar hide)" = hidden ]'
+check "the bar surface is gone" 'wait_for "[ \"\$(bars)\" = 0 ]"'
+check "and windows get the space back" 'wait_for "[ \"\$(reserved)\" = 0 ]"'
+check "hiding twice is harmless" '[ "$(msg bar hide)" = hidden ] && [ "$(bars)" = 0 ]'
+
+check "bar toggle brings it back" '[ "$(msg bar toggle)" = shown ]'
+check "one bar again" 'wait_for "[ \"\$(bars)\" = 1 ]"'
+check "space reserved again" 'wait_for "[ \"\$(reserved)\" -gt 0 ]"'
+
+msg bar toggle >/dev/null
+echo "bar_position = bottom" >> "$work/config/eclipse/eclipse.conf"
+msg reload >/dev/null
+check "a config reload while hidden doesn't bring it back" '[ "$(bars)" = 0 ] && [ "$(msg bar status)" = hidden ]'
+msg bar show >/dev/null
+check "shown after the reload, it is one bar" 'wait_for "[ \"\$(bars)\" = 1 ]"'
+screen="$(hyprctl -i "$sig" -j monitors | python3 -c 'import json,sys; print(json.load(sys.stdin)[0]["name"])')"
+echo "bar.$screen = off" >> "$work/config/eclipse/eclipse.conf"
+msg reload >/dev/null
+check "bar.$screen = off: no bar on that screen" 'wait_for "[ \"\$(bars)\" = 0 ]" && [ "$(reserved)" = 0 ]'
+sed -i "/^bar\./d" "$work/config/eclipse/eclipse.conf"
+echo "bar_right.$screen = clock" >> "$work/config/eclipse/eclipse.conf"
+msg reload >/dev/null
+check "a screen with widgets of its own still gets its bar" 'wait_for "[ \"\$(bars)\" = 1 ]"'
+check "bad arguments are refused" 'msg bar sideways 2>&1 | grep -q usage'
+check "eclipsed is still running" 'kill -0 $daemon 2>/dev/null && msg ping'
+
+[ -s "$work/eclipsed.log" ] && grep -v "PipeWire\|notification daemon\|pipewire\|tray" "$work/eclipsed.log" | sed 's/^/  log: /' | head -5
+[ "$fails" -eq 0 ] && echo "all passed" || echo "$fails failed"
+exit "$fails"

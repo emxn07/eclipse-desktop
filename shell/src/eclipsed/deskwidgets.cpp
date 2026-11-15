@@ -1,0 +1,233 @@
+#include "deskwidgets.hpp"
+
+#include <linux/input-event-codes.h>
+#include <unistd.h>
+
+#include <algorithm>
+#include <ctime>
+
+#include "config.hpp"
+#include "draw.hpp"
+#include "icons.hpp"
+#include "image.hpp"
+#include "util.hpp"
+
+namespace {
+
+constexpr int MARGIN = 48;
+
+// A card's place: the same nine positions as the clock, clear of the bar
+void place(LayerSurface::Config& cfg, const std::string& pos) {
+    uint32_t a = 0;
+    if (pos.find("top") != std::string::npos) a |= ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP;
+    if (pos.find("bottom") != std::string::npos) a |= ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM;
+    if (pos.find("left") != std::string::npos) a |= ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT;
+    if (pos.find("right") != std::string::npos) a |= ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT;
+    const auto g      = bar_geometry();
+    cfg.anchor        = a;
+    cfg.exclusive     = -1;
+    cfg.margin_top    = (g.bottom ? 0 : g.outer()) + MARGIN;
+    cfg.margin_bottom = (g.bottom ? g.outer() : 0) + MARGIN;
+    cfg.margin_left = cfg.margin_right = MARGIN;
+    cfg.layer             = ZWLR_LAYER_SHELL_V1_LAYER_BOTTOM;
+    cfg.free_after_upload = true;
+}
+
+void card(cairo_t* cr, int w, int h) {
+    draw::fill_rounded(cr, 0, 0, w, h, 18, theme::panel());
+    draw::rounded_rect(cr, 0.5, 0.5, w - 1, h - 1, 18);
+    draw::color(cr, theme::fade(theme::surface0, 0.9));
+    cairo_set_line_width(cr, 1);
+    cairo_stroke(cr);
+}
+
+// The same cache the media panel fills: art given as a web address is fetched once
+std::string art_file(const std::string& url, bool& waiting) {
+    waiting = false;
+    if (url.rfind("file://", 0) == 0) return url.substr(7);
+    if (url.rfind("https://", 0) != 0 && url.rfind("http://", 0) != 0) return "";
+    const std::string dir = util::env_or("XDG_CACHE_HOME", util::home() + "/.cache") + "/eclipse/art";
+    uint64_t h = 1469598103934665603ull;
+    for (unsigned char c : url) h = (h ^ c) * 1099511628211ull;
+    char name[32];
+    snprintf(name, sizeof name, "/%016llx", (unsigned long long)h);
+    const std::string file = dir + name;
+    if (access(file.c_str(), R_OK) == 0) return file;
+    waiting = true;
+    if (access((file + ".part").c_str(), F_OK) != 0) {
+        util::spawn("mkdir -p '" + dir + "' && curl -sfL --max-time 15 -o '" + file + ".part' '" + url + "' && mv '" + file + ".part' '" +
+                    file + "' || rm -f '" + file + ".part'");
+    }
+    return "";
+}
+
+} // namespace
+
+// ------------------------------------------------------------------ now playing
+constexpr int MW = 340, MH = 104, ART = 80;
+
+DeskMedia::DeskMedia(Client& c, Output* o, Status* status) : m_client(c), m_output(o), m_status(status) {}
+
+DeskMedia::~DeskMedia() {
+    if (m_art) cairo_surface_destroy(m_art);
+    invalidate();
+}
+
+void DeskMedia::show(const Status::Media& m) {
+    m_media = m;
+    invalidate();
+    if (!m.ok || (m.title.empty() && m.artist.empty())) {
+        m_surface.reset(); // nothing to show: no surface at all
+        return;
+    }
+    const std::string path = art_file(m.art, m_waiting);
+    if (path != m_art_path) {
+        if (m_art) cairo_surface_destroy(m_art);
+        m_art      = nullptr;
+        m_art_path = path;
+        if (!path.empty()) {
+            const int px = ART * std::max(1, m_output ? m_output->scale : 1);
+            if (cairo_surface_t* img = image::load(path, px, px)) {
+                m_art      = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, px, px);
+                cairo_t* cr = cairo_create(m_art);
+                image::paint_cover(cr, img, px, px);
+                cairo_destroy(cr);
+                cairo_surface_destroy(img);
+            }
+        }
+    }
+    if (!m_surface) {
+        LayerSurface::Config cfg;
+        place(cfg, config().desk_media_position);
+        cfg.width  = MW;
+        cfg.height = MH;
+        cfg.ns     = "eclipse-desk-media";
+        cfg.paced  = true; // under a window: no frames at all
+        cfg.output = m_output;
+        m_surface  = std::make_unique<LayerSurface>(m_client, cfg);
+        m_surface->on_draw  = [this](cairo_t* cr, int w, int h) { draw(cr, w, h); };
+        m_surface->on_click = [this](uint32_t b, double, double) {
+            if (b == BTN_LEFT && m_status) m_status->media_command(m_media.player, "PlayPause");
+            else if (b == BTN_RIGHT && m_status) m_status->media_command(m_media.player, "Next");
+        };
+    }
+    m_surface->request_redraw();
+}
+
+void DeskMedia::draw(cairo_t* cr, int w, int h) {
+    // The card, art and text change once a song; the bars thirty times a second. Keep the first
+    // as a ready-made picture at the screen's resolution and paint the bars over it.
+    cairo_surface_t* target = cairo_get_target(cr);
+    const int        scale  = std::max(1, cairo_image_surface_get_width(target) / std::max(1, w));
+    if (!m_static) {
+        m_static    = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, w * scale, h * scale);
+        cairo_t* sc = cairo_create(m_static);
+        cairo_scale(sc, scale, scale);
+        paint_static(sc, w, h);
+        cairo_destroy(sc);
+    }
+    cairo_save(cr);
+    cairo_scale(cr, 1.0 / scale, 1.0 / scale);
+    cairo_set_source_surface(cr, m_static, 0, 0);
+    cairo_paint(cr);
+    cairo_restore(cr);
+    if (m_levels && m_media.playing) { // the music, faintly, across the bottom of the card
+        const auto&  lv = *m_levels;
+        const double x0 = ART + 26, bw = (w - x0 - 14) / (double)lv.size();
+        for (size_t i = 0; i < lv.size(); i++) {
+            const double bh = std::max(1.0, (h - 16) * 0.55 * lv[i] / 255.0);
+            draw::fill_rounded(cr, x0 + i * bw + 1, h - 8 - bh, bw - 2, bh, 1.5, theme::fade(theme::teal, 0.22));
+        }
+    }
+}
+
+void DeskMedia::paint_static(cairo_t* cr, int w, int h) {
+    card(cr, w, h);
+    const double ax = 12, ay = (h - ART) / 2.0;
+    cairo_save(cr);
+    draw::rounded_rect(cr, ax, ay, ART, ART, 12);
+    cairo_clip(cr);
+    if (m_art) {
+        const double k = (double)ART / cairo_image_surface_get_width(m_art);
+        cairo_translate(cr, ax, ay);
+        cairo_scale(cr, k, k);
+        cairo_set_source_surface(cr, m_art, 0, 0);
+        cairo_paint(cr);
+    } else {
+        draw::color(cr, theme::surface1);
+        cairo_paint(cr);
+    }
+    cairo_restore(cr);
+    if (!m_art) {
+        int gw, gh;
+        draw::measure(icon::music, {theme::font_big}, gw, gh);
+        draw::text_vcenter(cr, ax + (ART - gw) / 2.0, ay + ART / 2.0, icon::music, {theme::font_big, theme::lavender});
+    }
+    const double tx = ax + ART + 14;
+    const int    tw = w - (int)tx - 14;
+    draw::text_vcenter(cr, tx, h / 2.0 - 20, m_media.title.empty() ? "Unknown track" : m_media.title, {theme::font_bold, theme::text, tw});
+    draw::text_vcenter(cr, tx, h / 2.0, m_media.artist, {theme::font, theme::subtext, tw});
+    draw::text_vcenter(cr, tx, h / 2.0 + 22, std::string(m_media.playing ? icon::pause : icon::play) + "  " + m_media.name,
+                       {theme::font, m_media.playing ? theme::teal : theme::overlay0, tw});
+}
+
+// ------------------------------------------------------------------ calendar
+constexpr int CW = 268, CELL_W = 34, CELL_H = 28, CH = 58 + 6 * CELL_H + 10;
+
+DeskCalendar::DeskCalendar(Client& c, Output* o) : m_output(o) {
+    LayerSurface::Config cfg;
+    place(cfg, config().desk_calendar_position);
+    cfg.width          = CW;
+    cfg.height         = CH;
+    cfg.ns             = "eclipse-desk-calendar";
+    cfg.output         = o;
+    cfg.click_through  = true;
+    m_surface          = std::make_unique<LayerSurface>(c, cfg);
+    m_surface->on_draw = [this](cairo_t* cr, int w, int h) { draw(cr, w, h); };
+    tick();
+}
+
+void DeskCalendar::tick() {
+    time_t t = time(nullptr);
+    tm     lt;
+    localtime_r(&t, &lt);
+    if (lt.tm_yday == m_day) return;
+    m_day = lt.tm_yday;
+    m_surface->request_redraw();
+}
+
+void DeskCalendar::draw(cairo_t* cr, int w, int h) {
+    card(cr, w, h);
+    time_t now = time(nullptr);
+    tm     t;
+    localtime_r(&now, &t);
+    char title[64];
+    strftime(title, sizeof title, "%B %Y", &t);
+    draw::text_vcenter(cr, 18, 22, title, {theme::font_bold, theme::text});
+    tm first = t;
+    first.tm_mday = 1;
+    mktime(&first);
+    tm last = t;
+    last.tm_mon += 1;
+    last.tm_mday = 0;
+    mktime(&last);
+    const int    start = (first.tm_wday + 6) % 7; // Monday first
+    const double gx    = (w - 7 * CELL_W) / 2.0;
+    const char*  wd[]  = {"Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"};
+    for (int i = 0; i < 7; i++) {
+        int tw, th;
+        draw::measure(wd[i], {theme::font}, tw, th);
+        draw::text_vcenter(cr, gx + i * CELL_W + (CELL_W - tw) / 2.0, 48, wd[i], {theme::font, i >= 5 ? theme::peach : theme::overlay0});
+    }
+    for (int d = 1; d <= last.tm_mday; d++) {
+        const int    cell = start + d - 1, col = cell % 7, row = cell / 7;
+        const double cx = gx + col * CELL_W, cy = 58 + row * CELL_H;
+        const bool   today = d == t.tm_mday;
+        const std::string s = std::to_string(d);
+        int tw, th;
+        draw::measure(s, {today ? theme::font_bold : theme::font}, tw, th);
+        if (today) draw::fill_rounded(cr, cx + 3, cy + 2, CELL_W - 6, CELL_H - 4, 8, theme::lavender);
+        draw::text_vcenter(cr, cx + (CELL_W - tw) / 2.0, cy + CELL_H / 2.0, s,
+                           {today ? theme::font_bold : theme::font, today ? theme::crust : col >= 5 ? theme::peach : theme::text});
+    }
+}

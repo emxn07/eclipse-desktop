@@ -1,0 +1,30 @@
+{
+  "mode": "idle",
+  "name": "noctalia",
+  "processes": [
+    "20877:noctalia"
+  ],
+  "threads": 34,
+  "seconds": 60.2,
+  "rss_mb": 149.8,
+  "pss_mb": 102.6,
+  "uss_mb": 85.9,
+  "pss_anon_mb": 60.8,
+  "pss_file_mb": 41.8,
+  "pss_shmem_mb": 0.0,
+  "swap_mb": 0.0,
+  "pss_min_max_mb": [
+    100.4,
+    102.9
+  ],
+  "cpu_ms": 310,
+  "cpu_percent_of_one_core": 0.515,
+  "wakeups_per_second": 11.33,
+  "environment": {
+    "hyprland": "0.57.2",
+    "kernel": "7.3.4-arch1-1",
+    "monitors": [
+      "eDP-1 1920x1200@60 scale 1"
+    ]
+  }
+}

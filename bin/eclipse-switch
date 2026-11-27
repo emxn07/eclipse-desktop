@@ -4,6 +4,7 @@
 #   eclipse-switch                  show which setup is active and which exist
 #   eclipse-switch eclipse          use Eclipse from your next login   (~/.config/hypr.eclipse)
 #   eclipse-switch noctalia         use Noctalia from your next login  (~/.config/hypr.noctalia)
+#   eclipse-switch serpantinum      use Serpantinum from your next login (~/.config/hypr.serpantinum)
 #   eclipse-switch eclipse --now    switch right away, without logging out (your windows stay open)
 #
 # ~/.config/hypr is a symlink to one of the hypr.<name> folders. Nothing is ever deleted.
@@ -101,15 +102,20 @@ fi
 # Hand over in the running session: stop the old shell, load the new config, start the new shell.
 case "$name" in
     eclipse)
-        stop noctalia
+        stop noctalia serpantinumd quickshell
         hyprctl reload >/dev/null
         stop hypridle        # eclipsed does this itself now; two would both suspend the machine
         pgrep -x eclipsed >/dev/null || hypr_exec "$bin/eclipse-shell"
         ;;
     noctalia)
-        stop eclipse-shell eclipsed hypridle eclipse-launch
+        stop eclipse-shell eclipsed hypridle eclipse-launch serpantinumd
         hyprctl reload >/dev/null
         pgrep -x noctalia >/dev/null || hypr_exec noctalia
+        ;;
+    serpantinum) # github.com/ilyamiro/serpantinum (its own package): serpantinumd runs its Quickshell
+        stop eclipse-shell eclipsed hypridle eclipse-launch noctalia
+        hyprctl reload >/dev/null
+        pgrep -x serpantinumd >/dev/null || hypr_exec "serpantinumd start"
         ;;
     *)
         hyprctl reload >/dev/null

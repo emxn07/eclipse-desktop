@@ -126,6 +126,13 @@ and versions follow [semantic versioning](https://semver.org/). Every number und
   (`Kind::Player`; panels are now paced to the screen). The CPU it takes while moving is not
   measured yet.
 
+- **Timer, stopwatch and pomodoro** (`desk_timer`; Settings → On the desktop): a card played
+  with directly (tabs, start/pause, reset, scroll for the timer's minutes), kept by eclipsed so
+  it runs whatever is open; a notification and the freedesktop alarm sound when a timer ends
+  or a pomodoro turns from focus to break (25/5 minutes, a 15-minute break every fourth).
+  `eclipse-msg timer [start [MIN]|pause|toggle|reset|stopwatch|pomodoro]`. It ticks once a
+  second only while running. Tested in `bar-test.sh`.
+
 ### Changed
 
 - The Wi-Fi password line is now the same "type a value" line that Settings uses

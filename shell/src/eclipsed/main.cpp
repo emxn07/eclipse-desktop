@@ -154,6 +154,7 @@ constexpr const char* HELP =
     "screenshot area|screen|window|annotate       take one: copied, saved, and shown with buttons\n"
     "claude [PROMPT]                              open Claude Code in claude_folder\n"
     "lock                                         lock the screen\n"
+    "timer [start [MIN]|pause|toggle|reset|stopwatch|pomodoro|status]   the timer, stopwatch and pomodoro (desk_timer shows it)\n"
     "awake on|off|toggle|status                   stay awake: no locking, screen-off or suspend when idle\n"
     "bar show|hide|toggle|status                  the bar (hidden: gone from every screen until shown again)\n"
     "lock-keys                                    look at Caps Lock again (Hyprland's Caps Lock key runs this)\n"
@@ -238,6 +239,8 @@ int main(int argc, char** argv) {
     std::vector<std::unique_ptr<DeskCalendar>> calendars;
     std::vector<std::unique_ptr<DeskAnalog>>   analogs;
     std::vector<std::unique_ptr<DeskUsage>>    usages;
+    std::vector<std::unique_ptr<DeskTimer>>    timer_cards;
+    Timer timer; // the timer, stopwatch and pomodoro: kept here, so they run whatever is open
     // `eclipse-msg bar hide`: the bars are destroyed, not just made invisible, so windows get
     // the space back and the surfaces' memory is freed. Until restart or `bar show`.
     bool bar_hidden = false;
@@ -307,6 +310,7 @@ int main(int argc, char** argv) {
         }
         if (config().desk_calendar != "off") calendars.push_back(std::make_unique<DeskCalendar>(client, o));
         if (config().desk_analog == "on") analogs.push_back(std::make_unique<DeskAnalog>(client, o));
+        if (config().desk_timer == "on") timer_cards.push_back(std::make_unique<DeskTimer>(client, o, timer));
         if (config().desk_usage == "on") {
             usages.push_back(std::make_unique<DeskUsage>(client, o));
             usages.back()->update(state.cpu, state.mem_used, state.mem_total);
@@ -317,6 +321,7 @@ int main(int argc, char** argv) {
         calendars.clear();
         analogs.clear();
         usages.clear();
+        timer_cards.clear();
         for (auto& o : client.outputs)
             if (o->ready) add_cards(o.get());
     };
@@ -333,6 +338,7 @@ int main(int argc, char** argv) {
         std::erase_if(calendars, [o](auto& c) { return c->output() == o; });
         std::erase_if(analogs, [o](auto& c) { return c->output() == o; });
         std::erase_if(usages, [o](auto& c) { return c->output() == o; });
+        std::erase_if(timer_cards, [o](auto& c) { return c->output() == o; });
         std::erase_if(walls, [o](auto& w) { return w->output() == o; });
         std::erase_if(old_walls, [o](auto& w) { return w->output() == o; });
     };
@@ -344,6 +350,14 @@ int main(int argc, char** argv) {
     Notifier notifier(client);
     notifier.start();
     notifier.on_change = redraw_all;
+    timer.on_change = [&] {
+        for (auto& t : timer_cards) t->redraw();
+    };
+    timer.on_alarm = [&](const std::string& summary, const std::string& body) { // a period ended: say so, and ring
+        notifier.post("Timer", summary, body, 10000);
+        const char* sound = "/usr/share/sounds/freedesktop/stereo/alarm-clock-elapsed.oga";
+        if (access(sound, R_OK) == 0) util::spawn(std::string("pw-play ") + sound);
+    };
     bool last_dnd      = false;
     state.notes        = &notifier;
     Osd     osd(client);
@@ -670,6 +684,7 @@ int main(int argc, char** argv) {
             now.desk_calendar_position != old.desk_calendar_position || bar_shape_changed ||
             now.desk_analog != old.desk_analog || now.desk_analog_position != old.desk_analog_position ||
             now.desk_usage != old.desk_usage || now.desk_usage_position != old.desk_usage_position ||
+            now.desk_timer != old.desk_timer || now.desk_timer_position != old.desk_timer_position ||
             // a new look: they are drawn in the theme's colours and font
             now.theme != old.theme || now.theme_mode != old.theme_mode || now.accent != old.accent || now.opacity != old.opacity ||
             now.font != old.font || now.font_size != old.font_size) {
@@ -934,6 +949,19 @@ int main(int argc, char** argv) {
             return "ok";
         }
         if (w[0] == "lock") { util::spawn("eclipse-lock"); return "ok"; }
+        if (w[0] == "timer") {
+            const std::string a = arg(1);
+            if (a == "start") {
+                if (!arg(2).empty()) timer.start_timer(std::atoi(arg(2).c_str()));
+                else timer.start();
+            } else if (a == "pause") timer.pause();
+            else if (a == "toggle") timer.toggle();
+            else if (a == "reset") timer.reset();
+            else if (a == "stopwatch") { timer.set_mode(Timer::Mode::Stopwatch); timer.start(); }
+            else if (a == "pomodoro") { timer.set_mode(Timer::Mode::Pomodoro); timer.start(); }
+            else if (!a.empty() && a != "status") return "error usage: timer [start [MIN]|pause|toggle|reset|stopwatch|pomodoro|status]";
+            return timer.status();
+        }
         if (w[0] == "awake") {
             const std::string a = arg(1);
             if (a == "on") session.set_awake(true);
@@ -1051,7 +1079,7 @@ int main(int argc, char** argv) {
         if (apply_status(status.process())) redraw_all();
         client.before_poll();
 
-        enum { WL, REPEAT, TICK, CLOCK, SIG, HYPR, BUS, WATCH, OSD, AUDIO, IPC, DBUS_USER, DBUS_SYSTEM, STANDBY, SESSION, TIP, VIZ, CAMERA, CUSTOM, AUTOHIDE, WALL_FADE, N };
+        enum { WL, REPEAT, TICK, CLOCK, SIG, HYPR, BUS, WATCH, OSD, AUDIO, IPC, DBUS_USER, DBUS_SYSTEM, STANDBY, SESSION, TIP, VIZ, CAMERA, CUSTOM, AUTOHIDE, WALL_FADE, TIMER, N };
         pollfd fds[N] = {
             {client.fd(), POLLIN, 0},
             {client.repeat_fd(), POLLIN, 0},
@@ -1074,6 +1102,7 @@ int main(int argc, char** argv) {
             {custom.fd(), POLLIN, 0},
             {autohide_fd, POLLIN, 0},
             {wall_fade_fd, POLLIN, 0},
+            {timer.fd(), POLLIN, 0},
         };
         if (poll(fds, N, notifier.next_expiry_ms()) < 0 && errno != EINTR) {
             perror("eclipse: poll");
@@ -1111,6 +1140,7 @@ int main(int argc, char** argv) {
         if (fds[TIP].revents & POLLIN) tooltip.on_timer();
         if (fds[VIZ].revents) viz.read_frames();
         if (fds[CUSTOM].revents & POLLIN) custom.on_timer();
+        if (fds[TIMER].revents & POLLIN) timer.on_tick();
         if (fds[WALL_FADE].revents & POLLIN) {
             uint64_t n;
             if (read(wall_fade_fd, &n, sizeof n) < 0) {}

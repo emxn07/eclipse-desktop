@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "status.hpp"
+#include "timer.hpp"
 #include "surface.hpp"
 
 // Cards on the desktop, under the windows like the clock (eclipse.conf: desk_media,
@@ -79,4 +80,22 @@ class DeskUsage {
     Output*                       m_output;
     std::unique_ptr<LayerSurface> m_surface;
     int                           m_pct[3] = {-1, -1, -1}; // processor, memory, disk
+};
+
+// The timer, stopwatch and pomodoro (eclipse.conf: desk_timer), played with directly: the tabs
+// choose, the button starts and pauses, the arrow resets, scrolling sets the timer's minutes.
+// Redraws once a second while it runs, not at all otherwise.
+class DeskTimer {
+  public:
+    DeskTimer(Client& c, Output* o, Timer& t);
+    Output* output() const { return m_output; }
+    void    redraw() { m_surface->request_redraw(); }
+
+  private:
+    struct Box { double x = 0, y = 0, w = 0, h = 0; bool in(double px, double py) const { return px >= x && px < x + w && py >= y && py < y + h; } };
+    void draw(cairo_t* cr, int w, int h);
+    Output*                       m_output;
+    Timer&                        m_timer;
+    std::unique_ptr<LayerSurface> m_surface;
+    Box                           m_tab[3], m_play, m_reset;
 };

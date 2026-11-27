@@ -97,6 +97,8 @@ struct Config {
     std::string desk_analog_position   = "right";
     std::string desk_usage             = "off";           // processor, memory and disk as rings
     std::string desk_usage_position    = "bottom-right";
+    std::string desk_timer             = "off";           // the timer, stopwatch and pomodoro, played with on the desktop
+    std::string desk_timer_position    = "left";
     std::string volume_sound = "/usr/share/sounds/freedesktop/stereo/audio-volume-change.oga"; // "off" for silence
     // when you leave the PC alone: minutes, decimals allowed, 0 for never
     std::string idle_lock         = "5";

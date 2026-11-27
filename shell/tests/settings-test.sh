@@ -60,8 +60,8 @@ NOTIFY_ANOTHER=15   # Notifications: "Another app…" (no apps yet)
 CLOCK_STACKED=17    # Clock on the wallpaper: Hours over the minutes
 LOCK_GRACE=26       # When you're away: unlock without a password
 DESK_ANALOG=30      # On the desktop: An analog clock (then Processor, memory and disk)
-TOWN=33             # Weather: Town
-CAL_ADD=35          # Calendars: Add a calendar (none yet)
+TOWN=34             # Weather: Town
+CAL_ADD=36          # Calendars: Add a calendar (none yet)
 # From the bottom (Down past the end stays on the last row): Edit keybinds, Edit the settings
 # file, Keyboard shortcuts, then Apps: Claude starts in, System monitor, Text editor, Terminal
 END=200

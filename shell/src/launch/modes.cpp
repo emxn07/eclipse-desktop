@@ -1750,6 +1750,15 @@ apps.begin(), apps.end(), [&](const std::string& a, const std::string& b) {
     if (c.desk_usage == "on")
         items.push_back(action("  Where: " + c.desk_usage_position, "Enter moves it", icon::tune, theme::blue,
                                [cycle, places, &c] { return cycle("desk_usage_position", places, c.desk_usage_position); }));
+    items.push_back(toggle("Timer, stopwatch and pomodoro", "Click it to start and pause; scroll to set the minutes", icon::clock,
+                           c.desk_timer == "on", [&p](bool v) {
+                               config_set("desk_timer", v ? "on" : "off");
+                               config().load();
+                               p.rebuild();
+                           }));
+    if (c.desk_timer == "on")
+        items.push_back(action("  Where: " + c.desk_timer_position, "Enter moves it", icon::tune, theme::blue,
+                               [cycle, places, &c] { return cycle("desk_timer_position", places, c.desk_timer_position); }));
 
     items.push_back(header("Sound"));
     items.push_back(toggle("Play a sound when the volume changes", "So you can hear the new level", icon::vol_hi,

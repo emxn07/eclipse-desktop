@@ -132,6 +132,21 @@ sed -i "/^bar_autohide/d" "$work/config/eclipse/eclipse.conf"
 msg reload >/dev/null
 check "bar_autohide off again: the full bar, its space reserved" 'wait_for "[ \"\$(bar_h)\" = 42 ]" && [ "$(reserved)" = 50 ]'
 
+# the timer, stopwatch and pomodoro
+check "the timer starts paused at 5:00" '[ "$(msg timer)" = "timer paused 5:00" ]'
+check "timer start 2: running from 2:00" 'msg timer start 2 | grep -qE "^timer running (2:00|1:59)$"'
+sleep 1.3
+check "  a second on, it has counted down (shown rounded up)" 'msg timer | grep -qE "^timer running 1:5[89]$"'
+msg timer pause > /dev/null; t1="$(msg timer)"; sleep 1.2
+check "  paused, it holds ($t1)" '[ "$(msg timer)" = "$t1" ] && echo "$t1" | grep -q paused'
+msg timer stopwatch > /dev/null; sleep 2.2
+check "the stopwatch counts up ($(msg timer))" 'msg timer | grep -qE "^stopwatch running 0:0[23]$"'
+check "pomodoro: 25 minutes of focus" 'msg timer pomodoro | grep -qE "^pomodoro running (25:00|24:59) focus$"'
+check "reset: back to the start, paused" '[ "$(msg timer reset)" = "pomodoro paused 25:00 focus" ]'
+timers() { hyprctl -i "$sig" -j layers | grep -c '"eclipse-desk-timer"'; }
+echo "desk_timer = on" >> "$work/config/eclipse/eclipse.conf"; msg reload > /dev/null
+check "desk_timer = on: the timer card on the desktop" 'wait_for "[ \"\$(timers)\" = 1 ]"'
+
 check "bad arguments are refused" 'msg bar sideways 2>&1 | grep -q usage'
 check "eclipsed is still running" 'kill -0 $daemon 2>/dev/null && msg ping'
 

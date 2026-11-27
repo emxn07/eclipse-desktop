@@ -363,3 +363,78 @@ void DeskUsage::draw(cairo_t* cr, int w, int h) {
         draw::text_vcenter(cr, std::round(cx - nw / 2.0), h - 18, names[i], {theme::font, theme::subtext});
     }
 }
+
+// ------------------------------------------------------------------ timer
+namespace {
+constexpr int TIMER_W = 290, TIMER_H = 200;
+}
+
+DeskTimer::DeskTimer(Client& c, Output* o, Timer& t) : m_output(o), m_timer(t) {
+    LayerSurface::Config cfg;
+    place(cfg, config().desk_timer_position);
+    cfg.width          = TIMER_W;
+    cfg.height         = TIMER_H;
+    cfg.ns             = "eclipse-desk-timer";
+    cfg.output         = o;
+    m_surface          = std::make_unique<LayerSurface>(c, cfg); // (not click-through: it is played with)
+    m_surface->on_draw = [this](cairo_t* cr, int w, int h) { draw(cr, w, h); };
+    m_surface->on_click = [this](uint32_t button, double x, double y) {
+        if (button != BTN_LEFT) return;
+        static const Timer::Mode modes[3] = {Timer::Mode::Timer, Timer::Mode::Stopwatch, Timer::Mode::Pomodoro};
+        for (int i = 0; i < 3; i++)
+            if (m_tab[i].in(x, y) && m_timer.mode() != modes[i]) return m_timer.set_mode(modes[i]);
+        if (m_play.in(x, y)) m_timer.toggle();
+        else if (m_reset.in(x, y)) m_timer.reset();
+    };
+    m_surface->on_scroll = [this](int dir, double, double) { m_timer.add_minutes(-dir); }; // up: longer
+}
+
+void DeskTimer::draw(cairo_t* cr, int w, int h) {
+    card(cr, w, h);
+    // the tabs
+    static const char* names[3] = {"Timer", "Stopwatch", "Pomodoro"};
+    const int          cur      = m_timer.mode() == Timer::Mode::Timer ? 0 : m_timer.mode() == Timer::Mode::Stopwatch ? 1 : 2;
+    const double       tw       = (w - 28 - 8) / 3.0;
+    for (int i = 0; i < 3; i++) {
+        m_tab[i] = {14 + i * (tw + 4), 12, tw, 26};
+        if (i == cur) draw::fill_rounded(cr, m_tab[i].x, m_tab[i].y, tw, 26, 13, theme::lavender);
+        int nw, nh;
+        draw::measure(names[i], {i == cur ? theme::font_bold : theme::font}, nw, nh);
+        draw::text_vcenter(cr, std::round(m_tab[i].x + (tw - nw) / 2), m_tab[i].y + 13, names[i],
+                           {i == cur ? theme::font_bold : theme::font, i == cur ? theme::crust : theme::subtext});
+    }
+    // the time, large
+    const int   s = m_timer.shown_seconds();
+    char        t[32];
+    if (s >= 3600) snprintf(t, sizeof t, "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60);
+    else snprintf(t, sizeof t, "%02d:%02d", s / 60, s % 60);
+    draw::TextOpts big{theme::font_bold, m_timer.running() ? theme::text : theme::subtext};
+    big.px = 46;
+    int bw, bh;
+    draw::measure(t, big, bw, bh);
+    draw::text_vcenter(cr, std::round((w - bw) / 2.0), 82, t, big);
+    // under it: what it is doing, and how far through (a thin line)
+    std::string note;
+    if (m_timer.mode() == Timer::Mode::Timer)
+        note = m_timer.running() ? std::to_string(m_timer.minutes()) + " min timer" : "scroll to set · " + std::to_string(m_timer.minutes()) + " min";
+    else if (m_timer.mode() == Timer::Mode::Pomodoro)
+        note = (m_timer.on_break() ? "break" : "focus") + std::string(" · ") + std::to_string(m_timer.rounds()) + " done";
+    else note = m_timer.running() ? "running" : "ready";
+    int nw, nh;
+    draw::measure(note, {theme::font}, nw, nh);
+    draw::text_vcenter(cr, std::round((w - nw) / 2.0), 116, note, {theme::font, theme::overlay0});
+    // the buttons: reset, and start / pause (the big one)
+    const double cy = h - 38;
+    auto button = [&](Box& b, double cx, double r, const char* glyph, bool filled) {
+        b = {cx - r, cy - r, 2 * r, 2 * r};
+        cairo_new_path(cr);
+        cairo_arc(cr, cx, cy, r, 0, 2 * M_PI);
+        draw::color(cr, filled ? theme::lavender : theme::fade(theme::surface1, 0.8));
+        cairo_fill(cr);
+        int gw, gh;
+        draw::measure(glyph, {theme::font_big}, gw, gh);
+        draw::text_vcenter(cr, std::round(cx - gw / 2.0), cy, glyph, {theme::font_big, filled ? theme::crust : theme::text});
+    };
+    button(m_reset, w / 2.0 - 40, 17, icon::restart, false);
+    button(m_play, w / 2.0 + 22, 22, m_timer.running() ? icon::pause : icon::play, true);
+}

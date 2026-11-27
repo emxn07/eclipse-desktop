@@ -85,6 +85,7 @@ add_executable(eclipsed
   src/eclipsed/sysinfo.cpp
   src/eclipsed/notify.cpp
   src/eclipsed/wallpaper.cpp
+  src/eclipsed/timer.cpp
   src/eclipsed/deskclock.cpp
   src/eclipsed/deskwidgets.cpp
   src/eclipsed/session.cpp

@@ -338,6 +338,7 @@ ones:
 | `desk_calendar`, `desk_calendar_position` | `off`, `top-right` | this month |
 | `desk_analog`, `desk_analog_position` | `off`, `right` | an analog clock with a wavy edge |
 | `desk_usage`, `desk_usage_position` | `off`, `bottom-right` | processor, memory and disk as rings |
+| `desk_timer`, `desk_timer_position` | `off`, `left` | timer, stopwatch and pomodoro, clicked and scrolled on directly |
 | `idle_lock`, `idle_screen_off` | `5`, `5.5` | minutes idle; `0` for never |
 | `idle_suspend` | `0` | never, unless you set minutes |
 | `lock_before_sleep` | `on` | |

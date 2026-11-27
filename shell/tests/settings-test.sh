@@ -1,0 +1,108 @@
+#!/usr/bin/env bash
+# The Settings panel's typed values (weather town, calendars, notification rules, your own
+# widgets) and the rows that step through choices, in a throwaway nested Hyprland with its
+# own eclipse.conf. Rows are reached with Down, so a new row above one of these moves it:
+# update the counts below with it.
+#   settings-test.sh <build>
+# typekeys types lower case only, and separate words get no space between them: quote "a b".
+set -u
+build="$(cd "${1:?usage: settings-test.sh <build>}" && pwd)"
+work="$(mktemp -d)"
+fails=0
+ok()   { printf '  \033[32mok\033[0m    %s\n' "$*"; }
+bad()  { printf '  \033[31mFAIL\033[0m  %s\n' "$*"; fails=$((fails + 1)); }
+check() { if eval "$2"; then ok "$1"; else bad "$1"; fi; }
+
+real_runtime="$XDG_RUNTIME_DIR"
+printf 'hl.config({ misc = { disable_hyprland_logo = true, disable_splash_rendering = true }, animations = { enabled = false }, xwayland = { enabled = false } })\n' > "$work/hypr.lua"
+before_inst="$(ls "$real_runtime/hypr" 2>/dev/null)"
+before_sock="$(ls "$real_runtime" | grep -E '^wayland-[0-9]+$')"
+timeout 120 Hyprland --config "$work/hypr.lua" > "$work/hypr.log" 2>&1 &
+hypr_pid=$!
+cleanup() { kill "$hypr_pid" 2>/dev/null; rm -rf "$work" "$real_runtime/ecl-st"; }
+trap cleanup EXIT
+sig="" sock=""
+for _ in $(seq 100); do
+    sig="$(comm -13 <(echo "$before_inst") <(ls "$real_runtime/hypr") | head -1)"
+    sock="$(comm -13 <(echo "$before_sock") <(ls "$real_runtime" | grep -E '^wayland-[0-9]+$') | head -1)"
+    [ -n "$sig" ] && [ -n "$sock" ] && [ -S "$real_runtime/hypr/$sig/.socket.sock" ] && break
+    sleep 0.1
+done
+[ -n "$sig" ] && [ -n "$sock" ] || { echo "settings-test: the test compositor didn't start"; exit 1; }
+mkdir -p "$real_runtime/ecl-st" "$work/config/eclipse" "$work/data"
+ln -s "$real_runtime/hypr" "$real_runtime/ecl-st/hypr"
+conf="$work/config/eclipse/eclipse.conf"
+: > "$conf"
+# short runtime dir (socket paths); own config, state and history; no eclipsed to tell
+L() { env XDG_RUNTIME_DIR="$real_runtime/ecl-st" XDG_CONFIG_HOME="$work/config" XDG_DATA_HOME="$work/data" XDG_STATE_HOME="$work/data" \
+          WAYLAND_DISPLAY="$real_runtime/$sock" HYPRLAND_INSTANCE_SIGNATURE="$sig" "$build/eclipse-launch" "$@"; }
+keys() { sleep 1.5; WAYLAND_DISPLAY="$real_runtime/$sock" "$build/tests/typekeys" "$@"; }
+downs() { local n="$1" s=""; for _ in $(seq "$n"); do s="$s down"; done; echo $s; }
+# open Settings, press the keys, close it. The test compositor's pointer rests over the panel
+# and hovering selects a row, so start with Up to the top.
+settings() { L --settings > /dev/null 2>&1 & local lp=$!; keys up up up up up "$@" escape; sleep 0.5
+              # still open (a step went wrong): close it by its pid file. $lp is the subshell
+              # around it, and an orphaned panel would make the next open close both.
+              local pf="$real_runtime/ecl-st/eclipse-launch.pid"
+              [ -f "$pf" ] && kill "$(cut -d' ' -f1 "$pf")" 2>/dev/null
+              wait $lp 2>/dev/null; rm -f "$pf"; }
+val() { sed -n "s/^$1 *= *//p" "$conf" | tail -1; }
+
+# Selectable rows, from the top, with an empty eclipse.conf and no notification history
+NOTIFY_ANOTHER=10   # Notifications: "Another app…" (no apps yet)
+LOCK_GRACE=20       # When you're away: unlock without a password
+TOWN=25             # Weather: Town
+CAL_ADD=27          # Calendars: Add a calendar (none yet)
+
+echo "settings panel (test compositor on $sock)"
+
+settings $(downs $TOWN) enter leeds enter
+check "a town typed in is saved ($(val weather_location))" '[ "$(val weather_location)" = leeds ]'
+check "and the weather widget goes on the bar" 'grep -q "^bar_right *=.*weather" "$conf"'
+
+# The row starts with the town in it; after Enter the list is back where it was, so Enter
+# again edits the same row
+settings $(downs $TOWN) enter x enter enter y enter
+check "the current town is there to edit, and the list keeps its place ($(val weather_location))" '[ "$(val weather_location)" = leedsxy ]'
+
+settings $(downs $TOWN) enter z escape
+check "Esc while typing saves nothing" '[ "$(val weather_location)" = leedsxy ]'
+
+settings $(downs $TOWN) enter backspace backspace backspace backspace backspace backspace backspace enter
+check "an emptied town is removed" '! grep -q "^weather_location" "$conf"'
+
+settings $(downs $CAL_ADD) enter /tmp/uni.ics enter enter
+check "a calendar is added, named after its file ($(grep '^calendar\.' "$conf"))" '[ "$(val calendar.uni)" = /tmp/uni.ics ]'
+settings $(downs $CAL_ADD) delete
+check "Delete on a calendar removes it" '! grep -q "^calendar\." "$conf"'
+
+# addresses are pasted, not typed: Ctrl + V takes the clipboard's first line (the test
+# compositor's clipboard, held by a wl-copy of our own)
+url='https://Calendar.Example.com/ical/A%40B/private-XYZ/basic.ics'
+WAYLAND_DISPLAY="$real_runtime/$sock" wl-copy --foreground "$url" & copier=$!
+sleep 0.5
+settings $(downs $CAL_ADD) enter ctrl+v enter enter
+kill $copier 2>/dev/null; wait $copier 2>/dev/null
+check "Ctrl + V pastes an address; named after its site ($(grep '^calendar\.' "$conf" | cut -c1-40)...)" '[ "$(val calendar.example-com)" = "$url" ]'
+settings $(downs $CAL_ADD) delete
+
+# with no calendars, the next selectable row after "Add a calendar" is "Add a widget"
+settings $(downs $((CAL_ADD + 1))) enter disk enter "echo hi" enter
+check "a widget of your own: its command" '[ "$(val custom.disk.exec)" = "echo hi" ]'
+check "  updated every minute" '[ "$(val custom.disk.interval)" = 60 ]'
+check "  and on the bar" 'grep -q "^bar_right *=.*custom\.disk" "$conf"'
+settings $(downs $((CAL_ADD + 1))) delete
+check "Delete on it removes all its lines and takes it off the bar" '! grep -q "custom\.disk" "$conf"'
+
+settings $(downs $NOTIFY_ANOTHER) enter discord enter
+check "a rule for an app typed in: silent" '[ "$(val notify_app.discord)" = silent ]'
+settings $(downs $NOTIFY_ANOTHER) enter
+check "Enter on its row: ignore" '[ "$(val notify_app.discord)" = ignore ]'
+settings $(downs $NOTIFY_ANOTHER) enter
+check "and again: back to as usual (the line goes)" '! grep -q "^notify_app" "$conf"'
+
+settings $(downs $LOCK_GRACE) enter
+check "unlock without a password: 5 s -> 10 s" '[ "$(val lock_grace)" = 10 ]'
+
+[ "$fails" -eq 0 ] && echo "all passed" || echo "$fails failed"
+exit "$fails"

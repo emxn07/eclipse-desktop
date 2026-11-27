@@ -185,6 +185,19 @@ void Config::fill_in_defaults() {
     if (audio.empty()) audio = first_of({"pwvucontrol", "pavucontrol"}, "pavucontrol");
 }
 
+// Write the whole file at once (a temporary file renamed over it), so eclipsed's watch never
+// sees half a file.
+static bool replace_config(const std::string& path, const std::string& out) {
+    std::string tmp = path + ".tmp";
+    {
+        std::ofstream f(tmp, std::ios::trunc);
+        if (!f) return false;
+        f << out;
+        if (!f) return false;
+    }
+    return rename(tmp.c_str(), path.c_str()) == 0;
+}
+
 bool config_set(const std::string& key, const std::string& value) {
     std::string path = Config::path();
     std::string out;
@@ -205,13 +218,28 @@ bool config_set(const std::string& key, const std::string& value) {
         }
     }
     if (!done) out += key + " = " + value + "\n";
+    return replace_config(path, out);
+}
 
-    std::string tmp = path + ".tmp";
-    {
-        std::ofstream f(tmp, std::ios::trunc);
-        if (!f) return false;
-        f << out;
-        if (!f) return false;
+bool config_unset(const std::string& key) {
+    const std::string path = Config::path();
+    auto              text = util::read_file(path);
+    if (!text) return true; // nothing to remove
+    const bool        prefix = !key.empty() && key.back() == '.';
+    std::string       out;
+    bool              removed = false;
+    std::istringstream in(*text);
+    for (std::string line; std::getline(in, line);) {
+        std::string t  = util::trim(line);
+        auto        eq = t.find('=');
+        if (!t.empty() && t[0] != '#' && eq != std::string::npos) {
+            const std::string k = util::trim(t.substr(0, eq));
+            if (prefix ? k.rfind(key, 0) == 0 : k == key) {
+                removed = true;
+                continue;
+            }
+        }
+        out += line + "\n";
     }
-    return rename(tmp.c_str(), path.c_str()) == 0;
+    return !removed || replace_config(path, out);
 }

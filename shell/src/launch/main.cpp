@@ -379,7 +379,15 @@ int main(int argc, char** argv) {
     };
     Mode last_mode = p.mode;
     size_t last_depth = 0;
+    int ask_selected = -1, ask_scroll = 0; // where the list was when typing a value began
     auto after_change = [&] { // a row may have switched panels or changed the list
+        if (p.ask.active() && ask_selected < 0) {
+            ask_selected = selected, ask_scroll = scroll;
+            selected = 0, scroll = 0;
+        } else if (!p.ask.active() && ask_selected >= 0) {
+            selected = ask_selected, scroll = ask_scroll;
+            ask_selected = -1;
+        }
         if (p.menu_stack.size() != last_depth) { // walked into (or back out of) a submenu: start at its first entry
             last_depth = p.menu_stack.size();
             selected   = last_depth ? 1 : 0; // row 0 of a submenu is "Back"
@@ -402,7 +410,7 @@ int main(int argc, char** argv) {
     bool pending    = false; // a dragged value not applied yet
 
     // ---------------------------------------------------------------- layout
-    auto has_input = [&] { return mode_info(p.mode).search || !p.pw_ssid.empty(); };
+    auto has_input = [&] { return mode_info(p.mode).search || p.ask.active(); };
     // The calendar panel's coming week, from calendar.NAME feeds (core/calendar)
     std::vector<calendar::Event> cal_events;
     if (p.mode == Mode::Calendar) {
@@ -581,18 +589,20 @@ int main(int argc, char** argv) {
         const auto& info = mode_info(p.mode);
         const double icy = L.y + L.top_h / 2.0 + 2;
         if (has_input()) {
-            draw::text_vcenter(cr, L.x + 20, icy, p.pw_ssid.empty() ? info.icon : icon::lock, {theme::font_big, theme::lavender});
+            draw::text_vcenter(cr, L.x + 20, icy, p.ask.active() && p.ask.icon ? p.ask.icon : info.icon, {theme::font_big, theme::lavender});
             if (p.query.empty()) {
-                std::string ph = !p.pw_ssid.empty() ? "Password for " + p.pw_ssid : !p.dmenu_prompt.empty() ? p.dmenu_prompt : info.title;
+                std::string ph = p.ask.active() ? p.ask.prompt : !p.dmenu_prompt.empty() ? p.dmenu_prompt : info.title;
                 draw::text_vcenter(cr, L.x + 48, icy, ph, {theme::font_big, theme::overlay0, (int)L.w - 70});
             } else {
                 std::string shown = p.query;
-                if (!p.pw_ssid.empty()) { // never draw the password itself
+                if (p.ask.active() && p.ask.secret) { // never draw the password itself
                     shown.clear();
                     for (unsigned char c : p.query)
                         if ((c & 0xC0) != 0x80) shown += "•";
                 }
-                int tw = draw::text_vcenter(cr, L.x + 48, icy, shown, {theme::font_big, theme::text, (int)L.w - 70});
+                draw::TextOpts to{theme::font_big, theme::text, (int)L.w - 70};
+                to.keep_end = true; // what you are typing stays in view
+                int tw = draw::text_vcenter(cr, L.x + 48, icy, shown, to);
                 draw::fill_rounded(cr, L.x + 48 + tw + 2, icy - 9, 2, 18, 1, theme::lavender); // caret
             }
         } else {
@@ -848,7 +858,13 @@ int main(int argc, char** argv) {
         const bool typing = has_input();
         switch (sym) {
             case XKB_KEY_Escape:
-                if (!p.pw_ssid.empty()) { p.pw_ssid.clear(); p.query.clear(); break; }
+                if (p.ask.active()) { // back to the list, where you were
+                    p.ask = {};
+                    p.query.clear();
+                    after_change();
+                    surf.request_redraw();
+                    return;
+                }
                 p.running = false;
                 return;
             case XKB_KEY_Return:
@@ -903,6 +919,15 @@ int main(int argc, char** argv) {
                 if (ctrl && (sym == XKB_KEY_n || sym == XKB_KEY_j)) { move(1); return; }
                 if (ctrl && (sym == XKB_KEY_p || sym == XKB_KEY_k)) { move(-1); return; }
                 if (ctrl && (sym == XKB_KEY_u || sym == XKB_KEY_U) && typing) { p.query.clear(); break; }
+                if (ctrl && (sym == XKB_KEY_v || sym == XKB_KEY_V) && typing) { // paste: the clipboard's first line
+                    // (a calendar address is pasted, not typed); limited in case the app holding it hangs
+                    if (auto t = util::capture("timeout 1 wl-paste -n --type text/plain 2>/dev/null")) {
+                        std::string line = t->substr(0, t->find('\n'));
+                        if (!line.empty() && line.back() == '\r') line.pop_back();
+                        p.query += line;
+                    }
+                    break;
+                }
                 if (typing && !ctrl && !utf8.empty() && (unsigned char)utf8[0] >= 0x20 && utf8[0] != 0x7f) { p.query += utf8; break; }
                 return;
         }

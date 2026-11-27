@@ -72,11 +72,23 @@ const ModeInfo& mode_info(Mode m);
 bool            mode_from_flag(const std::string& flag, Mode& out);
 const std::vector<ModeInfo>& all_modes();
 
+// The input line taken over to type one value (a Wi-Fi password, a town, an address...).
+// While it is active the panel shows a single row; Enter hands the text to `done`, Esc goes back.
+struct Ask {
+    std::string prompt;          // shown while nothing is typed
+    std::string hint;            // the row's second line
+    const char* icon   = nullptr;
+    bool        secret = false;  // draw dots, never the text (passwords)
+    bool        allow_empty = false; // Enter with nothing typed is an answer (clears a setting)
+    std::function<bool(const std::string&)> done; // return true to keep the panel open
+    bool active() const { return (bool)done; }
+};
+
 struct Panel {
     Mode        mode = Mode::Apps;
     std::string query;
     std::string output;       // the screen we were opened on (--output), if we know
-    std::string pw_ssid;      // Wi-Fi: typing this network's password
+    Ask         ask;          // typing one value instead of searching (see ask_for)
     int         cal_offset = 0; // Calendar: months away from this one
     std::string menu_service, menu_path; // TrayMenu: whose menu (bus name, object)
     std::vector<int> menu_stack;         // TrayMenu: the submenus we have walked into
@@ -102,8 +114,10 @@ struct Panel {
     bool        running = true;
     bool        changed = true; // rows need rebuilding
 
-    void switch_to(Mode m) { mode = m; query.clear(); pw_ssid.clear(); cal_offset = 0; changed = true; }
+    void switch_to(Mode m) { mode = m; query.clear(); ask = {}; cal_offset = 0; changed = true; }
     void rebuild() { changed = true; }
+    // Start typing a value; `initial` is put in the line to be edited (the current setting).
+    void ask_for(Ask a, const std::string& initial = "") { ask = std::move(a); query = initial; }
 };
 
 // Every installed app plus Eclipse's own entries (Settings, Wi-Fi...), as the launcher lists them.

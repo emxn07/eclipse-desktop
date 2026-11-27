@@ -44,7 +44,7 @@ PangoLayout* layout_for(cairo_t* cr, const std::string& s, const TextOpts& o) {
     else pango_layout_set_text(l, s.c_str(), -1);
     if (o.max_width > 0) {
         pango_layout_set_width(l, o.max_width * PANGO_SCALE);
-        pango_layout_set_ellipsize(l, PANGO_ELLIPSIZE_END);
+        pango_layout_set_ellipsize(l, o.keep_end ? PANGO_ELLIPSIZE_START : PANGO_ELLIPSIZE_END);
         if (o.max_lines > 1) {
             pango_layout_set_wrap(l, PANGO_WRAP_WORD_CHAR);
             pango_layout_set_height(l, -o.max_lines);

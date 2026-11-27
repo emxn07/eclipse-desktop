@@ -1,7 +1,7 @@
 /* typekeys: type text into the compositor named by WAYLAND_DISPLAY, through a virtual
  * keyboard. Test tool only (see lock-test.sh); never installed.
  *
- *   typekeys "hello" enter      words are typed; "enter", "backspace", "escape", "up", "down", "capslock", "tab", "left", "right" are keys;
+ *   typekeys "hello" enter      words are typed; "enter", "backspace", "escape", "up", "down", "capslock", "tab", "left", "right", "delete" are keys; "ctrl+v" holds Ctrl;
  *                               "pause" waits two seconds with the keyboard still there
  */
 #define _GNU_SOURCE
@@ -35,7 +35,7 @@ static int keycode(char c) {
         const char* p = strchr(rows[r], c);
         if (p && c) return first[r] + (int)(p - rows[r]);
     }
-    return c == ' ' ? KEY_SPACE : c == '/' ? KEY_SLASH : c == '.' ? KEY_DOT : c == '-' ? KEY_MINUS : -1;
+    return c == ' ' ? KEY_SPACE : c == '/' ? KEY_SLASH : c == '.' ? KEY_DOT : c == '-' ? KEY_MINUS : c == ',' ? KEY_COMMA : -1;
 }
 
 int main(int argc, char** argv) {
@@ -64,8 +64,25 @@ int main(int argc, char** argv) {
     uint32_t t = 1000;
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "pause")) { wl_display_roundtrip(dpy); sleep(2); continue; } // keep this keyboard (and its Caps Lock) a while
+        if (!strncmp(argv[i], "ctrl+", 5) && argv[i][5]) { // ctrl+v: Ctrl held around one key
+            const int key = keycode(argv[i][5]);
+            if (key < 0) continue;
+            for (int k = 0; k < 4; k++) { // Ctrl down, key down, key up, Ctrl up
+                int code = k == 0 || k == 3 ? KEY_LEFTCTRL : key;
+                int down = k < 2;
+                zwp_virtual_keyboard_v1_key(kb, t += 10, (uint32_t)code, down ? WL_KEYBOARD_KEY_STATE_PRESSED : WL_KEYBOARD_KEY_STATE_RELEASED);
+                xkb_state_update_key(state, (xkb_keycode_t)code + 8, down ? XKB_KEY_DOWN : XKB_KEY_UP);
+                zwp_virtual_keyboard_v1_modifiers(kb, xkb_state_serialize_mods(state, XKB_STATE_MODS_DEPRESSED),
+                                                  xkb_state_serialize_mods(state, XKB_STATE_MODS_LATCHED),
+                                                  xkb_state_serialize_mods(state, XKB_STATE_MODS_LOCKED),
+                                                  xkb_state_serialize_layout(state, XKB_STATE_LAYOUT_EFFECTIVE));
+                wl_display_roundtrip(dpy);
+                usleep(15000);
+            }
+            continue;
+        }
         int single = !strcmp(argv[i], "enter") ? KEY_ENTER : !strcmp(argv[i], "backspace") ? KEY_BACKSPACE
-                   : !strcmp(argv[i], "escape") ? KEY_ESC : !strcmp(argv[i], "down") ? KEY_DOWN : !strcmp(argv[i], "up") ? KEY_UP : !strcmp(argv[i], "capslock") ? KEY_CAPSLOCK : !strcmp(argv[i], "tab") ? KEY_TAB : !strcmp(argv[i], "left") ? KEY_LEFT : !strcmp(argv[i], "right") ? KEY_RIGHT : -1;
+                   : !strcmp(argv[i], "escape") ? KEY_ESC : !strcmp(argv[i], "down") ? KEY_DOWN : !strcmp(argv[i], "up") ? KEY_UP : !strcmp(argv[i], "capslock") ? KEY_CAPSLOCK : !strcmp(argv[i], "tab") ? KEY_TAB : !strcmp(argv[i], "left") ? KEY_LEFT : !strcmp(argv[i], "right") ? KEY_RIGHT : !strcmp(argv[i], "delete") ? KEY_DELETE : -1;
         for (const char* p = argv[i]; single >= 0 ? p == argv[i] : *p; p++) {
             int code = single >= 0 ? single : keycode(*p);
             if (code < 0) continue;

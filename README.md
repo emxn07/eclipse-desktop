@@ -226,6 +226,7 @@ shell/tests/privacy-test.sh shell/build
 shell/tests/notify-test.sh shell/build
 shell/tests/launch-test.sh shell/build
 shell/tests/widgets-test.sh shell/build      # about 90 s (waits for a reminder)
+shell/tests/settings-test.sh shell/build     # Settings: typed values, pasting, Delete, choices
 shell/tests/soak-test.sh shell/build 300     # leak check; SOAK_ONLY=panel etc. for one kind of event
 shell/build/tests/calendar-test
 shell/tests/weather-test.sh shell/build   # needs the internet
@@ -341,7 +342,10 @@ ones:
 | `bar_left.SCREEN` (and `bar_center.`, `bar_right.`) | the shared ones | that side of the bar on one screen, e.g. `bar_right.HDMI-A-1 = clock` |
 | `bar.SCREEN` | `on` | `off`: no bar on that screen |
 
-Settings (SUPER + K) changes the common ones for you. Keyboard layout, browser and editor
+Settings (SUPER + K) changes nearly all of them for you, including the weather town, calendar
+addresses, notification rules and your own widgets (Ctrl + V pastes an address). Still only in
+this file: per-screen widget lists, the order of widgets, the wallpaper folder and which apps
+things open. Keyboard layout, browser and editor
 are in `~/.config/eclipse/user.lua`; monitors in `~/.config/eclipse/hyprland.lua`. Updates
 never overwrite files in `~/.config/eclipse`.
 
@@ -406,7 +410,7 @@ shell/src/lock/             lock screen
     auth                    PAM
 shell/src/msg/main.c        eclipse-msg
 shell/tests/                tests in a nested Hyprland (lock, idle, tray, theme, bar, privacy,
-                            weather, notify, launch, widgets, soak), calc-test, calendar-test,
+                            weather, notify, launch, widgets, settings, soak), calc-test, calendar-test,
                             open-test, and helpers (typekeys, stand-in tray app and media player)
 ```
 
@@ -477,9 +481,9 @@ bench/bench.py startup eclipsed -- eclipsed      # with eclipsed stopped
 
 Development paused after 0.2.0 (2026-11-15). In rough order of value, if it resumes:
 
-1. **Settings for everything.** Weather town, calendar addresses, notification rules and
-   position, lock-screen options, per-screen bars, which widgets are on the bar and custom
-   widgets can so far only be set in `eclipse.conf`.
+1. **Settings for everything.** Mostly done after 0.2.0 (weather, calendars, notification
+   rules and position, lock screen, a bar per screen, your own widgets). Left: per-screen
+   widget lists, reordering widgets, the wallpaper folder, which apps things open.
 2. **Eye candy.** Blur behind the bar and panels (Hyprland layer rules: no cost to the
    shell); panels, popups and notifications that slide or fade (cost only while moving);
    shadows; wallpaper transitions.
@@ -495,6 +499,8 @@ Development paused after 0.2.0 (2026-11-15). In rough order of value, if it resu
 - Many things can only be tried by a person at the computer; run `eclipse-checklist` to go
   through them (about 10 minutes) and keep the answers.
 
+- The Wi-Fi password line moved onto the shared input line after 0.2.0; typing a real
+  password and connecting hasn't been tried since (it would change the network in use).
 - Not yet tried by hand, because they need a mouse, a held key or a sound: hovering for the
   tooltips, holding Alt while pressing Tab in the switcher, choosing an area for a screenshot,
   clicking the action buttons on a notification. The code behind each was tested.

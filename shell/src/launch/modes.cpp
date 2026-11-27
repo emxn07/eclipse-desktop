@@ -646,8 +646,20 @@ std::vector<Item> wifi_items(Panel& p) {
             items.push_back(command(n.ssid, "needs a username · opens network settings", ic, theme::teal, config().network));
         } else {
             items.push_back(action(n.ssid, "password · " + sig, ic, theme::teal, [&p, ssid = n.ssid] {
-                p.pw_ssid = ssid;
-                p.query.clear();
+                Ask a;
+                a.prompt = "Password for " + ssid;
+                a.hint   = "Connect to " + ssid;
+                a.icon   = icon::lock;
+                a.secret = true;
+                a.done   = [&p, ssid](const std::string& pw) {
+                    for (auto& n : wifi_of(p).networks())
+                        if (n.ssid == ssid) {
+                            wifi_connect(p, n, pw);
+                            break;
+                        }
+                    return false;
+                };
+                p.ask_for(std::move(a));
                 return true;
             }));
         }
@@ -1273,7 +1285,44 @@ const Widget WIDGETS[] = {
     {"cpu", "CPU use"},              {"memory", "Memory use"},       {"power", "Power button"},
     {"visualizer", "Music visualizer"}, {"keyboard", "Keyboard layout"},
     {"tray", "System tray"},          {"taskbar", "Open windows"},    {"awake", "Stay awake button"},
+    {"weather", "Weather"},           {"privacy", "Recording indicator"}, {"lock_keys", "Caps Lock"},
 };
+
+// A name that is safe as part of a setting's key (`calendar.NAME`, `custom.NAME.exec`):
+// lower case, letters, digits, - and _.
+std::string key_name(const std::string& s) {
+    std::string o;
+    for (unsigned char c : s) {
+        if (std::isalnum(c) || c == '_' || c == '-') o += (char)std::tolower(c);
+        else if (!o.empty() && o.back() != '-') o += '-';
+    }
+    while (!o.empty() && o.back() == '-') o.pop_back();
+    return o;
+}
+
+// "https://calendar.google.com/calendar/ical/x/basic.ics" -> "calendar.google.com"; a file stays as it is
+std::string short_address(const std::string& a) {
+    auto s = a.find("://");
+    if (s == std::string::npos) return a;
+    auto e = a.find('/', s + 3);
+    return a.substr(s + 3, e == std::string::npos ? std::string::npos : e - s - 3);
+}
+
+// Apps that have sent notifications, newest first, as they named themselves
+std::vector<std::string> notifying_apps() {
+    std::vector<std::string> apps;
+    std::set<std::string>    seen;
+    std::ifstream            f(notification_history());
+    std::vector<std::string> all;
+    for (std::string line; std::getline(f, line);) {
+        auto a = line.find('\t');
+        auto b = a == std::string::npos ? a : line.find('\t', a + 1);
+        if (b != std::string::npos) all.push_back(line.substr(a + 1, b - a - 1));
+    }
+    for (auto it = all.rbegin(); it != all.rend(); ++it)
+        if (!it->empty() && it->find('\\') == std::string::npos && seen.insert(lower(*it)).second) apps.push_back(*it);
+    return apps;
+}
 
 std::vector<std::string> words(const std::string& s) {
     std::vector<std::string> w;
@@ -1390,9 +1439,64 @@ std::vector<Item> settings_items(Panel& p) {
     items.push_back(toggle("24-hour clock", "", icon::clock, h24, [&p, set_clock, date](bool v) { set_clock(v, date); config().load(); p.rebuild(); }));
     items.push_back(toggle("Show the date", "", icon::calendar, date, [&p, set_clock, h24](bool v) { set_clock(h24, v); config().load(); p.rebuild(); }));
 
+    // set one key, read the file back, show the new state
+    auto save = [&p](const std::string& key, const std::string& value) {
+        if (value.empty()) config_unset(key);
+        else config_set(key, value);
+        config().load();
+        p.rebuild();
+    };
+
     items.push_back(header("Notifications"));
     items.push_back(toggle("Do Not Disturb", "Only urgent notifications pop up", icon::bell_off, dnd_on(),
                            [&p](bool v) { tell_eclipsed(v ? "dnd on" : "dnd off"); p.rebuild(); }));
+    items.push_back(action("Popups: " + c.notify_position, "Enter moves them to the next corner", icon::tune, theme::blue, [cycle, &c] {
+        return cycle("notify_position", {"top-right", "top-center", "top-left", "bottom-left", "bottom-center", "bottom-right"},
+                     c.notify_position);
+    }));
+    {
+        // every app with a rule, then the ones that have sent something lately
+        std::vector<std::string> apps;
+        std::set<std::string>    listed;
+        for (auto& a : notifying_apps())
+            if (listed.insert(lower(a)).second) apps.push_back(a);
+        for (auto& [k, v] : c.notify_app)
+            if (listed.insert(k).second) apps.push_back(k);
+        std::stable_sort( // apps with a rule first; otherwise newest first, as they came
+apps.begin(), apps.end(), [&](const std::string& a, const std::string& b) {
+            return c.notify_app.count(lower(a)) > c.notify_app.count(lower(b));
+        });
+        if (apps.size() > 12) apps.resize(12);
+        auto describe = [](const std::string& rule) -> std::string {
+            if (rule.empty() || rule == "on") return "pops up as usual";
+            if (rule == "silent") return "silent: kept in the history, no popup";
+            if (rule == "ignore") return "ignored: not even kept";
+            if (std::all_of(rule.begin(), rule.end(), ::isdigit)) return "popups stay " + std::to_string(std::atoi(rule.c_str()) / 1000) + " s";
+            return rule;
+        };
+        for (auto& app : apps) {
+            auto        it   = c.notify_app.find(lower(app));
+            std::string rule = it == c.notify_app.end() ? "" : it->second;
+            Item row = action("  " + app, describe(rule) + " · Enter changes", icon::bell, theme::peach, [save, app, rule] {
+                // as usual -> silent -> ignored -> as usual
+                save("notify_app." + lower(app), rule.empty() || rule == "on" ? "silent" : rule == "silent" ? "ignore" : "");
+                return true;
+            });
+            items.push_back(std::move(row));
+        }
+        items.push_back(action("  Another app…", "Type its name as its notifications give it", icon::plus, theme::subtext, [&p, save] {
+            Ask a;
+            a.prompt = "App name, e.g. Discord";
+            a.hint   = "Its popups become silent; Enter on its row changes that";
+            a.icon   = icon::bell;
+            a.done   = [save](const std::string& app) {
+                save("notify_app." + lower(app), "silent");
+                return true;
+            };
+            p.ask_for(std::move(a));
+            return true;
+        }));
+    }
 
     items.push_back(header("Clock on the wallpaper"));
     const bool desk_on = c.desk_clock != "off";
@@ -1455,6 +1559,12 @@ std::vector<Item> settings_items(Panel& p) {
                            }));
     if (!lock_verified())
         items.push_back(info("Automatic locking isn't on yet", "Lock once with SUPER + L and unlock, and it will be", icon::info, theme::yellow));
+    items.push_back(toggle("Music and weather on the lock screen", "", icon::lock, c.lock_info != "off",
+                           [save](bool v) { save("lock_info", v ? "on" : "off"); }));
+    items.push_back(action("Unlock without a password: " +
+                               (c.lock_grace <= 0 ? std::string("never") : "for " + std::to_string(c.lock_grace) + " s"),
+                           "After an automatic lock, a key in this time unlocks · Enter changes", icon::lock, theme::blue,
+                           [cycle, &c] { return cycle("lock_grace", {"0", "5", "10", "30"}, std::to_string(c.lock_grace)); }));
 
     items.push_back(header("On the desktop"));
     const std::vector<std::string> places{"top-left", "top", "top-right", "right", "bottom-right", "bottom", "bottom-left", "left", "center"};
@@ -1483,15 +1593,161 @@ std::vector<Item> settings_items(Panel& p) {
                                p.rebuild();
                            }));
 
+    // ---- weather
+    items.push_back(header("Weather"));
+    items.push_back(action("Town: " + (c.weather_location.empty() ? std::string("not set") : c.weather_location),
+                           "A town or latitude,longitude · Enter to change", icon::sun, theme::yellow, [&p, save, &c] {
+                               Ask a;
+                               a.prompt      = "A town, e.g. Leeds, or 52.41,-1.51";
+                               a.hint        = "Weather for this place";
+                               a.icon        = icon::sun;
+                               a.allow_empty = true;
+                               a.done        = [save](const std::string& town) {
+                                   save("weather_location", town);
+                                   if (!town.empty() && !widget_shown("weather")) { // that's what a town is for
+                                       set_widget("weather", true);
+                                       config().load();
+                                   }
+                                   return true;
+                               };
+                               p.ask_for(std::move(a), c.weather_location);
+                               return true;
+                           }));
+    items.push_back(toggle("Fahrenheit", "Instead of Celsius", icon::sun, c.weather_units == "fahrenheit",
+                           [save](bool v) { save("weather_units", v ? "fahrenheit" : "celsius"); }));
+
+    // ---- calendars
+    items.push_back(header("Calendars"));
+    for (auto& [name, address] : c.calendars) {
+        Item row = action(name, short_address(address) + " · Enter edits, Delete removes", icon::calendar, theme::blue,
+                          [&p, save, name, address] {
+                              Ask a;
+                              a.prompt = "iCal address (https or webcal) or an .ics file";
+                              a.hint   = "The address for " + name;
+                              a.icon   = icon::calendar;
+                              a.done   = [save, name](const std::string& v) {
+                                  save("calendar." + name, v);
+                                  return true;
+                              };
+                              p.ask_for(std::move(a), address);
+                              return true;
+                          });
+        row.remove = [save, name] { save("calendar." + name, ""); };
+        items.push_back(std::move(row));
+    }
+    items.push_back(action("Add a calendar", "A timetable, Google's or Outlook's \"iCal\" address", icon::plus, theme::subtext, [&p, save] {
+        Ask a;
+        a.prompt = "iCal address (https or webcal) or an .ics file";
+        a.hint   = "Add this calendar";
+        a.icon   = icon::calendar;
+        a.done   = [&p, save](const std::string& address) {
+            // then a name for it, offered from the address
+            std::string guess = address.find("://") == std::string::npos
+                                    ? key_name(fs::path(expand_home(address)).stem().string()) // a file: its name
+                                    : key_name(short_address(address));                       // the site
+            if (auto dash = guess.find('-'); guess.rfind("calendar-", 0) == 0 || guess.rfind("www-", 0) == 0) guess = guess.substr(dash + 1);
+            if (guess.empty() || guess.size() > 24) guess = "calendar";
+            Ask n;
+            n.prompt = "A short name for it, e.g. uni";
+            n.hint   = "Name the calendar";
+            n.icon   = icon::calendar;
+            n.done   = [save, address](const std::string& typed) {
+                std::string name = key_name(typed);
+                if (name.empty()) name = "calendar";
+                for (int i = 2; config().calendars.count(name); i++) name = key_name(typed.empty() ? "calendar" : typed) + "-" + std::to_string(i);
+                save("calendar." + name, address);
+                return true;
+            };
+            p.ask_for(std::move(n), guess);
+            return true;
+        };
+        p.ask_for(std::move(a));
+        return true;
+    }));
+    if (!c.calendars.empty())
+        items.push_back(action("Reminders: " + (c.calendar_remind <= 0 ? std::string("off") : std::to_string(c.calendar_remind) + " min before"),
+                               "Enter changes", icon::bell, theme::blue,
+                               [cycle, &c] { return cycle("calendar_remind", {"0", "5", "10", "15", "30", "60"}, std::to_string(c.calendar_remind)); }));
+
+    // ---- screens: only worth showing with more than one
+    {
+        std::vector<std::string> screens;
+        try {
+            for (auto& m : nlohmann::json::parse(hypr_request("j/monitors"))) screens.push_back(m.value("name", ""));
+        } catch (...) {
+        }
+        if (screens.size() > 1) {
+            items.push_back(header("Screens"));
+            for (auto& s : screens) {
+                if (s.empty()) continue;
+                items.push_back(toggle("Bar on " + s, "", icon::monitor, c.bar_shown_on(s),
+                                       [save, s](bool v) { save("bar." + s, v ? "" : "off"); }));
+            }
+        }
+    }
+
+    // ---- your own widgets (custom.NAME)
+    items.push_back(header("Your own widgets"));
+    for (auto& [name, w] : c.customs) {
+        Item row = action(name, (w.exec.empty() ? std::string("no command") : w.exec) + " · Enter edits, Delete removes", icon::pencil,
+                          theme::mauve, [&p, save, name, exec = w.exec] {
+                              Ask a;
+                              a.prompt = "A command; its first line is shown";
+                              a.hint   = "The command for " + name;
+                              a.icon   = icon::pencil;
+                              a.done   = [save, name](const std::string& v) {
+                                  save("custom." + name + ".exec", v);
+                                  return true;
+                              };
+                              p.ask_for(std::move(a), exec);
+                              return true;
+                          });
+        row.remove = [&p, name] {
+            set_widget("custom." + name, false);
+            config_unset("custom." + name + ".");
+            config().load();
+            p.rebuild();
+        };
+        items.push_back(std::move(row));
+    }
+    items.push_back(action("Add a widget", "A command whose output the bar shows", icon::plus, theme::subtext, [&p, save] {
+        Ask a;
+        a.prompt = "A short name for it, e.g. disk";
+        a.hint   = "Name the widget";
+        a.icon   = icon::pencil;
+        a.done   = [&p, save](const std::string& typed) {
+            std::string name = key_name(typed);
+            if (name.empty()) return true; // nothing usable typed: back to the list
+            Ask cmd;
+            cmd.prompt = "Command, e.g. df -h / | awk 'NR==2{print $4}'";
+            cmd.hint   = "Its first line goes on the bar, the second in the tooltip; every minute";
+            cmd.icon   = icon::pencil;
+            cmd.done   = [&p, name](const std::string& exec) {
+                config_set("custom." + name + ".exec", exec);
+                config_set("custom." + name + ".interval", "60");
+                config().load();
+                set_widget("custom." + name, true);
+                config().load();
+                p.rebuild();
+                return true;
+            };
+            p.ask_for(std::move(cmd), config().customs.count(name) ? config().customs.at(name).exec : "");
+            return true;
+        };
+        p.ask_for(std::move(a));
+        return true;
+    }));
+
     items.push_back(header("Show on the bar"));
-    for (auto& w : WIDGETS) {
-        std::string id = w.id;
-        items.push_back(toggle(w.label, "", icon::dock_top, widget_shown(id), [&p, id](bool v) {
+    auto widget_row = [&p](const std::string& id, const std::string& label) {
+        return toggle(label, "", icon::dock_top, widget_shown(id), [&p, id](bool v) {
             set_widget(id, v);
             config().load();
             p.rebuild();
-        }));
-    }
+        });
+    };
+    for (auto& w : WIDGETS) items.push_back(widget_row(w.id, w.label));
+    for (auto& [name, w] : c.customs) items.push_back(widget_row("custom." + name, name + " (your own)"));
 
     // ---- more of eclipse.conf, without opening it
     items.push_back(header("Appearance"));
@@ -1815,17 +2071,23 @@ std::vector<Item> build_items(Panel& p) {
 }
 
 std::vector<Item> filter_items(Panel& p) {
-    if (!p.pw_ssid.empty()) { // typing a Wi-Fi password
-        std::string ssid = p.pw_ssid;
-        Item it = action("Connect to " + ssid, p.query.empty() ? "type the password, then Enter · Esc goes back" : "Enter to connect",
-                         icon::lock, theme::lavender, [&p, ssid] {
-                             if (p.query.empty()) return true;
-                             for (auto& n : wifi_of(p).networks())
-                                 if (n.ssid == ssid) {
-                                     wifi_connect(p, n, p.query);
-                                     break;
-                                 }
-                             return false;
+    if (p.ask.active()) { // typing one value (Panel::ask_for)
+        const bool empty = p.query.empty();
+        std::string sub  = empty && !p.ask.allow_empty ? "type, then Enter · Esc goes back"
+                         : empty                       ? "Enter leaves it empty · Esc goes back"
+                                                       : "Enter to save · Esc goes back";
+        if (p.ask.secret && !empty) sub = "Enter to connect · Esc goes back";
+        Item it = action(p.ask.hint.empty() ? p.ask.prompt : p.ask.hint, sub, p.ask.icon ? p.ask.icon : icon::pencil,
+                         theme::lavender, [&p] {
+                             if (p.query.empty() && !p.ask.allow_empty) return true;
+                             auto done = std::move(p.ask.done); // may start another question
+                             // a password is taken as typed, spaces and all; anything else is trimmed
+                             const std::string value = p.ask.secret ? p.query : util::trim(p.query);
+                             p.ask = {};
+                             p.query.clear();
+                             const bool keep = done(value);
+                             p.rebuild();
+                             return keep;
                          });
         return {it};
     }

@@ -6,6 +6,29 @@ and versions follow [semantic versioning](https://semver.org/). Every number und
 
 ## [Unreleased]
 
+### Added
+
+- Settings (SUPER + K) now covers what could only be set in `eclipse.conf` before:
+  - **Weather:** the town (typed in; the weather widget goes on the bar with it) and
+    Fahrenheit.
+  - **Calendars:** add an iCal address or .ics file (it offers a name), edit one with Enter,
+    remove it with Delete; how long before an event the reminder comes.
+  - **Notifications:** which corner the popups use, and a rule per app (as usual, silent,
+    ignored), offered for every app that has sent you something, or any app typed in.
+  - **Lock screen:** music and weather on it, and how long a key unlocks after an automatic lock.
+  - **Screens:** a bar on each screen or not (shown with more than one screen).
+  - **Your own widgets:** add one (a name and a command; it updates every minute and goes on
+    the bar), edit its command, remove it with Delete. Each one also gets a switch under
+    "Show on the bar".
+  - **Show on the bar:** also Weather, the recording indicator and Caps Lock.
+- Ctrl + V pastes into any input line (search, a Wi-Fi password, a setting). Long text shows
+  its end, where you type, instead of its start.
+
+### Changed
+
+- The Wi-Fi password line is now the same "type a value" line that Settings uses
+  (`Panel::ask_for`); it behaves as before.
+
 ### Fixed
 
 - The wallpaper picker lists only pictures the shell can read, judged by the file's first

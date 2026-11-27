@@ -121,6 +121,9 @@ Config& config();
 
 // Change (or add) one `key = value` line in eclipse.conf, keeping everything else as it is.
 bool config_set(const std::string& key, const std::string& value);
+// Remove the `key = ...` line(s), so the default applies again. A key ending in '.' removes
+// every key that starts with it (`custom.disk.` takes all of that widget's lines).
+bool config_unset(const std::string& key);
 
 // The little "pop" after a volume change, so you can hear the new level (eclipse.conf: volume_sound)
 void play_volume_sound();

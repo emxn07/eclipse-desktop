@@ -2313,6 +2313,63 @@ std::vector<Item> control_items(Panel& p) {
     return items;
 }
 
+// ------------------------------------------------------------------ side drawer
+// What slides out when the pointer touches the screen's edge (eclipse.conf: side_drawer): sound
+// and light, the timer, and the way out. It goes again when the pointer leaves it.
+std::vector<Item> side_items(Panel& p) {
+    std::vector<Item> items;
+    if (!p.audio.connected()) {
+        p.audio.on_change = [&p] { p.audio_changed = true; };
+        if (p.audio.connect()) p.audio.wait_ready(400);
+    }
+    if (p.audio.connected())
+        if (const auto out = p.audio.output(); out.ok) {
+            items.push_back(slider("Volume", out.muted ? icon::vol_mute : icon::vol_hi, out.percent,
+                                   [&p](int v) { p.audio.set_volume(Audio::Kind::Output, v); }));
+            if (!out.muted) items.back().done = play_volume_sound;
+        }
+    if (const auto now = backlight::read(); now.ok)
+        items.push_back(slider("Light", icon::sun, now.percent, [&p](int v) {
+            backlight::set(p.status.system_bus(), std::max(v, 1));
+            tell_eclipsed("refresh");
+        }));
+
+    // the timer: how it stands, and quick starts
+    const std::string st = tell_eclipsed("timer status"); // "pomodoro running 24:12 focus"
+    std::istringstream in(st);
+    std::string        mode, state, left, phase;
+    in >> mode >> state >> left >> phase;
+    const bool running = state == "running";
+    items.push_back(header(mode.empty() ? "Timer" : running ? "Timer · " + mode + " " + left + (phase.empty() ? "" : " · " + phase)
+                                                            : "Timer"));
+    auto timer_tile = [&p](const std::string& name, const char* ic, const std::string& cmd) {
+        Item t      = tile(name, "", ic, theme::peach, false);
+        t.tile_cols = 4;
+        t.run       = [&p, cmd] {
+            tell_eclipsed(cmd.c_str());
+            p.rebuild();
+            return true;
+        };
+        return t;
+    };
+    items.push_back(timer_tile("5 min", icon::clock, "timer start 5"));
+    items.push_back(timer_tile("Focus", icon::clock, "timer pomodoro"));
+    items.push_back(timer_tile("Watch", icon::clock, "timer stopwatch"));
+    items.push_back(running ? timer_tile("Pause", icon::pause, "timer pause") : timer_tile("Reset", icon::restart, "timer reset"));
+    if (running) p.live_ms = 1000; // its time, moving while the drawer is out
+
+    items.push_back(header("Session"));
+    for (const char* name : {"Lock", "Suspend", "Restart", "Shut down"})
+        for (auto& it : power_items())
+            if (it.title == name) {
+                Item b      = tile(it.title == "Shut down" ? "Off" : it.title, "", it.icon, it.icon_color, false);
+                b.tile_cols = 4;
+                b.command   = it.command;
+                items.push_back(std::move(b));
+            }
+    return items;
+}
+
 // ------------------------------------------------------------------ window switcher (Alt + Tab)
 // Every window, most recently used first, so one Alt + Tab goes back to the last one.
 std::vector<Item> window_items(Panel& p) {
@@ -2524,6 +2581,7 @@ const std::vector<ModeInfo>& all_modes() {
         {Mode::Dmenu, "--dmenu", "Choose", "\U000F0349", true, 580},
         {Mode::System, "--system", "System", icon::gauge, false, 560},
         {Mode::Control, "--control", "Control centre", icon::tune, false, 460},
+        {Mode::Side, "--side", "Quick", icon::tune, false, 320},
     };
     return m;
 }
@@ -2565,6 +2623,7 @@ std::vector<Item> build_items(Panel& p) {
         case Mode::Dmenu: return dmenu_items(p);
         case Mode::System: return system_items(p);
         case Mode::Control: return control_items(p);
+        case Mode::Side: return side_items(p);
     }
     return {};
 }

@@ -312,6 +312,7 @@ ones:
 | `bar_position`, `bar_style` | `top`, `floating` | `bottom`; `full` (edge to edge), `islands` (a pill per widget, no strip) |
 | `bar_height` | `34` | 24 to 56 |
 | `bar_autohide` | `off` | `on`: hidden until the pointer touches the edge |
+| `side_drawer` | `left` | the pointer against that screen edge slides out volume, light, the timer and the session buttons; `right`, `off` |
 | `theme` | `catppuccin` | `tokyo-night`, `gruvbox`, `nord`, `dracula`, `wallpaper` |
 | `theme_mode` | `dark` | or `light` |
 | `accent` | `theme` | `wallpaper`, or `#rrggbb` |

@@ -133,6 +133,13 @@ and versions follow [semantic versioning](https://semver.org/). Every number und
   `eclipse-msg timer [start [MIN]|pause|toggle|reset|stopwatch|pomodoro]`. It ticks once a
   second only while running. Tested in `bar-test.sh`.
 
+- **Side drawer** (`side_drawer = left`, the default; `right`; `off`): push the pointer
+  against that screen edge and a slim panel slides out (Hyprland's slide): volume, light, the
+  timer's state with quick starts (5 min, a pomodoro, the stopwatch, pause or reset), and lock /
+  suspend / restart / off. It goes as soon as the pointer leaves it. eclipsed keeps an invisible
+  one-pixel strip along the edge (`eclipse-edge`, under the bar); after Serpantinum's edge
+  drawer. Tested in `bar-test.sh` (the pointer at the edge, on it, and away).
+
 ### Changed
 
 - The Wi-Fi password line is now the same "type a value" line that Settings uses

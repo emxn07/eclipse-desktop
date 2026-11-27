@@ -340,7 +340,7 @@ int main(int argc, char** argv) {
     bcfg.ns         = "eclipse-launcher-backdrop";
     bcfg.output     = output;
     bcfg.solid      = true;
-    if (at < 0) bcfg.solid_rgba[0] = 0x11 / 255.0, bcfg.solid_rgba[1] = 0x11 / 255.0, bcfg.solid_rgba[2] = 0x1b / 255.0, bcfg.solid_rgba[3] = 0.25;
+    if (at < 0 && mode != Mode::Side) bcfg.solid_rgba[0] = 0x11 / 255.0, bcfg.solid_rgba[1] = 0x11 / 255.0, bcfg.solid_rgba[2] = 0x1b / 255.0, bcfg.solid_rgba[3] = 0.25;
     LayerSurface backdrop(client, bcfg);
 
     LayerSurface::Config cfg;
@@ -353,6 +353,12 @@ int main(int argc, char** argv) {
     (from_below ? cfg.margin_bottom : cfg.margin_top) = BAR_BOTTOM - EDGE; // corrected as soon as the backdrop tells us how big the screen is
     cfg.keyboard = ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_EXCLUSIVE;
     cfg.ns       = "eclipse-launcher";
+    const bool side_right = config().side_drawer == "right";
+    if (mode == Mode::Side) { // the side drawer: against its screen edge, under the bar (Hyprland slides it in)
+        cfg.ns         = "eclipse-side";
+        cfg.anchor     = ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP | (side_right ? ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT : ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT);
+        cfg.margin_top = BAR_BOTTOM - EDGE, cfg.margin_bottom = 0;
+    }
     cfg.output   = output;
     cfg.paced    = true; // the music card's animation: one frame per screen refresh, none while covered
     LayerSurface surf(client, cfg);
@@ -363,6 +369,11 @@ int main(int argc, char** argv) {
     int screen_w = 0, screen_h = 0;
     auto place = [&](Mode m) {
         if (screen_w <= 0) return;
+        if (m == Mode::Side) { // a fifth of the way down, against the edge
+            const int top = std::max(BAR_BOTTOM, (int)std::round(screen_h * 0.2)) - EDGE;
+            surf.set_margins(top, 0, 0, 0); // (anchored to its edge already)
+            return;
+        }
         const int w = panel_w(m);
         if (at >= 0 && !carousel_mode(m)) { // (the carousel is too wide to hang under a widget: it is centred)
             const int x = std::clamp(at - w / 2, 12, std::max(12, screen_w - w - 12));
@@ -1356,6 +1367,12 @@ int main(int argc, char** argv) {
     };
 
     surf.on_motion = [&](double x, double y) {
+        // the side drawer: off the panel is away from it (the screen edge it hangs on doesn't count:
+        // the pointer that opened it is still resting there)
+        if (p.mode == Mode::Side && (y < L.y - 6 || y > L.y + L.h + 6 || (side_right ? x < L.x - 6 : x > L.x + L.w + 6))) {
+            p.running = false;
+            return;
+        }
         if (seek_drag >= 0) { // dragging along the music card's progress line
             seek_drag = std::clamp((x - player_bar.x) / player_bar.w, 0.0, 1.0);
             full_redraw();
@@ -1461,6 +1478,10 @@ int main(int argc, char** argv) {
     };
     backdrop.on_click      = [&](uint32_t, double, double) { p.running = false; }; // clicked outside
     surf.on_keyboard_leave = [&] { p.running = false; };
+    // the side drawer goes as soon as the pointer leaves it (onto the desktop, or off the panel)
+    surf.on_leave = [&] {
+        if (p.mode == Mode::Side) p.running = false;
+    };
     // Alt + Tab: letting go of Alt picks the highlighted window. Started with Alt already up
     // (a very quick tap), it goes straight back to the previous window.
     surf.on_modifiers = [&](bool alt) {

@@ -42,6 +42,7 @@ done
 mkdir -p "$work/bin" "$work/run" "$work/config/eclipse" "$work/state"
 ln -s "$real_runtime/hypr" "$work/run/hypr"
 cp "$build/eclipsed" "$work/bin/eclipsed"
+ln -s "$build/eclipse-launch" "$work/bin/eclipse-launch" # the side drawer is one of its panels
 cat > "$work/config/eclipse/eclipse.conf" <<'CONF'
 wallpaper = none
 desk_clock = off
@@ -52,7 +53,7 @@ idle_screen_off = 0
 idle_suspend = 0
 CONF
 touch "$work/config/eclipse/.welcomed"
-env XDG_RUNTIME_DIR="$work/run" XDG_CONFIG_HOME="$work/config" XDG_STATE_HOME="$work/state" \
+env PATH="$work/bin:$PATH" XDG_RUNTIME_DIR="$work/run" XDG_CONFIG_HOME="$work/config" XDG_STATE_HOME="$work/state" \
     WAYLAND_DISPLAY="$real_runtime/$sock" HYPRLAND_INSTANCE_SIGNATURE="$sig" "$work/bin/eclipsed" 2> "$work/eclipsed.log" &
 daemon=$!
 msg() { XDG_RUNTIME_DIR="$work/run" "$build/eclipse-msg" "$@"; }
@@ -131,6 +132,16 @@ pointer 200 $((screen_h / 2))
 sed -i "/^bar_autohide/d" "$work/config/eclipse/eclipse.conf"
 msg reload >/dev/null
 check "bar_autohide off again: the full bar, its space reserved" 'wait_for "[ \"\$(bar_h)\" = 42 ]" && [ "$(reserved)" = 50 ]'
+
+# the side drawer: the pointer against the left edge slides it out; away from it, it goes
+sides() { hyprctl -i "$sig" -j layers | grep -c '"eclipse-side"'; }
+pointer 200 $((screen_h / 2)); sleep 0.5
+pointer 0 $((screen_h / 2))
+check "the pointer at the left edge slides out the side drawer" 'wait_for "[ \"\$(sides)\" = 1 ]"'
+pointer 60 $((screen_h / 2)); sleep 0.6
+check "  moving about on it keeps it" '[ "$(sides)" = 1 ]'
+pointer 700 $((screen_h / 2))
+check "  away from it, it goes" 'wait_for "[ \"\$(sides)\" = 0 ]"'
 
 # the timer, stopwatch and pomodoro
 check "the timer starts paused at 5:00" '[ "$(msg timer)" = "timer paused 5:00" ]'

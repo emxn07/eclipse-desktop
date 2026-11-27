@@ -14,7 +14,7 @@
 // that drop down from the bar.
 enum class Mode {
     Apps, Power, Wallpaper, Notifications, Wifi, Bluetooth, Audio, Brightness,
-    Battery, Media, Calendar, Clipboard, Settings, Keys, TrayMenu, Windows, Weather, Emoji, Dmenu, System, Control
+    Battery, Media, Calendar, Clipboard, Settings, Keys, TrayMenu, Windows, Weather, Emoji, Dmenu, System, Control, Side
 };
 
 enum class Kind {

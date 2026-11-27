@@ -241,6 +241,15 @@ int main(int argc, char** argv) {
     std::vector<std::unique_ptr<DeskUsage>>    usages;
     std::vector<std::unique_ptr<DeskTimer>>    timer_cards;
     Timer timer; // the timer, stopwatch and pomodoro: kept here, so they run whatever is open
+    // side_drawer: an invisible strip one pixel wide along that edge of each screen; the pointer
+    // arriving on it slides out the side drawer (eclipse-launch --side)
+    struct Edge {
+        Output*                       output;
+        std::unique_ptr<LayerSurface> surface;
+        bool                          inside = false;
+        double                        opened = -10; // when it last opened the drawer (seconds)
+    };
+    std::vector<std::unique_ptr<Edge>> edges;
     // `eclipse-msg bar hide`: the bars are destroyed, not just made invisible, so windows get
     // the space back and the surfaces' memory is freed. Until restart or `bar show`.
     bool bar_hidden = false;
@@ -316,6 +325,35 @@ int main(int argc, char** argv) {
             usages.back()->update(state.cpu, state.mem_used, state.mem_total);
         }
     };
+    auto add_edge = [&](Output* o) {
+        const std::string& where = config().side_drawer;
+        if (where != "left" && where != "right") return;
+        LayerSurface::Config cfg;
+        cfg.layer     = ZWLR_LAYER_SHELL_V1_LAYER_TOP;
+        cfg.anchor    = ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP | ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM |
+                     (where == "right" ? ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT : ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT);
+        cfg.width     = 1;
+        cfg.exclusive = 0; // kept clear of the bar's space, so it starts under the bar
+        cfg.ns        = "eclipse-edge";
+        cfg.output    = o;
+        auto e        = std::make_unique<Edge>();
+        e->output     = o;
+        e->surface    = std::make_unique<LayerSurface>(client, cfg);
+        Edge* ep      = e.get();
+        e->surface->on_draw   = [](cairo_t*, int, int) {}; // nothing to see
+        e->surface->on_motion = [&, ep](double, double) {
+            if (ep->inside) return;
+            ep->inside = true;
+            timespec t;
+            clock_gettime(CLOCK_MONOTONIC, &t);
+            const double now = t.tv_sec + t.tv_nsec / 1e9;
+            if (now - ep->opened < 1.0) return; // just closed it with the pointer still here: not straight back
+            ep->opened = now;
+            if (state.launch) state.launch({"--side", "--output", ep->output->name});
+        };
+        e->surface->on_leave = [ep] { ep->inside = false; };
+        edges.push_back(std::move(e));
+    };
     remake_cards = [&] {
         media_cards.clear();
         calendars.clear();
@@ -328,6 +366,7 @@ int main(int argc, char** argv) {
     client.on_output_ready = [&](Output* o) {
         if (wallpaper_enabled()) add_wallpaper(o);
         add_bar(o);
+        add_edge(o);
         if (desk_clock_enabled()) add_clock(o);
         add_cards(o);
     };
@@ -339,6 +378,7 @@ int main(int argc, char** argv) {
         std::erase_if(analogs, [o](auto& c) { return c->output() == o; });
         std::erase_if(usages, [o](auto& c) { return c->output() == o; });
         std::erase_if(timer_cards, [o](auto& c) { return c->output() == o; });
+        std::erase_if(edges, [o](auto& e) { return e->output == o; });
         std::erase_if(walls, [o](auto& w) { return w->output() == o; });
         std::erase_if(old_walls, [o](auto& w) { return w->output() == o; });
     };
@@ -689,6 +729,11 @@ int main(int argc, char** argv) {
             now.theme != old.theme || now.theme_mode != old.theme_mode || now.accent != old.accent || now.opacity != old.opacity ||
             now.font != old.font || now.font_size != old.font_size) {
             remake_cards();
+        }
+        if (now.side_drawer != old.side_drawer || bar_shape_changed) { // its edge, or where the bar is, moved
+            edges.clear();
+            for (auto& o : client.outputs)
+                if (o->ready) add_edge(o.get());
         }
         if (bar_shape_changed || now.bar_on != old.bar_on) {
             bars.clear(); // a layer surface can't change edges: make new ones
@@ -1203,6 +1248,8 @@ int main(int argc, char** argv) {
     calendars.clear();
     analogs.clear();
     usages.clear();
+    timer_cards.clear();
+    edges.clear();
     clocks.clear();
     walls.clear();
     old_walls.clear();

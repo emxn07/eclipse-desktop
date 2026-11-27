@@ -307,7 +307,7 @@ ones:
 | Setting | Default | |
 | --- | --- | --- |
 | `bar_left`, `bar_center`, `bar_right` | see file | widgets, in order |
-| `bar_position`, `bar_style` | `top`, `floating` | `bottom`; `full` (edge to edge) |
+| `bar_position`, `bar_style` | `top`, `floating` | `bottom`; `full` (edge to edge), `islands` (a pill per widget, no strip) |
 | `bar_height` | `34` | 24 to 56 |
 | `bar_autohide` | `off` | `on`: hidden until the pointer touches the edge |
 | `theme` | `catppuccin` | `tokyo-night`, `gruvbox`, `nord`, `dracula`, `wallpaper` |
@@ -501,8 +501,8 @@ Development paused after 0.2.0 (2026-11-15). In rough order of value, if it resu
    transitions other than a fade.
 3. **Launcher and desktop.** Pinned favourites, hot corners, grouped notifications. (The
    control centre's home page is done.)
-4. **Bar, the rest.** ~~Bar height, auto-hide~~ (done after 0.2.0); left/right bars; dropping
-   widgets that don't fit on a narrow screen.
+4. **Bar, the rest.** ~~Bar height, auto-hide, islands, dropping widgets that don't fit~~
+   (done after 0.2.0); left/right bars.
 5. **Network, the rest.** Enterprise Wi-Fi and Bluetooth pairing codes without blueman
    and nmtui.
 6. ~~**Wallpaper.** Fill modes other than "cover".~~ Done after 0.2.0 (fit, centre, tile).
@@ -547,9 +547,6 @@ Development paused after 0.2.0 (2026-11-15). In rough order of value, if it resu
 - `/etc/pam.d/eclipse-lock` is created only by the installer's package step. Without it
   the lock screen uses the `login` service.
 - JPEG wallpapers ignore EXIF rotation. GIF, AVIF, JXL and SVG wallpapers are not supported.
-- On a narrow screen (seen at 940 px across, in the test compositor) the default widgets
-  don't all fit and the right side runs into the middle: only the song title shrinks, no widget is dropped. Fewer
-  widgets, or a screen of their own for that monitor, avoid it.
 - Sizes are whole-number scales; fractional scaling is drawn at the next whole scale.
 - `dots/hypr/hyprlock.conf` and `dots/hypr/hypridle.conf` are unused.
 

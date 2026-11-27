@@ -1502,11 +1502,14 @@ std::vector<Item> settings_items(Panel& p) {
         config().load();
         p.rebuild();
     }));
-    items.push_back(toggle("Full-width bar", "Edge to edge, square corners", icon::dock_top, c.bar_style == "full", [&p](bool v) {
-        config_set("bar_style", v ? "full" : "floating");
-        config().load();
-        p.rebuild();
-    }));
+    {
+        const std::string style = c.bar_style == "full" || c.bar_style == "islands" ? c.bar_style : "floating";
+        const char*       what  = style == "full" ? "edge to edge, square corners"
+                                : style == "islands" ? "no strip: each widget in a pill of its own"
+                                                     : "a rounded strip with a gap round it";
+        items.push_back(action("Bar style: " + style, std::string(what) + " · Enter for the next", icon::dock_top, theme::blue,
+                               [cycle, style] { return cycle("bar_style", {"floating", "full", "islands"}, style); }));
+    }
     items.push_back(toggle("Hide the bar", "It comes out when the pointer touches the screen edge", icon::dock_top,
                            c.bar_autohide == "on", [&p](bool v) {
                                config_set("bar_autohide", v ? "on" : "off");

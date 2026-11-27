@@ -51,6 +51,8 @@ const char* ICON_COFFEE_OFF = "\U000F06CA"; // md-coffee-outline
 constexpr double PAD       = 8;   // inner padding at the bar's ends
 constexpr double PILL_H    = 22;
 constexpr double GAP       = 4;   // between widgets
+constexpr double ISLAND_PAD = 7;  // bar_style = islands: room inside each widget's pill, at its ends
+constexpr double ISLAND_GAP = 2 * ISLAND_PAD + 5; // and from one widget to the next (5 px between pills)
 constexpr double WS_GAP    = 3;   // between workspace numbers
 constexpr int    MEDIA_MAX = 220; // widest the song title gets
 constexpr int    MIN_LABEL = 40;  // narrower than this, a flexible label is dropped
@@ -549,23 +551,27 @@ void Bar::draw(cairo_t* cr, int w, int h) {
         h = g.height;
     }
     const double cy = h / 2.0;
+    const bool islands = config().bar_style == "islands";
     if (m_viz_only && !m_full) { // a visualizer frame: only its patch (the surface clips to it)
         m_viz_only = false;
         if (const Piece* v = viz_piece()) { // the surface has already clipped to this patch (and a pixel round it)
-            draw::fill_rounded(cr, 0, 0, w, h, bar_geometry().radius, theme::panel());
+            if (islands) draw::fill_rounded(cr, v->x - ISLAND_PAD, 2, v->w + 2 * ISLAND_PAD, h - 4, (h - 4) / 2.0, theme::panel());
+            else draw::fill_rounded(cr, 0, 0, w, h, bar_geometry().radius, theme::panel());
             paint(cr, *v, cy);
             return;
         }
     }
     m_full = false, m_viz_only = false;
 
-    // background
+    // background: one strip, or (islands) none, each widget getting its own pill below
     const double radius = bar_geometry().radius;
-    draw::fill_rounded(cr, 0, 0, w, h, radius, theme::panel());
-    draw::rounded_rect(cr, 0.5, 0.5, w - 1, h - 1, radius);
-    draw::color(cr, theme::fade(theme::surface0, 0.9));
-    cairo_set_line_width(cr, 1);
-    cairo_stroke(cr);
+    if (!islands) {
+        draw::fill_rounded(cr, 0, 0, w, h, radius, theme::panel());
+        draw::rounded_rect(cr, 0.5, 0.5, w - 1, h - 1, radius);
+        draw::color(cr, theme::fade(theme::surface0, 0.9));
+        cairo_set_line_width(cr, 1);
+        cairo_stroke(cr);
+    }
 
     auto& cfg    = config();
     auto  left   = build(cfg.bar_widgets("left", m_output->name));
@@ -574,8 +580,14 @@ void Bar::draw(cairo_t* cr, int w, int h) {
     for (auto* v : {&left, &center, &right})
         for (auto& p : *v) measure(p);
 
-    auto gap_after = [](const std::vector<Piece>& v, size_t i) {
-        return i + 1 < v.size() && v[i].hit == Hit::Workspace && v[i + 1].hit == Hit::Workspace ? WS_GAP : GAP;
+    // Pieces of one widget (the workspace numbers, tray icons, open windows) stay together;
+    // with islands, a widget and the next are a pill's width of padding apart
+    auto same_widget = [](const Piece& a, const Piece& b) {
+        return a.hit == b.hit && (a.hit == Hit::Workspace || a.hit == Hit::Tray || a.hit == Hit::Task);
+    };
+    auto gap_after = [&](const std::vector<Piece>& v, size_t i) {
+        if (i + 1 < v.size() && same_widget(v[i], v[i + 1])) return v[i].hit == Hit::Workspace ? WS_GAP : GAP;
+        return islands ? ISLAND_GAP : GAP;
     };
     auto span = [&](const std::vector<Piece>& v) {
         double t = 0;
@@ -603,6 +615,15 @@ void Bar::draw(cairo_t* cr, int w, int h) {
         excess -= p.label_w - lw;
         set_label_width(p, lw);
     }
+    // still too wide (a narrow screen, islands): leave out whole widgets, the least needed
+    // first, until it fits. They come back as soon as there is room again.
+    static const Hit drop_order[] = {Hit::Viz,   Hit::Clipboard, Hit::Awake, Hit::Mem,   Hit::Cpu,  Hit::Custom,
+                                     Hit::Layout, Hit::Brightness, Hit::Weather, Hit::Media, Hit::Bluetooth, Hit::Notifications,
+                                     Hit::Tray, Hit::Net, Hit::Volume}; // battery and power always stay
+    for (Hit h : drop_order) {
+        if (PAD + span(right) - (w - centre_r) <= 0) break;
+        std::erase_if(right, [h](const Piece& p) { return p.hit == h; });
+    }
     x = w - PAD;
     for (size_t i = right.size(); i-- > 0;) {
         x -= right[i].w;
@@ -610,6 +631,19 @@ void Bar::draw(cairo_t* cr, int w, int h) {
         x -= gap_after(right, i);
     }
 
+    // left: likewise, the widgets besides the window title (which shrinks) must end before the centre
+    {
+        auto fixed = [&] {
+            double t = 0;
+            for (size_t i = 0; i < left.size(); i++)
+                if (!left[i].flexible) t += left[i].w + (i + 1 < left.size() ? gap_after(left, i) : 0);
+            return t;
+        };
+        for (Hit h : {Hit::Task, Hit::Wallpaper, Hit::Search, Hit::Claude, Hit::Control}) {
+            if (PAD + fixed() <= centre_l) break;
+            std::erase_if(left, [h](const Piece& p) { return p.hit == h; });
+        }
+    }
     // left: the window title takes whatever room the other widgets leave before the centre
     x = PAD;
     for (size_t i = 0; i < left.size(); i++) {
@@ -626,6 +660,20 @@ void Bar::draw(cairo_t* cr, int w, int h) {
         if (p.w > 0) x += p.w + gap_after(left, i);
     }
 
+    if (islands) // a pill behind each widget, drawn first
+        for (auto* v : {&left, &center, &right})
+            for (size_t i = 0; i < v->size(); i++) {
+                if ((*v)[i].w <= 0) continue;
+                size_t j = i; // the last piece of this widget
+                while (j + 1 < v->size() && same_widget((*v)[j], (*v)[j + 1])) j++;
+                const double x0 = (*v)[i].x - ISLAND_PAD, x1 = (*v)[j].x + (*v)[j].w + ISLAND_PAD, ph = h - 4;
+                draw::fill_rounded(cr, x0, 2, x1 - x0, ph, ph / 2, theme::panel());
+                draw::rounded_rect(cr, x0 + 0.5, 2.5, x1 - x0 - 1, ph - 1, ph / 2);
+                draw::color(cr, theme::fade(theme::surface0, 0.9));
+                cairo_set_line_width(cr, 1);
+                cairo_stroke(cr);
+                i = j;
+            }
     m_pieces.clear();
     for (auto* v : {&left, &center, &right})
         for (auto& p : *v)

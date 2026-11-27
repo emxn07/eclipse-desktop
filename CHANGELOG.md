@@ -76,6 +76,11 @@ and versions follow [semantic versioning](https://semver.org/). Every number und
   pavucontrol (plain GTK 4) can't. Test: `theme-apps-test.sh` (a stand-in gsettings, so it
   never changes your desktop).
 
+- **Island bar** (`bar_style = islands`; Settings → Look → Bar style steps through floating,
+  full and islands): no strip, each widget in a rounded pill of its own with the wallpaper
+  (blurred by Hyprland) between them; the workspace numbers, tray icons and open windows each
+  share one pill.
+
 ### Changed
 
 - The Wi-Fi password line is now the same "type a value" line that Settings uses

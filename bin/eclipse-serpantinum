@@ -1,0 +1,53 @@
+#!/bin/sh
+# eclipse-serpantinum: your Eclipse keybinds, driving Serpantinum.
+#
+# In the "serpantinum" Hyprland setup (eclipse-switch serpantinum) your own binds stay exactly as
+# they are; where they would ask eclipsed for something (eclipse-msg ...), they ask this instead,
+# and it passes the request to Serpantinum (github.com/ilyamiro/serpantinum, its `serpantinum`
+# command). Anything Serpantinum has no match for ends with status 1, so the bind's own fallback
+# runs (the launcher on its own, wpctl, brightnessctl...).
+set -u
+a="${1:-}"; b="${2:-}"
+s() { exec serpantinum "$@"; }
+case "$a" in
+    launch)
+        case "$b" in
+            "")                      s msg toggle launcher ;;
+            --wifi|--bluetooth)      s msg toggle network ;;
+            --audio)                 s msg toggle volume ;;
+            --media)                 s msg toggle music ;;
+            --calendar)              s msg toggle calendar ;;
+            --clipboard)             s msg toggle clipboard ;;
+            --wallpaper)             s msg toggle wallpaper ;;
+            --settings)              s msg toggle guide ;;
+            --power|--control|--system|--battery|--brightness) s msg toggle system ;;
+        esac ;;
+    volume)
+        case "$b" in
+            up)   s volume raise ;;
+            down) s volume lower ;;
+            mute) s volume mute-toggle ;;
+        esac ;;
+    mic)        [ "$b" = mute ] && s volume mic-toggle ;;
+    brightness)
+        case "$b" in
+            up)   s brightness raise ;;
+            down) s brightness lower ;;
+        esac ;;
+    screenshot)
+        case "$b" in
+            ""|area) s screenshot ;;
+            annotate) s screenshot --edit ;;
+            screen)   s screenshot --full ;;
+            window)   # Serpantinum has none: the focused window, saved and copied as Eclipse does it
+                      g="$(hyprctl -j activewindow | jq -r 'if .at then "\(.at[0]),\(.at[1]) \(.size[0])x\(.size[1])" else empty end')"
+                      [ -n "$g" ] || exit 0
+                      dir="${XDG_PICTURES_DIR:-$HOME/Pictures}/Screenshots"; mkdir -p "$dir"
+                      f="$dir/$(date +%Y-%m-%d_%H-%M-%S).png"
+                      grim -g "$g" "$f" && wl-copy < "$f" &&
+                          notify-send -a Screenshot -i "$f" "Screenshot saved" "Copied to clipboard and saved to $f"
+                      exit ;;
+        esac ;;
+    bar)        [ "$b" = toggle ] && s msg toggle autohide ;;
+esac
+exit 1 # no match: the bind's fallback takes over

@@ -106,14 +106,19 @@ case "$name" in
         hyprctl reload >/dev/null
         stop hypridle        # eclipsed does this itself now; two would both suspend the machine
         pgrep -x eclipsed >/dev/null || hypr_exec "$bin/eclipse-shell"
+        # Serpantinum's own password prompts left with it: start polkit-gnome again
+        agent=/usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1
+        [ -x "$agent" ] && ! pgrep -x polkit-gnome-au >/dev/null && hypr_exec "$agent"
         ;;
     noctalia)
         stop eclipse-shell eclipsed hypridle eclipse-launch serpantinumd
         hyprctl reload >/dev/null
         pgrep -x noctalia >/dev/null || hypr_exec noctalia
         ;;
-    serpantinum) # github.com/ilyamiro/serpantinum (its own package): serpantinumd runs its Quickshell
-        stop eclipse-shell eclipsed hypridle eclipse-launch noctalia
+    serpantinum) # github.com/ilyamiro/serpantinum (its own package): serpantinumd runs its Quickshell.
+        # ~/.config/hypr.serpantinum is your hypr.eclipse with Serpantinum as the shell; your binds
+        # reach it through eclipse-serpantinum. It has its own password prompts, so polkit-gnome goes.
+        stop eclipse-shell eclipsed hypridle eclipse-launch noctalia polkit-gnome-au
         hyprctl reload >/dev/null
         pgrep -x serpantinumd >/dev/null || hypr_exec "serpantinumd start"
         ;;

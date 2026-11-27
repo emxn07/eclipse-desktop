@@ -102,6 +102,7 @@ done
 install -m755 "$here/bin/eclipse-switch" "$bin/eclipse-switch"
 install -m755 "$here/bin/eclipse-shell" "$bin/eclipse-shell"
 install -m755 "$here/bin/eclipse-checklist" "$bin/eclipse-checklist"
+install -m755 "$here/bin/eclipse-serpantinum" "$bin/eclipse-serpantinum"
 say "Installed to $bin"
 
 # ------------------------------------------------------------------ keep the current setup

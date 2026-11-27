@@ -158,6 +158,14 @@ and versions follow [semantic versioning](https://semver.org/). Every number und
   middle-click: another. Icons from your icon theme (no gdk-pixbuf, as the 0.1 dock had).
   Settings → Appearance. Tested in `bar-test.sh`.
 
+- **`eclipse-switch serpantinum`**: Serpantinum (its own package) as a third setup, on **your
+  own Hyprland config** (`~/.config/hypr.serpantinum` is `hypr.eclipse` with only the shell, the
+  lock and `apps.msg` changed), so every keybind stays yours. `eclipse-serpantinum` passes the
+  binds' eclipse-msg requests on (launcher, panels, volume, brightness, screenshots, bar
+  auto-hide); what Serpantinum has no match for falls back as without eclipsed (the window
+  switcher, the shortcut list, Claude). polkit-gnome stops while Serpantinum, which has its own
+  password prompts, runs, and comes back with Eclipse.
+
 ### Changed
 
 - The Wi-Fi password line is now the same "type a value" line that Settings uses

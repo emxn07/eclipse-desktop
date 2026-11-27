@@ -61,6 +61,7 @@ struct Item {
     std::vector<float> graph;             // Graph: the last readings, oldest first, 0..1
     int  tile_cols = 3;                   // Tile: how many to a line (a change of count starts a new set of tiles)
     int  meter     = -1;                  // Tile: 0-100 draws a level bar along its foot (CPU, memory...)
+    int  hue       = -1;                  // picture rows: its colour group (wall_hue_names), -1 not known
 
     bool selectable() const { return kind != Kind::Header && kind != Kind::Info && kind != Kind::Graph; }
 };
@@ -97,6 +98,7 @@ struct Panel {
     Ask         ask;          // typing one value instead of searching (see ask_for)
     int         cal_offset = 0; // Calendar: months away from this one
     std::string bar_screen;     // Settings: whose bar "Show on the bar" arranges ("": the shared one)
+    int         wall_hue = -1;  // Wallpaper: only pictures of this colour group (-1: all)
     std::string menu_service, menu_path; // TrayMenu: whose menu (bus name, object)
     std::vector<int> menu_stack;         // TrayMenu: the submenus we have walked into
     Status      status;
@@ -134,6 +136,13 @@ std::vector<App> launcher_apps();
 std::vector<Item> build_items(Panel& p);
 // What to show given the search text.
 std::vector<Item> filter_items(Panel& p);
+
+// The wallpaper picker's colour groups, in the order its chips show them, and each one's colour
+constexpr int WALL_HUES = 8;
+extern const char* const  wall_hue_names[WALL_HUES];
+extern const theme::Color wall_hue_colours[WALL_HUES];
+// The carousel picker (eclipse.conf: wallpaper_picker = carousel, the default) or the grid
+bool wallpaper_carousel();
 
 // Small helpers shared by the modes
 std::string shell_quote(const std::string& s);

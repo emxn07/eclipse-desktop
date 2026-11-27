@@ -106,6 +106,14 @@ and versions follow [semantic versioning](https://semver.org/). Every number und
   can ask for their next frame from inside a draw (`LayerSurface::another_frame`). Tested in
   `wallpaper-test.sh` (new picture in the middle and old in the corners partway, then all new).
 
+- **Wallpaper picker as a carousel** (`wallpaper_picker = carousel`, the default; `grid` keeps
+  the old one): slanted cards, the chosen one large in the middle with its name, the others
+  narrowing and dimming away from it; above them colour chips (All, red, orange, yellow, green,
+  blue, purple, pink, grey) that show only pictures of that colour, each picture's colour
+  worked out once and kept in `~/.cache/eclipse/wallpaper-colours`. Left / Right or the wheel
+  move along, Up / Down change the colour, Enter or a click on the middle card sets it. After
+  Serpantinum's picker (ideas only: none of its code). Tested in `settings-test.sh`.
+
 ### Changed
 
 - The Wi-Fi password line is now the same "type a value" line that Settings uses

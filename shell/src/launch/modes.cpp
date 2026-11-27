@@ -454,6 +454,43 @@ std::vector<Item> power_items() {
 }
 
 // ------------------------------------------------------------------ wallpaper
+
+// A picture's colour group, from the colour that gives it its character (image::accent),
+// worked out once per picture and kept in ~/.cache/eclipse/wallpaper-colours
+int picture_hue(const std::string& path) {
+    static std::map<std::string, int> known; // "mtime path" -> group
+    static bool                       loaded = false;
+    const std::string file = util::env_or("XDG_CACHE_HOME", util::home() + "/.cache") + "/eclipse/wallpaper-colours";
+    if (!loaded) {
+        loaded = true;
+        std::ifstream in(file);
+        for (std::string line; std::getline(in, line);)
+            if (auto tab = line.rfind('\t'); tab != std::string::npos) known[line.substr(0, tab)] = std::atoi(line.c_str() + tab + 1);
+    }
+    struct stat st{};
+    if (stat(path.c_str(), &st) != 0) return -1;
+    const std::string key = std::to_string((long long)st.st_mtime) + " " + path;
+    if (auto it = known.find(key); it != known.end()) return it->second;
+    int hue = -1;
+    if (cairo_surface_t* img = image::load(path, 64, 40)) { // small: a JPEG decodes at an eighth of its size
+        const theme::Color c = image::accent(image::thumb(img));
+        cairo_surface_destroy(img);
+        const double mx = std::max({c.r, c.g, c.b}), mn = std::min({c.r, c.g, c.b}), d = mx - mn;
+        if (mx <= 0 || d / mx < 0.2) hue = 7; // grey: hardly any colour
+        else {
+            double h = mx == c.r ? std::fmod((c.g - c.b) / d, 6.0) : mx == c.g ? (c.b - c.r) / d + 2 : (c.r - c.g) / d + 4;
+            h *= 60;
+            if (h < 0) h += 360;
+            hue = h < 15 || h >= 345 ? 0 : h < 45 ? 1 : h < 70 ? 2 : h < 170 ? 3 : h < 255 ? 4 : h < 290 ? 5 : 6;
+        }
+    }
+    known[key] = hue;
+    std::error_code ec;
+    fs::create_directories(fs::path(file).parent_path(), ec);
+    std::ofstream(file, std::ios::app) << key << '\t' << hue << '\n';
+    return hue;
+}
+
 std::vector<Item> wallpaper_items(Panel& p) {
     std::vector<Item>     items;
     std::error_code       ec;
@@ -505,10 +542,14 @@ std::vector<Item> wallpaper_items(Panel& p) {
                 };
             it.picture = path;
             it.current = in_use.count(path) > 0;
+            it.hue     = picture_hue(path);
+            if (p.wall_hue >= 0 && it.hue != p.wall_hue) continue; // a colour chip is chosen: only that colour
             items.push_back(std::move(it));
         }
     }
-    if (items.empty())
+    if (items.empty() && p.wall_hue >= 0)
+        items.push_back(info(std::string("No ") + wall_hue_names[p.wall_hue] + " pictures", "Up or Down for another colour", icon::info));
+    else if (items.empty())
         items.push_back(info("No pictures found", "Put some in " + c.wallpaper_dir + " (set in Settings file)", icon::info));
     return items;
 }
@@ -2540,3 +2581,9 @@ std::vector<Item> filter_items(Panel& p) {
         if (it.kind != Kind::Header && lower(it.title + " " + it.subtitle).find(q) != std::string::npos) out.push_back(it);
     return out;
 }
+
+// The wallpaper picker's colour groups (panel.hpp)
+const char* const  wall_hue_names[WALL_HUES]   = {"Red", "Orange", "Yellow", "Green", "Blue", "Purple", "Pink", "Grey"};
+const theme::Color wall_hue_colours[WALL_HUES] = {theme::hex(0xf05050), theme::hex(0xf5a040), theme::hex(0xf0d050), theme::hex(0x60c070),
+                                                  theme::hex(0x4f8ff0), theme::hex(0x9a6ff0), theme::hex(0xf07ab8), theme::hex(0x9aa0aa)};
+bool wallpaper_carousel() { return config().wallpaper_picker != "grid"; }

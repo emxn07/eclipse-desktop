@@ -111,7 +111,12 @@ void mark(const char* what) {
 constexpr int COVER = 72, COVER_H = COVER + 16;
 constexpr int TILE_H = 80, TILE_SMALL_H = 64, TILE_GAP = 8; // control-centre tiles
 // The tallest a panel's list gets before it scrolls: the control centre shows all of itself
-int list_max(Mode m) { return m == Mode::Control ? 17 * ROW_H : MAX_LIST_H; }
+// The wallpaper picker as a carousel of slanted cards, colour chips above (eclipse.conf: wallpaper_picker)
+constexpr int CAR_W = 1100, CAR_CHIPS = 48, CAR_CARD_W = 440, CAR_CARD_H = 280, CAR_SKEW = 30, CAR_CAPTION = 44;
+constexpr int CAR_H = CAR_CHIPS + CAR_CARD_H + 16 + CAR_CAPTION;
+bool carousel_mode(Mode m) { return m == Mode::Wallpaper && wallpaper_carousel(); }
+int  panel_w(Mode m) { return carousel_mode(m) ? CAR_W : mode_info(m).width; }
+int list_max(Mode m) { return m == Mode::Control ? 17 * ROW_H : carousel_mode(m) ? CAR_H : MAX_LIST_H; }
 int surf_h(Mode m) { return INPUT_H + PAD + list_max(m) + PAD + 2 * EDGE; }
 int row_h(const Item& it) { return it.kind == Kind::Header ? HEAD_H : it.kind == Kind::Cover ? COVER_H : ROW_H; }
 
@@ -322,7 +327,7 @@ int main(int argc, char** argv) {
     cfg.layer    = ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY;
     cfg.anchor   = at >= 0 ? (from_below ? ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM : ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP) | ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT
                           : ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP;
-    cfg.width    = mode_info(mode).width + 2 * EDGE;
+    cfg.width    = panel_w(mode) + 2 * EDGE;
     cfg.height   = surf_h(mode);
     cfg.exclusive = -1;
     (from_below ? cfg.margin_bottom : cfg.margin_top) = BAR_BOTTOM - EDGE; // corrected as soon as the backdrop tells us how big the screen is
@@ -335,8 +340,8 @@ int main(int argc, char** argv) {
     int screen_w = 0, screen_h = 0;
     auto place = [&](Mode m) {
         if (screen_w <= 0) return;
-        const int w = mode_info(m).width;
-        if (at >= 0) {
+        const int w = panel_w(m);
+        if (at >= 0 && !carousel_mode(m)) { // (the carousel is too wide to hang under a widget: it is centred)
             const int x = std::clamp(at - w / 2, 12, std::max(12, screen_w - w - 12));
             if (from_below) surf.set_margins(0, 0, BAR_BOTTOM - EDGE, x - EDGE);
             else surf.set_margins(BAR_BOTTOM - EDGE, 0, 0, x - EDGE);
@@ -412,7 +417,7 @@ int main(int argc, char** argv) {
         }
         if (p.mode != last_mode) {
             selected = 0, scroll = 0, last_mode = p.mode;
-            surf.set_size(mode_info(p.mode).width + 2 * EDGE, surf_h(p.mode)); // panels differ in size
+            surf.set_size(panel_w(p.mode) + 2 * EDGE, surf_h(p.mode)); // panels differ in size
             place(p.mode);
         }
         refresh();
@@ -420,6 +425,11 @@ int main(int argc, char** argv) {
     mark("panel object");
     refresh(); // rows were built in the background while we connected
     selected = std::max(0, first_selectable(0, 1));
+    auto select_current = [&] { // the carousel opens on the picture in use
+        for (int i = 0; i < (int)rows.size(); i++)
+            if (rows[i].current) { selected = i; break; }
+    };
+    if (carousel_mode(p.mode)) select_current();
     mark("rows built");
 
     int  dragging   = -1;    // slider being dragged
@@ -439,6 +449,7 @@ int main(int argc, char** argv) {
     }
     auto list_height = [&] {
         if (p.mode == Mode::Calendar) return 30.0 + 6 * CAL_CELL_H + 34 + (cal_events.empty() ? 0 : 10 + 26.0 * cal_events.size());
+        if (carousel_mode(p.mode)) return (double)CAR_H;
         if (!rows.empty() && !rows[0].picture.empty())
             return (double)std::min(G_ROWS, ((int)rows.size() + G_COLS - 1) / G_COLS) * G_CELL_H;
         if (rows.empty()) return (double)ROW_H;
@@ -447,8 +458,7 @@ int main(int argc, char** argv) {
         return std::min(h, (double)list_max(p.mode));
     };
     auto layout = [&](int sw, int sh) {
-        const auto& info = mode_info(p.mode);
-        L.w     = info.width;
+        L.w     = panel_w(p.mode);
         L.top_h = has_input() ? INPUT_H : TITLE_H;
         L.h     = L.top_h + PAD + list_height() + PAD;
         L.x     = EDGE; // the surface is the panel plus a small edge; where it sits on screen is place()'s job
@@ -457,6 +467,7 @@ int main(int argc, char** argv) {
     };
     // keep the selected row on screen
     auto ensure_visible = [&] {
+        if (carousel_mode(p.mode)) { scroll = 0; return; } // the carousel moves its cards instead
         if (!rows.empty() && !rows[0].picture.empty()) { // the grid scrolls by rows of pictures
             const int row = selected / G_COLS;
             if (row < scroll) scroll = row;
@@ -512,6 +523,127 @@ int main(int argc, char** argv) {
     };
     std::unique_ptr<Thumbs> thumbs; // made when the grid is first shown, at the screen's scale
     std::unique_ptr<Thumbs> covers; // album art, square
+
+    // ---------------------------------------------------------------- the carousel
+    struct Hit { int index; double x, y, w, h; };
+    std::vector<Hit> car_chips, car_cards; // where the last frame put them, for the pointer
+    auto set_hue = [&](int h) { // a colour chip: only pictures of that colour (-1: all)
+        p.wall_hue = h;
+        p.rebuild();
+        refresh();
+        selected = 0;
+        select_current();
+        surf.request_redraw();
+    };
+    auto parallelogram = [](cairo_t* cr, double x, double y, double w, double h, double s) {
+        cairo_new_path(cr);
+        cairo_move_to(cr, x + s, y);
+        cairo_line_to(cr, x + w, y);
+        cairo_line_to(cr, x + w - s, y + h);
+        cairo_line_to(cr, x, y + h);
+        cairo_close_path(cr);
+    };
+    std::function<void(cairo_t*)> draw_carousel = [&](cairo_t* cr) {
+        car_chips.clear();
+        car_cards.clear();
+        // the chips: All, then a dot per colour; the chosen one ringed
+        const double chip_y = L.list_y + 6, chip_h = 28;
+        double       x      = L.x + (L.w - (56 + WALL_HUES * 34.0)) / 2;
+        draw::fill_rounded(cr, x, chip_y, 48, chip_h, chip_h / 2, p.wall_hue < 0 ? theme::lavender : theme::surface0);
+        int aw, ah;
+        draw::measure("All", {theme::font_bold}, aw, ah);
+        draw::text_vcenter(cr, x + (48 - aw) / 2.0, chip_y + chip_h / 2, "All", {theme::font_bold, p.wall_hue < 0 ? theme::crust : theme::subtext});
+        car_chips.push_back({-1, x, chip_y, 48, chip_h});
+        x += 56;
+        for (int i = 0; i < WALL_HUES; i++, x += 34) {
+            const double cx = x + 13, cy = chip_y + chip_h / 2;
+            cairo_new_path(cr);
+            cairo_arc(cr, cx, cy, 10, 0, 2 * M_PI);
+            draw::color(cr, wall_hue_colours[i]);
+            cairo_fill(cr);
+            if (p.wall_hue == i) {
+                cairo_new_path(cr);
+                cairo_arc(cr, cx, cy, 13.5, 0, 2 * M_PI);
+                draw::color(cr, theme::text);
+                cairo_set_line_width(cr, 2);
+                cairo_stroke(cr);
+            }
+            car_chips.push_back({i, x, chip_y, 26, chip_h});
+        }
+        const double top = L.list_y + CAR_CHIPS, mid_y = top + CAR_CARD_H / 2.0;
+        if (!grid()) { // nothing in this colour (or no pictures at all)
+            if (!rows.empty()) {
+                int tw, th, sw, sh;
+                draw::measure(rows[0].title, {theme::font_bold}, tw, th);
+                draw::measure(rows[0].subtitle, {theme::font}, sw, sh);
+                draw::text_vcenter(cr, L.x + (L.w - tw) / 2, mid_y - 10, rows[0].title, {theme::font_bold, theme::text});
+                draw::text_vcenter(cr, L.x + (L.w - sw) / 2, mid_y + 14, rows[0].subtitle, {theme::font, theme::overlay0});
+            }
+            return;
+        }
+        if (!thumbs) thumbs = std::make_unique<Thumbs>(CAR_CARD_W * icon_scale, CAR_CARD_H * icon_scale);
+        // a card per picture: the chosen one large in the middle, the rest narrowing away from it
+        auto size_of = [](int d, double& w, double& h) {
+            w = d == 0 ? CAR_CARD_W : std::max(56.0, 180.0 - 34.0 * (d - 1));
+            h = d == 0 ? CAR_CARD_H : std::max(150.0, 246.0 - 20.0 * (d - 1));
+        };
+        struct Card { int i; double x, y, w, h; int d; };
+        std::vector<Card> cards;
+        const double cx0 = L.x + (L.w - CAR_CARD_W) / 2.0;
+        cards.push_back({selected, cx0, top, (double)CAR_CARD_W, (double)CAR_CARD_H, 0});
+        for (int dir : {1, -1}) {
+            double edge = dir > 0 ? cx0 + CAR_CARD_W + 10 : cx0 - 10;
+            for (int d = 1;; d++) {
+                const int i = selected + dir * d;
+                if (i < 0 || i >= (int)rows.size()) break;
+                double w, h;
+                size_of(d, w, h);
+                const double cx = dir > 0 ? edge : edge - w;
+                if (cx > L.x + L.w || cx + w < L.x) break;
+                cards.push_back({i, cx, mid_y - h / 2, w, h, d});
+                edge = dir > 0 ? cx + w + 10 : cx - 10;
+            }
+        }
+        std::sort(cards.begin(), cards.end(), [](const Card& a, const Card& b) { return a.d > b.d; }); // the middle one last, on top
+        cairo_save(cr);
+        cairo_rectangle(cr, L.x + 2, top - 4, L.w - 4, CAR_CARD_H + 8);
+        cairo_clip(cr);
+        for (auto& c : cards) {
+            const double skew = CAR_SKEW * c.h / CAR_CARD_H;
+            cairo_save(cr);
+            parallelogram(cr, c.x, c.y, c.w, c.h, skew);
+            cairo_clip(cr);
+            if (cairo_surface_t* t = thumbs->get(rows[c.i].picture)) {
+                cairo_translate(cr, c.x, c.y);
+                image::paint_cover(cr, t, c.w, c.h);
+            } else {
+                draw::color(cr, theme::surface0); // still being made
+                cairo_paint(cr);
+            }
+            if (c.d > 0) { // the ones aside, dimmed the further they are
+                cairo_identity_matrix(cr);
+                cairo_set_source_rgba(cr, 0, 0, 0, std::min(0.62, 0.30 + 0.08 * c.d));
+                cairo_paint(cr);
+            }
+            cairo_restore(cr);
+            parallelogram(cr, c.x + 0.5, c.y + 0.5, c.w - 1, c.h - 1, skew);
+            draw::color(cr, c.d == 0 ? theme::lavender : theme::fade(theme::surface1, 0.8));
+            cairo_set_line_width(cr, c.d == 0 ? 2.5 : 1);
+            cairo_stroke(cr);
+            car_cards.push_back({c.i, c.x, c.y, c.w, c.h});
+        }
+        cairo_restore(cr);
+        // under the middle card: its name, a tick if it is the one in use, how to use it
+        const Item& it = rows[selected];
+        std::string name = it.title + (it.current ? "  ·  in use" : "");
+        int nw, nh, hw, hh;
+        draw::measure(name, {theme::font_bold}, nw, nh);
+        const std::string hint = "Left / Right · Up / Down: colour · Enter: every screen · Ctrl + Enter: this one";
+        draw::measure(hint, {theme::font}, hw, hh);
+        const double cap = top + CAR_CARD_H + 16;
+        draw::text_vcenter(cr, L.x + (L.w - nw) / 2, cap + 10, name, {theme::font_bold, it.current ? theme::green : theme::text});
+        draw::text_vcenter(cr, L.x + (L.w - hw) / 2, cap + 32, hint, {theme::font, theme::overlay0});
+    };
 
     auto slider_track = [&](double& tx, double& tw) {
         tx = L.x + 150;
@@ -684,6 +816,12 @@ int main(int argc, char** argv) {
             return;
         }
 
+        if (carousel_mode(p.mode)) {
+            draw_carousel(cr);
+            if (first) mark("first draw done");
+            first = false;
+            return;
+        }
         if (grid()) {
             const int tw = (int)tile_w();
             if (!thumbs) thumbs = std::make_unique<Thumbs>(tw * icon_scale, G_THUMB_H * icon_scale);
@@ -996,9 +1134,15 @@ int main(int argc, char** argv) {
                 }
                 activate(selected);
                 return;
-            case XKB_KEY_Up: grid() ? move(-G_COLS) : vmove(-1); return;
+            case XKB_KEY_Up:
+                if (carousel_mode(p.mode)) { set_hue(p.wall_hue <= -1 ? WALL_HUES - 1 : p.wall_hue - 1); return; }
+                grid() ? move(-G_COLS) : vmove(-1);
+                return;
             case XKB_KEY_ISO_Left_Tab: move(-1); return;
-            case XKB_KEY_Down: grid() ? move(G_COLS) : vmove(1); return;
+            case XKB_KEY_Down:
+                if (carousel_mode(p.mode)) { set_hue(p.wall_hue >= WALL_HUES - 1 ? -1 : p.wall_hue + 1); return; }
+                grid() ? move(G_COLS) : vmove(1);
+                return;
             case XKB_KEY_Tab: move(1); return;
             case XKB_KEY_Page_Up: move(-8); return;
             case XKB_KEY_Page_Down: move(8); return;
@@ -1061,6 +1205,7 @@ int main(int argc, char** argv) {
             return;
         }
         if (x < L.x || x >= L.x + L.w) return;
+        if (carousel_mode(p.mode)) return; // the cards move under the pointer: choosing is by click
         int i = grid() ? tile_at(x, y) : row_at(x, y);
         if (i >= 0 && rows[i].selectable() && i != selected) {
             selected = i;
@@ -1070,6 +1215,17 @@ int main(int argc, char** argv) {
     surf.on_click = [&](uint32_t button, double x, double y) {
         if (x < L.x || x >= L.x + L.w || y < L.y || y >= L.y + L.h) { p.running = false; return; } // clicked outside
         if (button != BTN_LEFT) return;
+        if (carousel_mode(p.mode)) {
+            for (auto& c : car_chips)
+                if (x >= c.x && x < c.x + c.w && y >= c.y && y < c.y + c.h) { set_hue(c.index); return; }
+            for (auto it = car_cards.rbegin(); it != car_cards.rend(); ++it) // the top-most (the middle one) first
+                if (x >= it->x && x < it->x + it->w && y >= it->y && y < it->y + it->h) {
+                    if (it->index == selected) activate(selected);
+                    else { selected = it->index; surf.request_redraw(); }
+                    return;
+                }
+            return;
+        }
         if (p.mode == Mode::Calendar) {
             if (y < L.y + L.top_h) {
                 if (x >= L.x + L.w - 70 && x < L.x + L.w - 42) month(-1);
@@ -1099,6 +1255,7 @@ int main(int argc, char** argv) {
     surf.on_scroll = [&](int dir, double x, double y) {
         if (x < L.x || x >= L.x + L.w || y < L.y || y >= L.y + L.h) return;
         if (p.mode == Mode::Calendar) { month(dir); return; }
+        if (carousel_mode(p.mode)) { if (grid()) move(dir); return; }
         if (grid()) { // a row of pictures at a time
             const int last_row = std::max(0, ((int)rows.size() + G_COLS - 1) / G_COLS - G_ROWS);
             scroll             = std::clamp(scroll + dir, 0, last_row);

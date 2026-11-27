@@ -210,5 +210,20 @@ check "  pressed again: dark" '[ "$(val theme_mode)" = dark ]'
 control $to_dark right right enter $(ups 40) down down enter
 check "the Settings tile opens Settings (whose third row then changes the fill: $(val wallpaper_fill))" '[ "$(val wallpaper_fill)" = fit ]'
 
+# ---- the wallpaper carousel: Down picks the first colour chip (red), Enter sets the middle card
+# (it lists the pictures in your own wallpaper folder; only this test's settings file is written)
+echo "wallpaper carousel"
+: > "$conf"
+L --wallpaper > /dev/null 2>&1 & lp=$!
+keys down enter escape; sleep 0.5
+pf="$real_runtime/ecl-st/eclipse-launch.pid"; [ -f "$pf" ] && kill "$(cut -d' ' -f1 "$pf")" 2>/dev/null; wait $lp 2>/dev/null; rm -f "$pf"
+picked="$(val wallpaper)"
+hues="${XDG_CACHE_HOME:-$HOME/.cache}/eclipse/wallpaper-colours"
+if grep -q "	0$" "$hues" 2>/dev/null; then
+    check "the red chip, then Enter: a red picture is set ($(basename "$picked"))" '[ -n "$picked" ] && grep -F " $picked	" "$hues" | tail -1 | grep -q "	0$"'
+else
+    ok "(no red pictures in the wallpaper folder: the red chip has nothing to set)"
+fi
+
 [ "$fails" -eq 0 ] && echo "all passed" || echo "$fails failed"
 exit "$fails"

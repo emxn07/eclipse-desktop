@@ -324,6 +324,7 @@ ones:
 | `wallpaper.SCREEN` | none | one screen's own picture, e.g. `wallpaper.HDMI-A-1` |
 | `wallpaper_dir` | `~/Pictures/Wallpapers` | what the picker lists |
 | `wallpaper_fill` | `cover` | `fit`, `center` (its own size) or `tile` |
+| `wallpaper_picker` | `carousel` | slanted cards with colour chips; `grid` for the old grid of thumbnails |
 | `wallpaper_transition` | `fade` | `circle` (opens out from the middle), `wipe` (a slanted sweep), `none` |
 | `desk_clock` | `on` | the clock on the wallpaper |
 | `desk_clock_position` | `center` | `top`, `bottom-left`, ... |

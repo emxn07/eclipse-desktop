@@ -150,6 +150,14 @@ and versions follow [semantic versioning](https://semver.org/). Every number und
 - **Licence: AGPL-3.0-or-later** (`LICENSE`), so that Serpantinum's code and assets (same
   licence) can be taken over, with its notice kept.
 
+- **The dock is back, Serpantinum's way** (`dock = smart`, the default; `on`, `autohide`,
+  `off`; `dock_apps`): its pinned apps along the bottom, 44 px icons, the one under the pointer
+  a fifth larger, a dot under each running app and a bar under the focused one; up while the
+  workspace is empty, otherwise tucked into the bottom edge until the pointer touches it; above
+  a bar that shares its edge. Click: the app's window (again: its next), or start it;
+  middle-click: another. Icons from your icon theme (no gdk-pixbuf, as the 0.1 dock had).
+  Settings → Appearance. Tested in `bar-test.sh`.
+
 ### Changed
 
 - The Wi-Fi password line is now the same "type a value" line that Settings uses

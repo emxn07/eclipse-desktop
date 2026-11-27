@@ -163,7 +163,7 @@ hl.layer_rule({ match = { namespace = "launcher" }, animation = "popin 80%", blu
 -- parts, shadows included, stay clear). Blur costs the shell nothing; Hyprland does it.
 for _, ns in ipairs({ "^eclipse-bar$", "^eclipse-launcher$", "^eclipse-notifications$", "^eclipse-osd$",
                       "^eclipse-tooltip$", "^eclipse-desk-media$", "^eclipse-desk-calendar$", "^eclipse-side$",
-                      "^eclipse-desk-usage$", "^eclipse-desk-timer$" }) do
+                      "^eclipse-desk-usage$", "^eclipse-desk-timer$", "^eclipse-dock$" }) do
     hl.layer_rule({ match = { namespace = ns }, blur = true, ignore_alpha = 0.3 })
 end
 -- Movement, only while opening and closing: panels and the launcher grow a little into place,
@@ -172,6 +172,7 @@ hl.layer_rule({ match = { namespace = "^eclipse-launcher$" }, animation = "popin
 hl.layer_rule({ match = { namespace = "^eclipse-launcher-backdrop$" }, animation = "fade" })
 hl.layer_rule({ match = { namespace = "^eclipse-notifications$" }, animation = "slide" })
 hl.layer_rule({ match = { namespace = "^eclipse-side$" }, animation = "slide" }) -- the side drawer, from its edge
+hl.layer_rule({ match = { namespace = "^eclipse-dock$" }, animation = "slide" }) -- the dock, up from the bottom
 hl.layer_rule({ match = { namespace = "^eclipse-edge$" }, no_anim = true })      -- the strip that opens it
 hl.layer_rule({ match = { namespace = "^eclipse-osd$" }, animation = "popin 90%" })
 hl.layer_rule({ match = { namespace = "^eclipse-tooltip$" }, animation = "fade" })

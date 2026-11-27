@@ -110,7 +110,7 @@ above compare the two shells as they are, not like for like.
 - The standby launcher (`launcher_standby`): one pre-loaded launcher process waits so the
   launcher opens in 17 ms instead of 59. On by default; costs 7 MB.
 
-**Not planned:** a dock (removed in 0.2.0), compositors other than Hyprland, plugins.
+**Not planned:** compositors other than Hyprland, plugins.
 
 ## Screenshots
 
@@ -312,6 +312,7 @@ ones:
 | `bar_position`, `bar_style` | `top`, `floating` | `bottom`; `full` (edge to edge), `islands` (a pill per widget, no strip) |
 | `bar_height` | `34` | 24 to 56 |
 | `bar_autohide` | `off` | `on`: hidden until the pointer touches the edge |
+| `dock`, `dock_apps` | `smart`, `foot firefox ...` | the dock (Serpantinum's): `smart` (up on an empty workspace, else at the touch of the bottom edge), `on`, `autohide`, `off`; the pinned apps in order |
 | `side_drawer` | `left` | the pointer against that screen edge slides out volume, light, the timer and the session buttons; `right`, `off` |
 | `theme` | `catppuccin` | `tokyo-night`, `gruvbox`, `nord`, `dracula`, `wallpaper` |
 | `theme_mode` | `dark` | or `light` |

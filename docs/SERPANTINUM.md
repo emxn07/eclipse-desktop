@@ -67,7 +67,7 @@ for detail on a piece before building it.
 | --- | --- | --- |
 | Widgets with several faces each (clock analog/digital/material/minimal/stretched; CPU/RAM/disk as text, circle, graph; battery; music, lyrics; timer/stopwatch/pomodoro; notes; image; GitHub; snake) | 🟡 | analog (wavy) clock, usage rings, timer, now-playing card, calendar |
 | Widget picker; drag, snap and resize | 🟡 | dragged anywhere with the pointer (kept as X,Y); no picker, snap or resize yet |
-| Dock (apps, running windows, picker) | ❓ | the user removed Eclipse's dock in 0.2.0: ask before bringing one back |
+| Dock (apps, running windows, picker) | 🟡 | back (the user, 2026-11-27): Serpantinum's defaults (44 px, 120 % hover, smart hide, running dots, focus running); no app picker, drag to reorder, or menu yet |
 | Wallpaper picker: slanted carousel, colour chips | ✅ | `wallpaper_picker = carousel` |
 | Wallpaper transitions (fade, wipe, circle...) | 🟡 | fade, circle, wipe |
 | Live (video) wallpapers | ❓ | constant cost |

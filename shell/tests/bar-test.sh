@@ -179,6 +179,25 @@ msg timer reset > /dev/null; msg timer stopwatch > /dev/null; msg timer reset > 
 pd click $((20 + 145 + 22)) $((screen_h - 260 + 200 - 38)); sleep 0.4
 check "a click (no drag) on the timer card's button still starts it ($(msg timer))" 'msg timer | grep -q "^stopwatch running"'
 
+# the dock (smart): up on an empty workspace; with a window open, tucked into the bottom edge
+# until the pointer touches it (the bar to the top first, so that the edge is the dock's)
+sed -i 's/^bar_position = bottom$/bar_position = top/' "$conf"; msg reload > /dev/null; sleep 0.8
+dock_h() { hyprctl -i "$sig" -j layers | python3 -c '
+import json, sys
+for mon in json.load(sys.stdin).values():
+    for level in mon["levels"].values():
+        for l in level:
+            if l["namespace"] == "eclipse-dock": print(l["h"])'; }
+check "the dock is up on an empty workspace ($(dock_h))" 'wait_for "[ \"\$(dock_h)\" = 76 ]"'
+WAYLAND_DISPLAY="$real_runtime/$sock" "$build/tests/minimize-client" > /dev/null 2>&1 & win=$!
+check "  a window opens: it tucks away ($(dock_h))" 'wait_for "[ \"\$(dock_h)\" = 2 ]"'
+pointer $((screen_w / 2)) $((screen_h - 1))
+check "  the pointer at the bottom edge brings it up" 'wait_for "[ \"\$(dock_h)\" = 76 ]"'
+pointer $((screen_w / 2)) $((screen_h / 3)); sleep 1
+check "  away from it, it goes again" 'wait_for "[ \"\$(dock_h)\" = 2 ]"'
+kill $win 2>/dev/null; wait $win 2>/dev/null
+check "  the window gone, it is back" 'wait_for "[ \"\$(dock_h)\" = 76 ]"'
+
 check "bad arguments are refused" 'msg bar sideways 2>&1 | grep -q usage'
 check "eclipsed is still running" 'kill -0 $daemon 2>/dev/null && msg ping'
 

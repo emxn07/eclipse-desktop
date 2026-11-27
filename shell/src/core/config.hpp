@@ -44,6 +44,8 @@ struct Config {
     std::string bar_style    = "floating";  // floating (a rounded strip with a gap round it) or full (edge to edge)
     int         bar_height   = 34;          // logical px, 24 to 56
     std::string bar_autohide = "off";
+    std::string dock         = "smart";       // smart (shown while the workspace is empty, else at the touch of the bottom edge), on, autohide, off
+    std::string dock_apps    = "foot firefox org.gnome.Nautilus thunar code spotify discord"; // pinned, by desktop file or name; missing ones are skipped
     std::string side_drawer  = "left";        // the pointer against this screen edge slides out quick controls; right, or off       // on: hidden until the pointer touches its screen edge, then over windows
     std::string bar_right    = "privacy lock_keys media visualizer tray notifications clipboard network bluetooth volume brightness battery awake cpu memory power";
     // One screen's own bar: `bar_left.HDMI-A-1 = ...` (likewise bar_center., bar_right.) replaces

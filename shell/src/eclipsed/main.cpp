@@ -33,6 +33,7 @@
 #include "config.hpp"
 #include "deskclock.hpp"
 #include "deskwidgets.hpp"
+#include "dock.hpp"
 #include "hypr.hpp"
 #include "icons.hpp"
 #include "ipc.hpp"
@@ -240,6 +241,7 @@ int main(int argc, char** argv) {
     std::vector<std::unique_ptr<DeskAnalog>>   analogs;
     std::vector<std::unique_ptr<DeskUsage>>    usages;
     std::vector<std::unique_ptr<DeskTimer>>    timer_cards;
+    std::vector<std::unique_ptr<Dock>>         docks;
     Timer timer; // the timer, stopwatch and pomodoro: kept here, so they run whatever is open
     // side_drawer: an invisible strip one pixel wide along that edge of each screen; the pointer
     // arriving on it slides out the side drawer (eclipse-launch --side)
@@ -320,6 +322,10 @@ int main(int argc, char** argv) {
         if (config().desk_calendar != "off") calendars.push_back(std::make_unique<DeskCalendar>(client, o));
         if (config().desk_analog == "on") analogs.push_back(std::make_unique<DeskAnalog>(client, o));
         if (config().desk_timer == "on") timer_cards.push_back(std::make_unique<DeskTimer>(client, o, timer));
+        if (config().dock != "off") {
+            docks.push_back(std::make_unique<Dock>(client, o, hypr));
+            docks.back()->autohide_soon = state.autohide_soon;
+        }
         if (config().desk_usage == "on") {
             usages.push_back(std::make_unique<DeskUsage>(client, o));
             usages.back()->update(state.cpu, state.mem_used, state.mem_total);
@@ -373,6 +379,7 @@ int main(int argc, char** argv) {
         analogs.clear();
         usages.clear();
         timer_cards.clear();
+        docks.clear();
         for (auto& o : client.outputs)
             if (o->ready) add_cards(o.get());
     };
@@ -391,6 +398,7 @@ int main(int argc, char** argv) {
         std::erase_if(analogs, [o](auto& c) { return c->output() == o; });
         std::erase_if(usages, [o](auto& c) { return c->output() == o; });
         std::erase_if(timer_cards, [o](auto& c) { return c->output() == o; });
+        std::erase_if(docks, [o](auto& d) { return d->output() == o; });
         std::erase_if(edges, [o](auto& e) { return e->output == o; });
         std::erase_if(walls, [o](auto& w) { return w->output() == o; });
         std::erase_if(old_walls, [o](auto& w) { return w->output() == o; });
@@ -474,7 +482,8 @@ int main(int argc, char** argv) {
     std::unique_ptr<Taskbar> taskbar;
     auto configure_taskbar = [&] {
         const bool want   = on_bar("taskbar");
-        hypr.want_windows = want;
+        hypr.want_windows = want || config().dock != "off"; // the dock shows which apps run
+        if (hypr.want_windows && hypr.windows.empty()) hypr.refresh();
         if (want && !taskbar) {
             int scale = 1;
             for (auto& o : client.outputs) scale = std::max(scale, o->scale);
@@ -745,6 +754,7 @@ int main(int argc, char** argv) {
             moved("desk_analog_position", now.desk_analog_position, old.desk_analog_position) || now.desk_usage != old.desk_usage ||
             moved("desk_usage_position", now.desk_usage_position, old.desk_usage_position) || now.desk_timer != old.desk_timer ||
             moved("desk_timer_position", now.desk_timer_position, old.desk_timer_position) ||
+            now.dock != old.dock || now.dock_apps != old.dock_apps ||
             // a new look: they are drawn in the theme's colours and font
             now.theme != old.theme || now.theme_mode != old.theme_mode || now.accent != old.accent || now.opacity != old.opacity ||
             now.font != old.font || now.font_size != old.font_size) {
@@ -1219,6 +1229,7 @@ int main(int argc, char** argv) {
             uint64_t n;
             if (read(autohide_fd, &n, sizeof n) < 0) {}
             for (auto& b : bars) b->tuck();
+            for (auto& d : docks) d->tuck();
         }
         if ((fds[CAMERA].revents & POLLIN) && camera.on_event()) {
             state.camera_apps = camera.apps();
@@ -1230,7 +1241,10 @@ int main(int argc, char** argv) {
             if (standby_pipe < 0 && standby_wanted()) standby_pipe = util::spawn_with_stdin("exec eclipse-launch --standby");
         }
         if ((fds[WATCH].revents & POLLIN) && config_touched(watch_fd)) reload_config();
-        if ((fds[HYPR].revents & POLLIN) && hypr.read_events()) redraw_all();
+        if ((fds[HYPR].revents & POLLIN) && hypr.read_events()) {
+            redraw_all();
+            for (auto& d : docks) d->update(); // running apps, and (smart) whether the workspace is empty
+        }
         if (fds[BUS].revents) notifier.process();
 
         if (fds[CLOCK].revents & POLLIN) {
@@ -1269,6 +1283,7 @@ int main(int argc, char** argv) {
     analogs.clear();
     usages.clear();
     timer_cards.clear();
+    docks.clear();
     edges.clear();
     clocks.clear();
     walls.clear();

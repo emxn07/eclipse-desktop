@@ -2044,6 +2044,30 @@ apps.begin(), apps.end(), [&](const std::string& a, const std::string& b) {
                                return cycle("persistent_workspaces", {"1", "2", "3", "4", "5", "6", "7", "8", "9", "10"},
                                             std::to_string(c.persistent_workspaces));
                            }));
+    {
+        const std::string d    = c.dock.empty() ? "smart" : c.dock;
+        const char*       what = d == "smart" ? "up on an empty workspace, else at the touch of the bottom edge"
+                               : d == "on"    ? "always there"
+                               : d == "autohide" ? "only at the touch of the bottom edge"
+                                                 : "no dock";
+        items.push_back(action("Dock: " + d, what + std::string(" · Enter for the next"), icon::app, theme::blue,
+                               [cycle, d] { return cycle("dock", {"smart", "on", "autohide", "off"}, d); }));
+        items.push_back(action("  Its apps: " + c.dock_apps, "Enter to change (names or desktop files, in order)", icon::pencil, theme::blue,
+                               [&p, &c] {
+                                   Ask a;
+                                   a.prompt = "Apps for the dock, e.g. foot firefox spotify";
+                                   a.hint   = "In this order; ones not installed are left out";
+                                   a.icon   = icon::app;
+                                   a.done   = [&p](const std::string& v) {
+                                       config_set("dock_apps", v);
+                                       config().load();
+                                       p.rebuild();
+                                       return true;
+                                   };
+                                   p.ask_for(std::move(a), c.dock_apps);
+                                   return true;
+                               }));
+    }
     items.push_back(toggle("Keep the launcher ready", "Opens instantly; uses about 7 MB", icon::rocket, c.launcher_standby != "off", [&p](bool v) {
         config_set("launcher_standby", v ? "on" : "off");
         config().load();

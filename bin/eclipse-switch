@@ -31,6 +31,17 @@ current() {
 # Start a program as a child of Hyprland, so it gets the session's environment.
 hypr_exec() { hyprctl dispatch "hl.dsp.exec_cmd(\"$1\")" >/dev/null; }
 
+# Serpantinum's helpers (inotifywait watchers, an update notice waiting on notify-send) outlive
+# serpantinumd: stop whatever has "serpantinum" in its command line, except this script.
+stop_serpantinum_helpers() {
+    local d cmd
+    for d in /proc/[0-9]*; do
+        [ "${d#/proc/}" = "$$" ] && continue
+        cmd="$(tr '\0' ' ' < "$d/cmdline" 2>/dev/null)" || continue
+        case "$cmd" in *eclipse-switch*) continue ;; *serpantinum*) kill "${d#/proc/}" 2>/dev/null || true ;; esac
+    done
+}
+
 stop() {
     for p in "$@"; do pkill -x "$p" 2>/dev/null || true; done
     for _ in $(seq 50); do               # wait up to 5 s for them to exit
@@ -103,6 +114,7 @@ fi
 case "$name" in
     eclipse)
         stop noctalia serpantinumd quickshell
+        stop_serpantinum_helpers
         hyprctl reload >/dev/null
         stop hypridle        # eclipsed does this itself now; two would both suspend the machine
         pgrep -x eclipsed >/dev/null || hypr_exec "$bin/eclipse-shell"
@@ -112,6 +124,7 @@ case "$name" in
         ;;
     noctalia)
         stop eclipse-shell eclipsed hypridle eclipse-launch serpantinumd
+        stop_serpantinum_helpers
         hyprctl reload >/dev/null
         pgrep -x noctalia >/dev/null || hypr_exec noctalia
         ;;

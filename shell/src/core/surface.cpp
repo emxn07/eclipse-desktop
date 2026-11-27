@@ -102,6 +102,13 @@ void LayerSurface::set_size(int w, int h) {
     m_dirty      = true;
 }
 
+void LayerSurface::set_anchor(uint32_t anchor) {
+    if (!m_layer || anchor == m_cfg.anchor) return;
+    m_cfg.anchor = anchor;
+    zwlr_layer_surface_v1_set_anchor(m_layer, anchor);
+    if (m_last >= 0 || m_pixel) wl_surface_commit(m_surface);
+}
+
 void LayerSurface::set_margins(int top, int right, int bottom, int left) {
     if (!m_layer || (top == m_cfg.margin_top && right == m_cfg.margin_right && bottom == m_cfg.margin_bottom && left == m_cfg.margin_left)) return;
     m_cfg.margin_top = top, m_cfg.margin_right = right, m_cfg.margin_bottom = bottom, m_cfg.margin_left = left;

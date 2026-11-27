@@ -1,5 +1,6 @@
 #include "hypr.hpp"
 
+#include <cmath>
 #include <sys/socket.h>
 #include <sys/un.h>
 #include <unistd.h>
@@ -90,6 +91,10 @@ void Hypr::refresh() {
             x.id      = m.value("id", -1);
             x.name    = m.value("name", "");
             x.focused = m.value("focused", false);
+            const double sc = m.value("scale", 1.0) > 0 ? m.value("scale", 1.0) : 1.0;
+            const bool   turned = m.value("transform", 0) % 2 == 1; // 90 or 270 degrees: sides swapped
+            x.width  = (int)std::lround((turned ? m.value("height", 0) : m.value("width", 0)) / sc);
+            x.height = (int)std::lround((turned ? m.value("width", 0) : m.value("height", 0)) / sc);
             if (m.contains("activeWorkspace")) x.active_ws = m["activeWorkspace"].value("id", 0);
             monitors.push_back(x);
         }

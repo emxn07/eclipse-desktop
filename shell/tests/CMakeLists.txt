@@ -8,6 +8,11 @@ add_executable(typekeys typekeys.c ${GEN}/virtual-keyboard-unstable-v1-client-pr
 target_include_directories(typekeys PRIVATE ${GEN})
 target_link_libraries(typekeys PRIVATE PkgConfig::DEPS)
 
+wl_protocol(${CMAKE_CURRENT_SOURCE_DIR}/wlr-virtual-pointer-unstable-v1.xml wlr-virtual-pointer-unstable-v1-client-protocol)
+add_executable(pointerdrag pointerdrag.c ${GEN}/wlr-virtual-pointer-unstable-v1-client-protocol.c)
+target_include_directories(pointerdrag PRIVATE ${GEN})
+target_link_libraries(pointerdrag PRIVATE PkgConfig::DEPS)
+
 add_executable(minimize-client minimize-client.c ${GEN}/xdg-shell-client-protocol.c)
 target_include_directories(minimize-client PRIVATE ${GEN})
 target_link_libraries(minimize-client PRIVATE PkgConfig::DEPS)

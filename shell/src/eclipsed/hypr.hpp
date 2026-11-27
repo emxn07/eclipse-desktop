@@ -25,6 +25,7 @@ class Hypr {
         std::string name;
         int         active_ws = 0;
         bool        focused   = false;
+        int         width = 0, height = 0; // logical px (the mode divided by the scale)
     };
 
     bool        connect();          // false when not running under Hyprland

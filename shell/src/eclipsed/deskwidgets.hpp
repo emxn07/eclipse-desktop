@@ -1,4 +1,5 @@
 #pragma once
+#include <functional>
 #include <memory>
 #include <cstdint>
 #include <string>
@@ -7,6 +8,13 @@
 #include "status.hpp"
 #include "timer.hpp"
 #include "surface.hpp"
+
+// Moving the cards with the pointer: eclipsed tells them how big each screen is (logical px)
+// and how to keep a new place (it writes `desk_..._position = X,Y`).
+namespace desk {
+extern std::function<bool(const std::string& output, int& w, int& h)>     screen_size;
+extern std::function<void(const std::string& key, const std::string& value)> save_position;
+}
 
 // Cards on the desktop, under the windows like the clock (eclipse.conf: desk_media,
 // desk_calendar, and their _position). Each is one small surface that redraws only when

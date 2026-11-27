@@ -19,8 +19,19 @@ namespace {
 
 constexpr int MARGIN = 48;
 
-// A card's place: the same nine positions as the clock, clear of the bar
+// "120,400": a place the pointer put it (left and top, logical px)
+bool xy(const std::string& pos, int& x, int& y) { return sscanf(pos.c_str(), "%d,%d", &x, &y) == 2; }
+
+// A card's place: the same nine positions as the clock, clear of the bar; or where it was dragged
 void place(LayerSurface::Config& cfg, const std::string& pos) {
+    if (int x, y; xy(pos, x, y)) {
+        cfg.anchor     = ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP | ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT;
+        cfg.exclusive  = -1;
+        cfg.margin_top = y, cfg.margin_left = x, cfg.margin_bottom = cfg.margin_right = 0;
+        cfg.layer             = ZWLR_LAYER_SHELL_V1_LAYER_BOTTOM;
+        cfg.free_after_upload = true;
+        return;
+    }
     uint32_t a = 0;
     if (pos.find("top") != std::string::npos) a |= ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP;
     if (pos.find("bottom") != std::string::npos) a |= ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM;
@@ -34,6 +45,60 @@ void place(LayerSurface::Config& cfg, const std::string& pos) {
     cfg.margin_left = cfg.margin_right = MARGIN;
     cfg.layer             = ZWLR_LAYER_SHELL_V1_LAYER_BOTTOM;
     cfg.free_after_upload = true;
+}
+
+// Where a card sits now (its top-left corner on the screen), whatever its position says
+void corner(const std::string& pos, int cw, int ch, int sw, int sh, int& x, int& y) {
+    if (xy(pos, x, y)) return;
+    const auto g = bar_geometry();
+    x = pos.find("left") != std::string::npos ? MARGIN : pos.find("right") != std::string::npos ? sw - cw - MARGIN : (sw - cw) / 2;
+    y = pos.find("top") != std::string::npos      ? (g.bottom ? 0 : g.outer()) + MARGIN
+        : pos.find("bottom") != std::string::npos ? sh - ch - MARGIN - (g.bottom ? g.outer() : 0)
+                                                  : (sh - ch) / 2;
+}
+
+// Drag a card with the left button to move it; a press that doesn't move is a click
+// (`click`, with where it was). Other buttons click at once.
+void make_draggable(LayerSurface& s, Output* o, const std::string& key, std::function<void(uint32_t, double, double)> click) {
+    struct State { bool down = false, moving = false; double px = 0, py = 0; int x = 0, y = 0, sw = 0, sh = 0; };
+    auto st = std::make_shared<State>();
+    s.on_click = [st, click](uint32_t b, double x, double y) {
+        if (b != BTN_LEFT) {
+            if (click) click(b, x, y);
+            return;
+        }
+        *st = State{};
+        st->down = true, st->px = x, st->py = y;
+    };
+    s.on_motion = [st, &s, o, key](double x, double y) {
+        if (!st->down) return;
+        if (!st->moving) {
+            if (std::hypot(x - st->px, y - st->py) < 5) return; // not yet: it may be a click
+            if (!desk::screen_size || !o || !desk::screen_size(o->name, st->sw, st->sh)) return;
+            std::string pos;
+            for (auto& [k, v] : std::initializer_list<std::pair<const char*, const std::string*>>{
+                     {"desk_media_position", &config().desk_media_position}, {"desk_calendar_position", &config().desk_calendar_position},
+                     {"desk_analog_position", &config().desk_analog_position}, {"desk_usage_position", &config().desk_usage_position},
+                     {"desk_timer_position", &config().desk_timer_position}})
+                if (key == k) pos = *v;
+            corner(pos, s.width(), s.height(), st->sw, st->sh, st->x, st->y);
+            st->moving = true;
+            s.set_anchor(ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP | ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT);
+        }
+        // the card follows the pointer: it moves by as much as the pointer moved on it
+        st->x = std::clamp(st->x + (int)std::lround(x - st->px), 0, std::max(0, st->sw - s.width()));
+        st->y = std::clamp(st->y + (int)std::lround(y - st->py), 0, std::max(0, st->sh - s.height()));
+        s.set_margins(st->y, 0, 0, st->x);
+    };
+    s.on_release = [st, click, key](uint32_t, double, double) {
+        if (!st->down) return;
+        st->down = false;
+        if (st->moving) {
+            if (desk::save_position) desk::save_position(key, std::to_string(st->x) + "," + std::to_string(st->y));
+        } else if (click) {
+            click(BTN_LEFT, st->px, st->py);
+        }
+    };
 }
 
 void card(cairo_t* cr, int w, int h) {
@@ -68,6 +133,11 @@ std::string art_file(const std::string& url, bool& waiting) {
 
 // ------------------------------------------------------------------ now playing
 constexpr int MW = 340, MH = 104, ART = 80;
+
+namespace desk {
+std::function<bool(const std::string&, int&, int&)>          screen_size;
+std::function<void(const std::string&, const std::string&)> save_position;
+}
 
 DeskMedia::DeskMedia(Client& c, Output* o, Status* status) : m_client(c), m_output(o), m_status(status) {}
 
@@ -109,10 +179,10 @@ void DeskMedia::show(const Status::Media& m) {
         cfg.output = m_output;
         m_surface  = std::make_unique<LayerSurface>(m_client, cfg);
         m_surface->on_draw  = [this](cairo_t* cr, int w, int h) { draw(cr, w, h); };
-        m_surface->on_click = [this](uint32_t b, double, double) {
+        make_draggable(*m_surface, m_output, "desk_media_position", [this](uint32_t b, double, double) {
             if (b == BTN_LEFT && m_status) m_status->media_command(m_media.player, "PlayPause");
             else if (b == BTN_RIGHT && m_status) m_status->media_command(m_media.player, "Next");
-        };
+        });
     }
     m_surface->request_redraw();
 }
@@ -184,9 +254,9 @@ DeskCalendar::DeskCalendar(Client& c, Output* o) : m_output(o) {
     cfg.height         = CH;
     cfg.ns             = "eclipse-desk-calendar";
     cfg.output         = o;
-    cfg.click_through  = true;
     m_surface          = std::make_unique<LayerSurface>(c, cfg);
     m_surface->on_draw = [this](cairo_t* cr, int w, int h) { draw(cr, w, h); };
+    make_draggable(*m_surface, o, "desk_calendar_position", nullptr);
     tick();
 }
 
@@ -247,9 +317,9 @@ DeskAnalog::DeskAnalog(Client& c, Output* o) : m_output(o) {
     cfg.height         = ANALOG;
     cfg.ns             = "eclipse-desk-analog";
     cfg.output         = o;
-    cfg.click_through  = true;
     m_surface          = std::make_unique<LayerSurface>(c, cfg);
     m_surface->on_draw = [this](cairo_t* cr, int w, int h) { draw(cr, w, h); };
+    make_draggable(*m_surface, o, "desk_analog_position", nullptr);
     tick();
 }
 
@@ -323,9 +393,9 @@ DeskUsage::DeskUsage(Client& c, Output* o) : m_output(o) {
     cfg.height         = USAGE_H;
     cfg.ns             = "eclipse-desk-usage";
     cfg.output         = o;
-    cfg.click_through  = true;
     m_surface          = std::make_unique<LayerSurface>(c, cfg);
     m_surface->on_draw = [this](cairo_t* cr, int w, int h) { draw(cr, w, h); };
+    make_draggable(*m_surface, o, "desk_usage_position", nullptr);
 }
 
 void DeskUsage::update(int cpu, double mem_used, double mem_total) {
@@ -378,14 +448,14 @@ DeskTimer::DeskTimer(Client& c, Output* o, Timer& t) : m_output(o), m_timer(t) {
     cfg.output         = o;
     m_surface          = std::make_unique<LayerSurface>(c, cfg); // (not click-through: it is played with)
     m_surface->on_draw = [this](cairo_t* cr, int w, int h) { draw(cr, w, h); };
-    m_surface->on_click = [this](uint32_t button, double x, double y) {
+    make_draggable(*m_surface, o, "desk_timer_position", [this](uint32_t button, double x, double y) {
         if (button != BTN_LEFT) return;
         static const Timer::Mode modes[3] = {Timer::Mode::Timer, Timer::Mode::Stopwatch, Timer::Mode::Pomodoro};
         for (int i = 0; i < 3; i++)
             if (m_tab[i].in(x, y) && m_timer.mode() != modes[i]) return m_timer.set_mode(modes[i]);
         if (m_play.in(x, y)) m_timer.toggle();
         else if (m_reset.in(x, y)) m_timer.reset();
-    };
+    });
     m_surface->on_scroll = [this](int dir, double, double) { m_timer.add_minutes(-dir); }; // up: longer
 }
 

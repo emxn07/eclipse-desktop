@@ -354,6 +354,19 @@ int main(int argc, char** argv) {
         e->surface->on_leave = [ep] { ep->inside = false; };
         edges.push_back(std::move(e));
     };
+    // cards dragged with the pointer: the screen's size, and keeping where they were put
+    std::map<std::string, std::string> placed_by_hand; // positions eclipsed itself just wrote
+    desk::screen_size = [&](const std::string& output, int& w, int& h) {
+        if (!hypr.available()) return false;
+        hypr.refresh();
+        for (auto& m : hypr.monitors)
+            if (m.name == output && m.width > 0) { w = m.width, h = m.height; return true; }
+        return false;
+    };
+    desk::save_position = [&](const std::string& key, const std::string& value) {
+        placed_by_hand[key] = value;
+        config_set(key, value);
+    };
     remake_cards = [&] {
         media_cards.clear();
         calendars.clear();
@@ -720,11 +733,18 @@ int main(int argc, char** argv) {
                                    now.desk_clock_font != old.desk_clock_font || now.desk_clock_size != old.desk_clock_size ||
                                    now.desk_clock_format != old.desk_clock_format || now.desk_clock_date != old.desk_clock_date ||
                                    now.desk_clock_color != old.desk_clock_color || now.desk_clock_style != old.desk_clock_style;
-        if (now.desk_media != old.desk_media || now.desk_media_position != old.desk_media_position || now.desk_calendar != old.desk_calendar ||
-            now.desk_calendar_position != old.desk_calendar_position || bar_shape_changed ||
-            now.desk_analog != old.desk_analog || now.desk_analog_position != old.desk_analog_position ||
-            now.desk_usage != old.desk_usage || now.desk_usage_position != old.desk_usage_position ||
-            now.desk_timer != old.desk_timer || now.desk_timer_position != old.desk_timer_position ||
+        // a card's new place: unless it is where the pointer just put it (it is there already)
+        auto moved = [&](const char* key, const std::string& a, const std::string& b) {
+            if (a == b) return false;
+            auto it = placed_by_hand.find(key);
+            return it == placed_by_hand.end() || it->second != a;
+        };
+        if (now.desk_media != old.desk_media || moved("desk_media_position", now.desk_media_position, old.desk_media_position) ||
+            now.desk_calendar != old.desk_calendar || moved("desk_calendar_position", now.desk_calendar_position, old.desk_calendar_position) ||
+            bar_shape_changed || now.desk_analog != old.desk_analog ||
+            moved("desk_analog_position", now.desk_analog_position, old.desk_analog_position) || now.desk_usage != old.desk_usage ||
+            moved("desk_usage_position", now.desk_usage_position, old.desk_usage_position) || now.desk_timer != old.desk_timer ||
+            moved("desk_timer_position", now.desk_timer_position, old.desk_timer_position) ||
             // a new look: they are drawn in the theme's colours and font
             now.theme != old.theme || now.theme_mode != old.theme_mode || now.accent != old.accent || now.opacity != old.opacity ||
             now.font != old.font || now.font_size != old.font_size) {

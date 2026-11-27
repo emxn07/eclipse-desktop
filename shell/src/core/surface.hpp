@@ -44,6 +44,7 @@ class LayerSurface {
     void set_size(int w, int h);
     void close(); // take it off screen now (the object stays, inert); the destructor does the same
     void set_margins(int top, int right, int bottom, int left);
+    void set_anchor(uint32_t anchor); // which edges it hangs on (a card being dragged: top and left)
     void request_redraw() { m_dirty = true; }
     // From inside on_draw: draw again on the next frame (an animation). With `paced`, that is
     // one frame per screen refresh, and none while the surface is covered.

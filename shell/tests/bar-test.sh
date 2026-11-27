@@ -158,6 +158,27 @@ timers() { hyprctl -i "$sig" -j layers | grep -c '"eclipse-desk-timer"'; }
 echo "desk_timer = on" >> "$work/config/eclipse/eclipse.conf"; msg reload > /dev/null
 check "desk_timer = on: the timer card on the desktop" 'wait_for "[ \"\$(timers)\" = 1 ]"'
 
+# desktop cards moved with the pointer (a virtual one: tests/pointerdrag); a press that doesn't
+# move is still a click
+screen_w="$(hyprctl -i "$sig" -j monitors | python3 -c 'import json,sys; m=json.load(sys.stdin)[0]; print(round(m["width"] / m["scale"]))')"
+pd() { WAYLAND_DISPLAY="$real_runtime/$sock" "$build/tests/pointerdrag" "$screen_w" "$screen_h" "$@"; }
+layer_xy() { hyprctl -i "$sig" -j layers | python3 -c '
+import json, sys
+for mon in json.load(sys.stdin).values():
+    for level in mon["levels"].values():
+        for l in level:
+            if l["namespace"] == sys.argv[1]: print(l["x"], l["y"])' "$1"; }
+conf="$work/config/eclipse/eclipse.conf"
+printf 'desk_usage = on\ndesk_usage_position = 40,60\ndesk_timer_position = 20,%d\n' $((screen_h - 260)) >> "$conf"; msg reload > /dev/null
+check "a card at a place of its own (40,60)" 'wait_for "[ \"\$(layer_xy eclipse-desk-usage)\" = \"40 60\" ]"'
+pd drag 60 80 110 150; sleep 0.5
+moved="$(sed -n 's/^desk_usage_position *= *//p' "$conf" | tail -1)"
+check "dragged 50 right and 70 down, it stays there ($moved; on screen $(layer_xy eclipse-desk-usage))" \
+      '[ "$moved" = "90,130" ] && [ "$(layer_xy eclipse-desk-usage)" = "90 130" ]'
+msg timer reset > /dev/null; msg timer stopwatch > /dev/null; msg timer reset > /dev/null
+pd click $((20 + 145 + 22)) $((screen_h - 260 + 200 - 38)); sleep 0.4
+check "a click (no drag) on the timer card's button still starts it ($(msg timer))" 'msg timer | grep -q "^stopwatch running"'
+
 check "bad arguments are refused" 'msg bar sideways 2>&1 | grep -q usage'
 check "eclipsed is still running" 'kill -0 $daemon 2>/dev/null && msg ping'
 

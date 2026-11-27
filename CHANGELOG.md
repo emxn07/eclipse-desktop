@@ -140,6 +140,13 @@ and versions follow [semantic versioning](https://semver.org/). Every number und
   one-pixel strip along the edge (`eclipse-edge`, under the bar); after Serpantinum's edge
   drawer. Tested in `bar-test.sh` (the pointer at the edge, on it, and away).
 
+- **Desktop cards move with the pointer:** press and drag any of them (now playing,
+  calendar, analog clock, usage rings, timer) anywhere on its screen; it is kept there
+  (`desk_..._position = X,Y`, logical pixels from the top left; the named positions still work).
+  A press that doesn't move is still a click (the timer's buttons, play/pause on the media
+  card). Tested with a virtual pointer (`tests/pointerdrag`, wlr-virtual-pointer; the protocol
+  file is MIT, its notice inside it).
+
 ### Changed
 
 - The Wi-Fi password line is now the same "type a value" line that Settings uses

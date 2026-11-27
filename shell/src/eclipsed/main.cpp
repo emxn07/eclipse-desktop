@@ -607,7 +607,7 @@ int main(int argc, char** argv) {
         const Config old = config();
         config().load();
         const Config& now = config();
-        const bool walls_changed = now.wallpaper != old.wallpaper || now.wallpaper_on != old.wallpaper_on;
+        const bool walls_changed = now.wallpaper != old.wallpaper || now.wallpaper_on != old.wallpaper_on || now.wallpaper_fill != old.wallpaper_fill;
         if (walls_changed) {
             walls.clear();
             if (wallpaper_enabled())

@@ -33,6 +33,11 @@ and versions follow [semantic versioning](https://semver.org/). Every number und
 - Ctrl + V pastes into any input line (search, a Wi-Fi password, a setting). Long text shows
   its end, where you type, instead of its start.
 
+- **Wallpaper fill modes** (`wallpaper_fill`, and in Settings under Look): cover (as before),
+  fit (the whole picture, dark bands beside it), center (at its own size) and tile. Centre and
+  tile are drawn one picture pixel per screen pixel, whatever the scale. Test:
+  `wallpaper-test.sh` reads the colours back from screenshots.
+
 ### Changed
 
 - The Wi-Fi password line is now the same "type a value" line that Settings uses

@@ -25,6 +25,18 @@ bool decodable(const std::string& path);
 // Paint `img` over the whole w x h area, scaled to fill it and cropped equally on both sides.
 void paint_cover(cairo_t* cr, cairo_surface_t* img, double w, double h);
 
+// How a wallpaper fills its screen (eclipse.conf: wallpaper_fill)
+enum class Fill {
+    cover,  // scaled to fill, cropped equally on both sides
+    fit,    // scaled to fit whole, bands of `bg` beside or above it
+    center, // at its own size, in the middle; cropped or with `bg` round it
+    tile,   // at its own size, repeated from the top-left corner
+};
+Fill fill_mode(const std::string& setting); // "cover", "fit", "center"/"centre", "tile"; anything else: cover
+// Paint `img` over w x h (logical) as `mode` says. `device_scale` is device pixels per logical
+// one, so "its own size" means one picture pixel per screen pixel.
+void paint_fill(cairo_t* cr, cairo_surface_t* img, double w, double h, Fill mode, double device_scale, const theme::Color& bg);
+
 // A tiny copy of a picture (48 x 30 or so), kept so colours can be read later without the original.
 struct Thumb {
     int                   w = 0, h = 0;

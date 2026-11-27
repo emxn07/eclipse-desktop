@@ -1,0 +1,113 @@
+#!/usr/bin/env bash
+# The wallpaper's fill modes (wallpaper_fill: cover, fit, center, tile), changed live, checked
+# by the colours of a screenshot. A second Hyprland is started (an ordinary window) and a
+# separate eclipsed runs inside it with its own config, runtime and state folders.
+#   wallpaper-test.sh <build>
+set -u
+build="$(cd "${1:?usage: wallpaper-test.sh <build>}" && pwd)"
+work="$(mktemp -d)"
+fails=0
+ok()   { printf '  \033[32mok\033[0m    %s\n' "$*"; }
+bad()  { printf '  \033[31mFAIL\033[0m  %s\n' "$*"; fails=$((fails + 1)); }
+check() { if eval "$2"; then ok "$1"; else bad "$1"; fi; }
+command -v Hyprland >/dev/null && command -v grim >/dev/null || { echo "wallpaper-test: needs Hyprland and grim"; exit 77; }
+
+real_runtime="$XDG_RUNTIME_DIR"
+printf 'hl.config({ misc = { disable_hyprland_logo = true, disable_splash_rendering = true }, animations = { enabled = false } })\n' > "$work/hypr.lua"
+before_inst="$(ls "$real_runtime/hypr" 2>/dev/null)"
+before_sock="$(ls "$real_runtime" | grep -E '^wayland-[0-9]+$')"
+timeout 90 Hyprland --config "$work/hypr.lua" > "$work/hypr.log" 2>&1 &
+hypr_pid=$!
+daemon=""
+cleanup() { [ -n "$daemon" ] && kill "$daemon" 2>/dev/null; kill "$hypr_pid" 2>/dev/null; rm -rf "$work"; }
+trap cleanup EXIT
+sig="" sock=""
+for _ in $(seq 100); do
+    sig="$(comm -13 <(echo "$before_inst") <(ls "$real_runtime/hypr") | head -1)"
+    sock="$(comm -13 <(echo "$before_sock") <(ls "$real_runtime" | grep -E '^wayland-[0-9]+$') | head -1)"
+    [ -n "$sig" ] && [ -n "$sock" ] && [ -S "$real_runtime/hypr/$sig/.socket.sock" ] && break
+    sleep 0.1
+done
+[ -n "$sig" ] && [ -n "$sock" ] || { echo "wallpaper-test: the test compositor didn't start"; exit 1; }
+
+# Test pictures, written without any image library:
+#   wide.png  400 x 100, red         (fit: bands above and below)
+#   small.png  50 x 50,  red         (center: dark round it)
+#   halves.png 50 x 50,  left half red, right half blue (tile: the pattern repeats every 50 px)
+python3 -I - "$work" <<'PY'
+import struct, sys, zlib
+def png(path, w, h, px):
+    raw = b"".join(b"\0" + b"".join(bytes(px(x, y)) for x in range(w)) for y in range(h))
+    chunk = lambda t, d: struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d) & 0xFFFFFFFF)
+    open(path, "wb").write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0))
+                           + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b""))
+d = sys.argv[1]
+png(d + "/wide.png", 400, 100, lambda x, y: (255, 0, 0))
+png(d + "/small.png", 50, 50, lambda x, y: (255, 0, 0))
+png(d + "/halves.png", 50, 50, lambda x, y: (255, 0, 0) if x < 25 else (0, 0, 255))
+PY
+
+mkdir -p "$work/bin" "$work/run" "$work/config/eclipse" "$work/state"
+ln -s "$real_runtime/hypr" "$work/run/hypr"
+cp "$build/eclipsed" "$work/bin/eclipsed"
+conf="$work/config/eclipse/eclipse.conf"
+setconf() { # wallpaper, fill
+    cat > "$conf.tmp" <<CONF
+wallpaper = $1
+wallpaper_fill = $2
+bar.$(HYPRLAND_INSTANCE_SIGNATURE="$sig" hyprctl -j monitors | python3 -c 'import json,sys; print(json.load(sys.stdin)[0]["name"])') = off
+theme = catppuccin
+theme_mode = dark
+desk_clock = off
+desk_media = off
+launcher_standby = off
+idle_lock = 0
+idle_screen_off = 0
+idle_suspend = 0
+CONF
+    mv "$conf.tmp" "$conf"
+}
+setconf "$work/wide.png" cover
+touch "$work/config/eclipse/.welcomed"
+env XDG_RUNTIME_DIR="$work/run" XDG_CONFIG_HOME="$work/config" XDG_STATE_HOME="$work/state" \
+    WAYLAND_DISPLAY="$real_runtime/$sock" HYPRLAND_INSTANCE_SIGNATURE="$sig" "$work/bin/eclipsed" 2> "$work/eclipsed.log" &
+daemon=$!
+
+# The colour at fractions of the screen (fx, fy), or at device pixels "px:X,Y": r g b
+shot() { sleep 1.5; WAYLAND_DISPLAY="$real_runtime/$sock" grim -t ppm "$work/shot.ppm"; }
+at() {
+    python3 -I - "$work/shot.ppm" "$@" <<'PY'
+import sys
+data = open(sys.argv[1], "rb").read()
+parts = data.split(b"\n", 3)          # P6, "w h", "255", pixels (grim writes no comments)
+w, h = map(int, parts[1].split()); px = parts[3]
+for spec in sys.argv[2:]:
+    if spec.startswith("px:"): x, y = map(int, spec[3:].split(","))
+    else: fx, fy = map(float, spec.split(",")); x, y = int(fx * (w - 1)), int(fy * (h - 1))
+    i = (y * w + x) * 3
+    print(*px[i:i + 3])
+PY
+}
+red()  { [ "$1" = "255 0 0" ]; }
+blue() { [ "$1" = "0 0 255" ]; }
+dark() { set -- $1; [ "$1" -lt 40 ] && [ "$2" -lt 40 ] && [ "$3" -lt 40 ]; } # catppuccin's crust, #11111b
+# (the top few rows hold the test compositor's own warning banner: sample below it)
+
+echo "wallpaper fill (test compositor on $sock)"
+shot
+check "cover: the wide picture fills the screen, corners included" 'red "$(at 0.01,0.01)" && red "$(at 0.99,0.99)" && red "$(at 0.5,0.5)"'
+
+setconf "$work/wide.png" fit; shot
+check "fit: the whole picture in the middle, dark bands above and below" 'red "$(at 0.5,0.5)" && dark "$(at 0.5,0.1)" && dark "$(at 0.5,0.9)"'
+
+setconf "$work/small.png" center; shot
+read -r W H < <(head -c 64 "$work/shot.ppm" | sed -n 2p)
+check "center: the picture at its own size in the middle (${W}x$H)" \
+      'red "$(at px:$((W / 2)),$((H / 2)))" && red "$(at px:$((W / 2 + 20)),$((H / 2)))" && dark "$(at px:$((W / 2 + 40)),$((H / 2)))"'
+
+setconf "$work/halves.png" tile; shot
+check "tile: the picture repeats every 50 screen pixels from the corner" \
+      'red "$(at px:10,300)" && blue "$(at px:35,300)" && red "$(at px:60,300)" && blue "$(at px:$((50 * 7 + 30)),$((H - 5)))"'
+
+[ "$fails" -eq 0 ] && echo "all passed" || echo "$fails failed"
+exit "$fails"

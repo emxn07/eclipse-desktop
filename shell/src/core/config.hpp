@@ -29,6 +29,7 @@ struct Config {
     std::string clock_format = "%a %d %b  %H:%M";
     std::string wallpaper    = "~/.config/hypr/wallpapers/eclipse.png"; // "none" leaves it to another tool
     std::string wallpaper_dir = "~/Pictures/Wallpapers";                // what the wallpaper picker lists
+    std::string wallpaper_fill = "cover";                               // cover, fit, center or tile
     std::map<std::string, std::string> wallpaper_on; // `wallpaper.HDMI-A-1 = ...`: one screen's own picture
     // The picture for this screen: its own if it has one, else `wallpaper`
     std::string wallpaper_for(const std::string& output) const {

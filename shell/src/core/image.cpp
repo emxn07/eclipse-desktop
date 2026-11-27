@@ -208,6 +208,41 @@ void paint_cover(cairo_t* cr, cairo_surface_t* img, double w, double h) {
     cairo_restore(cr);
 }
 
+Fill fill_mode(const std::string& s) {
+    if (s == "fit") return Fill::fit;
+    if (s == "center" || s == "centre") return Fill::center;
+    if (s == "tile") return Fill::tile;
+    return Fill::cover;
+}
+
+void paint_fill(cairo_t* cr, cairo_surface_t* img, double w, double h, Fill mode, double device_scale, const theme::Color& bg) {
+    if (mode == Fill::cover) return paint_cover(cr, img, w, h);
+    const double iw = cairo_image_surface_get_width(img), ih = cairo_image_surface_get_height(img);
+    if (iw <= 0 || ih <= 0) return;
+    cairo_save(cr);
+    cairo_rectangle(cr, 0, 0, w, h);
+    cairo_clip(cr);
+    cairo_set_operator(cr, CAIRO_OPERATOR_SOURCE);
+    cairo_set_source_rgba(cr, bg.r, bg.g, bg.b, 1);
+    cairo_paint(cr);
+    const double s = mode == Fill::fit ? std::min(w / iw, h / ih) : 1.0 / std::max(1.0, device_scale);
+    if (mode == Fill::tile) {
+        cairo_scale(cr, s, s);
+        cairo_set_source_surface(cr, img, 0, 0);
+        cairo_pattern_set_extend(cairo_get_source(cr), CAIRO_EXTEND_REPEAT);
+    } else {
+        // whole device pixels, so a picture at its own size stays sharp
+        cairo_translate(cr, std::round((w - iw * s) / 2 * device_scale) / device_scale, std::round((h - ih * s) / 2 * device_scale) / device_scale);
+        cairo_scale(cr, s, s);
+        cairo_set_source_surface(cr, img, 0, 0);
+        cairo_rectangle(cr, 0, 0, iw, ih);
+        cairo_clip(cr);
+    }
+    cairo_pattern_set_filter(cairo_get_source(cr), mode == Fill::fit ? CAIRO_FILTER_GOOD : CAIRO_FILTER_NEAREST);
+    cairo_paint(cr);
+    cairo_restore(cr);
+}
+
 Thumb thumb(cairo_surface_t* img, int tw, int th) {
     Thumb t;
     if (!img || cairo_surface_get_type(img) != CAIRO_SURFACE_TYPE_IMAGE) return t;

@@ -49,11 +49,12 @@ settings() { L --settings > /dev/null 2>&1 & local lp=$!; keys up up up up up "$
 val() { sed -n "s/^$1 *= *//p" "$conf" | tail -1; }
 
 # Selectable rows, from the top, with an empty eclipse.conf and no notification history
-WALL_DIR=1          # Look: Wallpaper folder
-NOTIFY_ANOTHER=11   # Notifications: "Another app…" (no apps yet)
-LOCK_GRACE=21       # When you're away: unlock without a password
-TOWN=26             # Weather: Town
-CAL_ADD=28          # Calendars: Add a calendar (none yet)
+WALL_DIR=1          # Look: Wallpaper folder (then Wallpaper fill)
+WALL_FILL=2
+NOTIFY_ANOTHER=12   # Notifications: "Another app…" (no apps yet)
+LOCK_GRACE=22       # When you're away: unlock without a password
+TOWN=27             # Weather: Town
+CAL_ADD=29          # Calendars: Add a calendar (none yet)
 # From the bottom (Down past the end stays on the last row): Edit keybinds, Edit the settings
 # file, Keyboard shortcuts, then Apps: Claude starts in, System monitor, Text editor, Terminal
 END=200
@@ -133,6 +134,9 @@ settings $(downs $WALL_DIR) enter /x enter
 check "the wallpaper folder ($(val wallpaper_dir))" '[ "$(val wallpaper_dir)" = "~/Pictures/Wallpapers/x" ]'
 settings $(downs $WALL_DIR) enter ctrl+u enter
 check "  emptied: back to the usual one" '! grep -q "^wallpaper_dir" "$conf"'
+
+settings $(downs $WALL_FILL) enter enter
+check "wallpaper fill: cover -> fit -> center ($(val wallpaper_fill))" '[ "$(val wallpaper_fill)" = center ]'
 
 settings $(downs $END) up up up up up up enter ctrl+u kitty enter
 check "the terminal ($(val terminal))" '[ "$(val terminal)" = kitty ]'

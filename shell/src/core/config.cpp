@@ -93,7 +93,7 @@ void Config::load() {
         {"claude", &claude},           {"claude_folder", &claude_folder},           {"system_monitor", &system_mon}, {"network", &network},
         {"bluetooth", &bluetooth},     {"audio", &audio},
         {"power_menu", &power_menu},   {"clock_format", &clock_format}, {"wallpaper", &wallpaper},
-        {"wallpaper_dir", &wallpaper_dir}, {"bar_left", &bar_left},  {"bar_center", &bar_center},
+        {"wallpaper_dir", &wallpaper_dir}, {"wallpaper_fill", &wallpaper_fill}, {"bar_left", &bar_left},  {"bar_center", &bar_center},
         {"bar_right", &bar_right},        {"bar_position", &bar_position}, {"bar_style", &bar_style}, {"weather_location", &weather_location}, {"notify_position", &notify_position}, {"lock_info", &lock_info}, {"weather_units", &weather_units},        {"volume_sound", &volume_sound},
         {"icon_theme", &icon_theme},      {"desk_clock", &desk_clock},
         {"launcher_standby", &launcher_standby},

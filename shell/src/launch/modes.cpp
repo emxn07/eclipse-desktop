@@ -1462,6 +1462,15 @@ std::vector<Item> settings_items(Panel& p) {
                                    return true;
                                }));
     }
+    {
+        static const char* fills[][2] = {{"cover", "fills the screen, edges cropped"}, {"fit", "the whole picture, bands beside it"},
+                                         {"center", "at its own size, in the middle"}, {"tile", "at its own size, repeated"}};
+        std::string now = "cover", what = fills[0][1];
+        for (auto& f : fills)
+            if (c.wallpaper_fill == f[0] || (c.wallpaper_fill == "centre" && std::string(f[0]) == "center")) now = f[0], what = f[1];
+        items.push_back(action("Wallpaper fill: " + now, what + std::string(" · Enter for the next"), icon::images, theme::blue,
+                               [cycle, now] { return cycle("wallpaper_fill", {"cover", "fit", "center", "tile"}, now); }));
+    }
 
     items.push_back(action("Theme: " + c.theme, "Enter for the next one", icon::palette, theme::lavender, [&p] {
         auto   all = theme::names();

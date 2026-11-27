@@ -12,7 +12,7 @@ OpenGL ES; it is not the Quickshell/QML shell that v4 was.
 
 **Status:** ✅ done · 🟡 partly (the note says what is missing) · ⬜ planned · ➖ not planned
 
-Counted on 2026-11-15: 86 done, 39 partly, 18 planned, 5 not planned.
+Counted on 2026-11-27: 88 done, 37 partly, 18 planned, 5 not planned.
 
 ## Bar
 
@@ -90,7 +90,7 @@ bar or the launcher.
 | Media: players, artwork, controls, visualizer | ✅ | every player with album art, play/pause, next/previous, a seek bar; visualizer on the bar and the desktop card |
 | Audio: output and input volume, mute, devices | ✅ | native PipeWire |
 | Audio: per-application streams | ✅ | a volume slider per app that is playing |
-| Monitor: brightness per display | 🟡 | the laptop panel; no external monitors (DDC) |
+| Monitor: brightness per display | ✅ | the laptop screen and external monitors (DDC/CI), each with its own slider in the brightness panel |
 | System: hardware, uptime, load, graphs | ✅ | processor, memory, temperature, network with the last minute drawn, disks, uptime; btop a click away |
 | Network: Wi-Fi list, connect, password | ✅ | NetworkManager over D-Bus |
 | Network: details, 802.1X, VPN, cellular, hotspot | 🟡 | handed to nmtui |
@@ -119,7 +119,7 @@ bar or the launcher.
 | Next, previous, random; timed rotation | ➖ | you choose the wallpaper yourself, in the picker |
 | Transition effects | ⬜ | |
 | Favourites | ⬜ | |
-| Fill modes (cover, fit, centre, tile) | 🟡 | cover only |
+| Fill modes (cover, fit, centre, tile) | ✅ | `wallpaper_fill`, also in Settings |
 | Colours taken from the wallpaper | ✅ | `theme = wallpaper` or `accent = wallpaper`; worked out once per wallpaper |
 | Desktop clock widget (digital) | ✅ | position, font, size, format, date, colour, shadow |
 | Desktop clock: analog style, time zone, rotation, free placement | ⬜ | nine positions |
@@ -193,7 +193,7 @@ bar or the launcher.
 | Night light | 🟡 | starts hyprsunset; no schedule |
 | Idle inhibitor | 🟡 | `awake` holds our own idle steps off; it does not inhibit other clients |
 | Calendar accounts, weather, location | ✅ | calendars by iCal address (`calendar.NAME`), no sign-in needed; weather location (a town or coordinates) |
-| System monitor | 🟡 | CPU and memory |
+| System monitor | 🟡 | CPU, memory, temperature, network and disks (the system panel); no GPU |
 | Clipboard history | 🟡 | through cliphist; Noctalia has its own |
 | Screenshots, region select, annotate | ✅ | built in (grim, slurp, swappy underneath), popup with actions |
 | Screen recording | 🟡 | wf-recorder script |

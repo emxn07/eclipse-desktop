@@ -25,7 +25,7 @@ Where it stands today (ThinkPad X13 Gen 3, one 1920x1200 display, details [below
 | Start to first surface | 136 ms | 843 ms |
 
 Noctalia does far more than Eclipse does yet: of 148 capabilities listed in
-[docs/PARITY.md](docs/PARITY.md), Eclipse has 86, has part of 39, and lacks 18. The numbers
+[docs/PARITY.md](docs/PARITY.md), Eclipse has 88, has part of 37, and lacks 18. The numbers
 above compare the two shells as they are, not like for like.
 
 ## Features
@@ -70,7 +70,8 @@ above compare the two shells as they are, not like for like.
   survives a restart, Do Not Disturb; choose the corner, and silence or ignore single apps.
 - **Volume and brightness** keys and popups, handled inside the shell, and popups when Wi-Fi,
   Bluetooth, Do Not Disturb or stay-awake is switched.
-- **Wallpaper** (PNG, JPEG, WebP), drawn by the shell, one per screen if you like; a picker
+- **Wallpaper** (PNG, JPEG, WebP), drawn by the shell, one per screen if you like, filling the
+  screen, fitted, centred or tiled; a picker
   with thumbnails.
 - **Crash recovery**: if the shell ever crashes it is back a second later, and says so.
 - **Clock on the wallpaper**, coloured to suit the wallpaper under it; a now-playing card and a
@@ -227,6 +228,7 @@ shell/tests/notify-test.sh shell/build
 shell/tests/launch-test.sh shell/build
 shell/tests/widgets-test.sh shell/build      # about 90 s (waits for a reminder)
 shell/tests/settings-test.sh shell/build     # Settings: typed values, pasting, Delete, choices
+shell/tests/wallpaper-test.sh shell/build    # fill modes, by the colours of a screenshot
 shell/tests/soak-test.sh shell/build 300     # leak check; SOAK_ONLY=panel etc. for one kind of event
 shell/build/tests/calendar-test
 shell/tests/weather-test.sh shell/build   # needs the internet
@@ -312,6 +314,7 @@ ones:
 | `wallpaper` | `~/.config/hypr/wallpapers/eclipse.png` | `none` to leave it to another tool |
 | `wallpaper.SCREEN` | none | one screen's own picture, e.g. `wallpaper.HDMI-A-1` |
 | `wallpaper_dir` | `~/Pictures/Wallpapers` | what the picker lists |
+| `wallpaper_fill` | `cover` | `fit`, `center` (its own size) or `tile` |
 | `desk_clock` | `on` | the clock on the wallpaper |
 | `desk_clock_position` | `center` | `top`, `bottom-left`, ... |
 | `desk_clock_font` | `Adwaita Sans, Inter, Sans Bold` | |
@@ -411,7 +414,7 @@ shell/src/lock/             lock screen
     auth                    PAM
 shell/src/msg/main.c        eclipse-msg
 shell/tests/                tests in a nested Hyprland (lock, idle, tray, theme, bar, privacy,
-                            weather, notify, launch, widgets, settings, soak), calc-test, calendar-test,
+                            weather, notify, launch, widgets, settings, wallpaper, soak), calc-test, calendar-test,
                             open-test, and helpers (typekeys, stand-in tray app and media player)
 ```
 
@@ -492,7 +495,7 @@ Development paused after 0.2.0 (2026-11-15). In rough order of value, if it resu
 4. **Bar, the rest.** Bar height; left/right bars.
 5. **Network, the rest.** Enterprise Wi-Fi and Bluetooth pairing codes without blueman
    and nmtui.
-6. **Wallpaper.** Fill modes other than "cover" (fit, centre, tile).
+6. ~~**Wallpaper.** Fill modes other than "cover".~~ Done after 0.2.0 (fit, centre, tile).
 7. **Measurement.** Frame times; a longer live run (one hour so far: flat); automated runs.
 
 ## Known issues

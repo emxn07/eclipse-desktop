@@ -24,10 +24,14 @@ void Wallpaper::draw(cairo_t* cr, int w, int h) {
     cairo_surface_t* target = cairo_get_target(cr);
     const std::string path  = expand_home(config().wallpaper_for(m_output ? m_output->name : ""));
 
-    // Ask the decoder for no more than the screen needs (device pixels).
-    cairo_surface_t* img = image::load(path, cairo_image_surface_get_width(target), cairo_image_surface_get_height(target));
+    // Ask the decoder for no more than the screen needs (device pixels); at its own size
+    // (centre, tile) the picture is needed whole.
+    const int        dw   = cairo_image_surface_get_width(target), dh = cairo_image_surface_get_height(target);
+    const image::Fill fill = image::fill_mode(config().wallpaper_fill);
+    const bool       own  = fill == image::Fill::center || fill == image::Fill::tile;
+    cairo_surface_t* img  = image::load(path, own ? 0 : dw, own ? 0 : dh);
     if (img) {
-        image::paint_cover(cr, img, w, h);
+        image::paint_fill(cr, img, w, h, fill, w > 0 ? (double)dw / w : 1.0, theme::crust);
         cairo_surface_destroy(img);
     } else {
         fprintf(stderr, "eclipse: can't read wallpaper %s (PNG, JPEG and WebP are supported)\n", path.c_str());

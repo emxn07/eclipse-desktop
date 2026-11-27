@@ -114,6 +114,9 @@ and versions follow [semantic versioning](https://semver.org/). Every number und
   move along, Up / Down change the colour, Enter or a click on the middle card sets it. After
   Serpantinum's picker (ideas only: none of its code). Tested in `settings-test.sh`.
 
+- Settings → Appearance → **Font**: JetBrainsMono Nerd Font, Adwaita Mono (Serpantinum's
+  default) or Adwaita Sans; the icons always come from the Nerd Font behind it.
+
 ### Changed
 
 - The Wi-Fi password line is now the same "type a value" line that Settings uses

@@ -1976,6 +1976,13 @@ apps.begin(), apps.end(), [&](const std::string& a, const std::string& b) {
         config_set("opacity", buf); // eclipsed applies it as soon as the file changes
     }));
     items.back().subtitle = "how solid";
+    {
+        // the text's font; the icons always come from the Nerd Font behind it
+        const std::string now = c.font.empty() ? "JetBrainsMono Nerd Font" : c.font;
+        items.push_back(action("Font: " + now, "Enter for the next (the icons stay the same)", icon::pencil, theme::blue, [cycle, now] {
+            return cycle("font", {"JetBrainsMono Nerd Font", "Adwaita Mono", "Adwaita Sans"}, now);
+        }));
+    }
     items.push_back(action("Text size: " + std::to_string(c.font_size), "Enter for the next size", icon::pencil, theme::blue,
                            [cycle, &c] { return cycle("font_size", {"9", "10", "11", "12", "13", "14"}, std::to_string(c.font_size)); }));
     {

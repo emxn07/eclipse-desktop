@@ -111,6 +111,8 @@ void Config::load() {
         {"desk_clock_color", &desk_clock_color},
         {"visualizer", &visualizer},      {"desk_media", &desk_media},      {"desk_media_position", &desk_media_position},
         {"desk_calendar", &desk_calendar}, {"desk_calendar_position", &desk_calendar_position},
+        {"desk_analog", &desk_analog}, {"desk_analog_position", &desk_analog_position},
+        {"desk_usage", &desk_usage}, {"desk_usage_position", &desk_usage_position},
     };
     std::map<std::string, int*> numbers = {
         {"persistent_workspaces", &persistent_workspaces}, {"bar_height", &bar_height},

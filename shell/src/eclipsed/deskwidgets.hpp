@@ -51,3 +51,32 @@ class DeskCalendar {
     std::unique_ptr<LayerSurface> m_surface;
     int                           m_day = -1;
 };
+
+// An analog clock with a wavy edge (eclipse.conf: desk_analog). Redraws once a minute.
+class DeskAnalog {
+  public:
+    DeskAnalog(Client& c, Output* o);
+    Output* output() const { return m_output; }
+    void    tick(); // call each minute
+
+  private:
+    void draw(cairo_t* cr, int w, int h);
+    Output*                       m_output;
+    std::unique_ptr<LayerSurface> m_surface;
+    int                           m_minute = -1;
+};
+
+// Processor, memory and disk as three rings (eclipse.conf: desk_usage). Redraws only when a
+// figure moves by a whole percent.
+class DeskUsage {
+  public:
+    DeskUsage(Client& c, Output* o);
+    Output* output() const { return m_output; }
+    void    update(int cpu, double mem_used, double mem_total); // with each reading eclipsed takes
+
+  private:
+    void draw(cairo_t* cr, int w, int h);
+    Output*                       m_output;
+    std::unique_ptr<LayerSurface> m_surface;
+    int                           m_pct[3] = {-1, -1, -1}; // processor, memory, disk
+};

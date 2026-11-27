@@ -1682,6 +1682,22 @@ apps.begin(), apps.end(), [&](const std::string& a, const std::string& b) {
     if (c.desk_calendar != "off")
         items.push_back(action("  Where: " + c.desk_calendar_position, "Enter moves it", icon::tune, theme::blue,
                                [cycle, places, &c] { return cycle("desk_calendar_position", places, c.desk_calendar_position); }));
+    items.push_back(toggle("An analog clock", "With a wavy edge, in the accent colours", icon::clock, c.desk_analog == "on", [&p](bool v) {
+        config_set("desk_analog", v ? "on" : "off");
+        config().load();
+        p.rebuild();
+    }));
+    if (c.desk_analog == "on")
+        items.push_back(action("  Where: " + c.desk_analog_position, "Enter moves it", icon::tune, theme::blue,
+                               [cycle, places, &c] { return cycle("desk_analog_position", places, c.desk_analog_position); }));
+    items.push_back(toggle("Processor, memory and disk", "As three rings", icon::gauge, c.desk_usage == "on", [&p](bool v) {
+        config_set("desk_usage", v ? "on" : "off");
+        config().load();
+        p.rebuild();
+    }));
+    if (c.desk_usage == "on")
+        items.push_back(action("  Where: " + c.desk_usage_position, "Enter moves it", icon::tune, theme::blue,
+                               [cycle, places, &c] { return cycle("desk_usage_position", places, c.desk_usage_position); }));
 
     items.push_back(header("Sound"));
     items.push_back(toggle("Play a sound when the volume changes", "So you can hear the new level", icon::vol_hi,

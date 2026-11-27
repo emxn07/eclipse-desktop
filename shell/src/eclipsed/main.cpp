@@ -236,6 +236,8 @@ int main(int argc, char** argv) {
         for (auto& b : bars) b->redraw(); // make room for the widget, or take it away
     };
     std::vector<std::unique_ptr<DeskCalendar>> calendars;
+    std::vector<std::unique_ptr<DeskAnalog>>   analogs;
+    std::vector<std::unique_ptr<DeskUsage>>    usages;
     // `eclipse-msg bar hide`: the bars are destroyed, not just made invisible, so windows get
     // the space back and the surfaces' memory is freed. Until restart or `bar show`.
     bool bar_hidden = false;
@@ -300,6 +302,11 @@ int main(int argc, char** argv) {
             media_cards.back()->show(state.media);
         }
         if (config().desk_calendar != "off") calendars.push_back(std::make_unique<DeskCalendar>(client, o));
+        if (config().desk_analog == "on") analogs.push_back(std::make_unique<DeskAnalog>(client, o));
+        if (config().desk_usage == "on") {
+            usages.push_back(std::make_unique<DeskUsage>(client, o));
+            usages.back()->update(state.cpu, state.mem_used, state.mem_total);
+        }
     };
     client.on_output_ready = [&](Output* o) {
         if (wallpaper_enabled()) add_wallpaper(o);
@@ -312,6 +319,8 @@ int main(int argc, char** argv) {
         std::erase_if(clocks, [o](auto& c) { return c->output() == o; });
         std::erase_if(media_cards, [o](auto& c) { return c->output() == o; });
         std::erase_if(calendars, [o](auto& c) { return c->output() == o; });
+        std::erase_if(analogs, [o](auto& c) { return c->output() == o; });
+        std::erase_if(usages, [o](auto& c) { return c->output() == o; });
         std::erase_if(walls, [o](auto& w) { return w->output() == o; });
         std::erase_if(old_walls, [o](auto& w) { return w->output() == o; });
     };
@@ -617,6 +626,7 @@ int main(int argc, char** argv) {
         if (c != state.clock) { state.clock = c; redraw_all(); }
         for (auto& d : clocks) d->tick();
         for (auto& c : calendars) c->tick();
+        for (auto& a : analogs) a->tick();
         agenda.minute(); // reminders, and what's next for the clock's tooltip
         state.next_event = agenda.next();
         arm_clock(clock_fd);
@@ -645,9 +655,13 @@ int main(int argc, char** argv) {
                                    now.desk_clock_format != old.desk_clock_format || now.desk_clock_date != old.desk_clock_date ||
                                    now.desk_clock_color != old.desk_clock_color || now.desk_clock_style != old.desk_clock_style;
         if (now.desk_media != old.desk_media || now.desk_media_position != old.desk_media_position || now.desk_calendar != old.desk_calendar ||
-            now.desk_calendar_position != old.desk_calendar_position || bar_shape_changed) {
+            now.desk_calendar_position != old.desk_calendar_position || bar_shape_changed ||
+            now.desk_analog != old.desk_analog || now.desk_analog_position != old.desk_analog_position ||
+            now.desk_usage != old.desk_usage || now.desk_usage_position != old.desk_usage_position) {
             media_cards.clear();
             calendars.clear();
+            analogs.clear();
+            usages.clear();
             for (auto& o : client.outputs)
                 if (o->ready) add_cards(o.get());
         }
@@ -1123,7 +1137,8 @@ int main(int argc, char** argv) {
         if (fds[TICK].revents & POLLIN) {
             uint64_t n;
             if (read(tick_fd, &n, sizeof n) < 0) {}
-            bool changed = on_bar("cpu") || on_bar("memory") ? read_cpu_mem() : false;
+            bool changed = on_bar("cpu") || on_bar("memory") || !usages.empty() ? read_cpu_mem() : false;
+            for (auto& u : usages) u->update(state.cpu, state.mem_used, state.mem_total);
             for (auto& c : media_cards)
                 if (c->waiting_for_art()) c->recheck();
             if (now_ms() - last_slow >= 10000) { // things nothing announces: Wi-Fi strength, brightness, charge
@@ -1146,6 +1161,8 @@ int main(int argc, char** argv) {
     bars.clear();
     media_cards.clear();
     calendars.clear();
+    analogs.clear();
+    usages.clear();
     clocks.clear();
     walls.clear();
     old_walls.clear();

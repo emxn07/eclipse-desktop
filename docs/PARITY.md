@@ -12,7 +12,7 @@ OpenGL ES; it is not the Quickshell/QML shell that v4 was.
 
 **Status:** ✅ done · 🟡 partly (the note says what is missing) · ⬜ planned · ➖ not planned
 
-Counted on 2026-11-27: 90 done, 37 partly, 16 planned, 5 not planned.
+Counted on 2026-11-27: 90 done, 38 partly, 15 planned, 5 not planned.
 
 ## Bar
 
@@ -122,8 +122,8 @@ switches) and a small panel per subject, opened from the bar or the launcher.
 | Fill modes (cover, fit, centre, tile) | ✅ | `wallpaper_fill`, also in Settings |
 | Colours taken from the wallpaper | ✅ | `theme = wallpaper` or `accent = wallpaper`; worked out once per wallpaper |
 | Desktop clock widget (digital) | ✅ | position, font, size, format, date, colour, shadow |
-| Desktop clock: analog style, time zone, rotation, free placement | ⬜ | nine positions |
-| Desktop widgets: calendar, weather, media, volume, sysmon, visualizers, label, button, sticker | 🟡 | calendar and now-playing |
+| Desktop clock: analog style, time zone, rotation, free placement | 🟡 | an analog clock (`desk_analog`, a wavy-edged face), a stacked digital one; nine positions, no time zones or rotation |
+| Desktop widgets: calendar, weather, media, volume, sysmon, visualizers, label, button, sticker | 🟡 | calendar, now-playing (with the visualizer), an analog clock, processor/memory/disk rings; no weather, label, button or sticker |
 | Widget editor with drag, snap and resize | ⬜ | |
 | Overview backdrop | ⬜ | |
 

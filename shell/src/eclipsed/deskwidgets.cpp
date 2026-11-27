@@ -3,7 +3,10 @@
 #include <linux/input-event-codes.h>
 #include <unistd.h>
 
+#include <sys/statvfs.h>
+
 #include <algorithm>
+#include <cmath>
 #include <ctime>
 
 #include "config.hpp"
@@ -229,5 +232,134 @@ void DeskCalendar::draw(cairo_t* cr, int w, int h) {
         if (today) draw::fill_rounded(cr, cx + 3, cy + 2, CELL_W - 6, CELL_H - 4, 8, theme::lavender);
         draw::text_vcenter(cr, cx + (CELL_W - tw) / 2.0, cy + CELL_H / 2.0, s,
                            {today ? theme::font_bold : theme::font, today ? theme::crust : col >= 5 ? theme::peach : theme::text});
+    }
+}
+
+// ------------------------------------------------------------------ analog clock
+namespace {
+constexpr int ANALOG = 200; // px across
+}
+
+DeskAnalog::DeskAnalog(Client& c, Output* o) : m_output(o) {
+    LayerSurface::Config cfg;
+    place(cfg, config().desk_analog_position);
+    cfg.width          = ANALOG;
+    cfg.height         = ANALOG;
+    cfg.ns             = "eclipse-desk-analog";
+    cfg.output         = o;
+    cfg.click_through  = true;
+    m_surface          = std::make_unique<LayerSurface>(c, cfg);
+    m_surface->on_draw = [this](cairo_t* cr, int w, int h) { draw(cr, w, h); };
+    tick();
+}
+
+void DeskAnalog::tick() {
+    time_t t = time(nullptr);
+    tm     lt;
+    localtime_r(&t, &lt);
+    const int m = lt.tm_hour * 60 + lt.tm_min;
+    if (m == m_minute) return;
+    m_minute = m;
+    m_surface->request_redraw();
+}
+
+void DeskAnalog::draw(cairo_t* cr, int w, int h) {
+    const double cx = w / 2.0, cy = h / 2.0, R = std::min(w, h) / 2.0 - 8;
+    // the face: a circle whose edge rises and falls twelve times
+    cairo_new_path(cr);
+    for (int i = 0; i <= 360; i++) {
+        const double a = i * M_PI / 180, r = R - 5 + 5 * std::cos(12 * a);
+        if (i == 0) cairo_move_to(cr, cx + r * std::cos(a), cy + r * std::sin(a));
+        else cairo_line_to(cr, cx + r * std::cos(a), cy + r * std::sin(a));
+    }
+    cairo_close_path(cr);
+    draw::color(cr, theme::panel());
+    cairo_fill_preserve(cr);
+    draw::color(cr, theme::fade(theme::surface0, 0.9));
+    cairo_set_line_width(cr, 1);
+    cairo_stroke(cr);
+    // the hours: dots, the quarters a little larger and in the accent
+    for (int i = 0; i < 12; i++) {
+        const double a = i * M_PI / 6, r = R - 24;
+        cairo_arc(cr, cx + r * std::sin(a), cy - r * std::cos(a), i % 3 == 0 ? 3.5 : 2, 0, 2 * M_PI);
+        draw::color(cr, i % 3 == 0 ? theme::lavender : theme::fade(theme::overlay0, 0.8));
+        cairo_fill(cr);
+    }
+    time_t t = time(nullptr);
+    tm     lt;
+    localtime_r(&t, &lt);
+    auto hand = [&](double turns, double len, double width, const theme::Color& col) {
+        const double a = turns * 2 * M_PI;
+        cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
+        cairo_set_line_width(cr, width);
+        cairo_move_to(cr, cx - std::sin(a) * width, cy + std::cos(a) * width); // a little past the middle
+        cairo_line_to(cr, cx + std::sin(a) * len, cy - std::cos(a) * len);
+        draw::color(cr, col);
+        cairo_stroke(cr);
+    };
+    hand((lt.tm_hour % 12 + lt.tm_min / 60.0) / 12.0, R * 0.46, 10, theme::lavender);
+    hand(lt.tm_min / 60.0, R * 0.70, 6, theme::teal);
+    cairo_arc(cr, cx, cy, 6, 0, 2 * M_PI);
+    draw::color(cr, theme::peach);
+    cairo_fill(cr);
+    cairo_set_line_cap(cr, CAIRO_LINE_CAP_BUTT);
+}
+
+// ------------------------------------------------------------------ usage rings
+namespace {
+constexpr int USAGE_W = 300, USAGE_H = 128;
+
+int disk_percent() {
+    struct statvfs v{};
+    if (statvfs("/", &v) != 0 || v.f_blocks == 0) return -1;
+    return (int)std::lround(100.0 * (v.f_blocks - v.f_bavail) / v.f_blocks);
+}
+}
+
+DeskUsage::DeskUsage(Client& c, Output* o) : m_output(o) {
+    LayerSurface::Config cfg;
+    place(cfg, config().desk_usage_position);
+    cfg.width          = USAGE_W;
+    cfg.height         = USAGE_H;
+    cfg.ns             = "eclipse-desk-usage";
+    cfg.output         = o;
+    cfg.click_through  = true;
+    m_surface          = std::make_unique<LayerSurface>(c, cfg);
+    m_surface->on_draw = [this](cairo_t* cr, int w, int h) { draw(cr, w, h); };
+}
+
+void DeskUsage::update(int cpu, double mem_used, double mem_total) {
+    const int now[3] = {std::clamp(cpu, 0, 100), mem_total > 0 ? (int)std::lround(100 * mem_used / mem_total) : 0, disk_percent()};
+    if (std::equal(now, now + 3, m_pct)) return;
+    std::copy(now, now + 3, m_pct);
+    m_surface->request_redraw();
+}
+
+void DeskUsage::draw(cairo_t* cr, int w, int h) {
+    card(cr, w, h);
+    static const char* names[3] = {"Processor", "Memory", "Disk"};
+    const theme::Color colours[3] = {theme::peach, theme::mauve, theme::teal};
+    const double       r = 30, thick = 7, cy = 54;
+    for (int i = 0; i < 3; i++) {
+        const double cx  = w * (i + 0.5) / 3.0;
+        const int    pct = std::max(0, m_pct[i]);
+        cairo_new_path(cr);
+        cairo_set_line_width(cr, thick);
+        cairo_arc(cr, cx, cy, r, 0, 2 * M_PI); // the track
+        draw::color(cr, theme::surface1);
+        cairo_stroke(cr);
+        if (pct > 0) { // the level, from the top, clockwise, round-ended
+            cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
+            cairo_arc(cr, cx, cy, r, -M_PI / 2, -M_PI / 2 + 2 * M_PI * pct / 100.0);
+            draw::color(cr, pct >= 85 ? theme::red : colours[i]);
+            cairo_stroke(cr);
+            cairo_set_line_cap(cr, CAIRO_LINE_CAP_BUTT);
+        }
+        const std::string v = m_pct[i] < 0 ? "–" : std::to_string(pct) + "%";
+        int tw, th, nw, nh;
+        draw::measure(v, {theme::font_bold}, tw, th);
+        draw::text_vcenter(cr, std::round(cx - tw / 2.0), cy, v, {theme::font_bold, theme::text});
+        draw::measure(names[i], {theme::font}, nw, nh);
+        draw::text_vcenter(cr, std::round(cx - nw / 2.0), h - 18, names[i], {theme::font, theme::subtext});
     }
 }

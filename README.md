@@ -25,7 +25,7 @@ Where it stands today (ThinkPad X13 Gen 3, one 1920x1200 display, details [below
 | Start to first surface | 136 ms | 843 ms |
 
 Noctalia does far more than Eclipse does yet: of 148 capabilities listed in
-[docs/PARITY.md](docs/PARITY.md), Eclipse has 90, has part of 37, and lacks 16. The numbers
+[docs/PARITY.md](docs/PARITY.md), Eclipse has 90, has part of 38, and lacks 15. The numbers
 above compare the two shells as they are, not like for like.
 
 ## Features
@@ -80,8 +80,9 @@ above compare the two shells as they are, not like for like.
   screen, fitted, centred or tiled; a picker
   with thumbnails.
 - **Crash recovery**: if the shell ever crashes it is back a second later, and says so.
-- **Clock on the wallpaper**, coloured to suit the wallpaper under it; a now-playing card and a
-  month calendar can sit on the desktop too.
+- **Clock on the wallpaper**, coloured to suit the wallpaper under it, on one line or the hours
+  over the minutes; a now-playing card, a month calendar, an analog clock with a wavy edge and
+  processor/memory/disk rings can sit on the desktop too.
 - **Lock screen** held by the compositor (`ext-session-lock-v1`), authenticated by PAM: shows
   the keyboard layout, what's playing and the weather; Tab shows the password; shut down and
   restart buttons (two clicks); after an automatic lock, a key in the first 5 s unlocks.
@@ -333,6 +334,8 @@ ones:
 | `desk_media`, `desk_media_position` | `on`, `bottom-left` | now-playing card, shown while something plays |
 | `visualizer` | `on` | music bars (cava) on the `visualizer` widget and the card |
 | `desk_calendar`, `desk_calendar_position` | `off`, `top-right` | this month |
+| `desk_analog`, `desk_analog_position` | `off`, `right` | an analog clock with a wavy edge |
+| `desk_usage`, `desk_usage_position` | `off`, `bottom-right` | processor, memory and disk as rings |
 | `idle_lock`, `idle_screen_off` | `5`, `5.5` | minutes idle; `0` for never |
 | `idle_suspend` | `0` | never, unless you set minutes |
 | `lock_before_sleep` | `on` | |
@@ -525,8 +528,10 @@ Development paused after 0.2.0 (2026-11-15). In rough order of value, if it resu
   2.75 MB, steadily (0.73 MB, levelling off, on 2026-11-15). Each kind of event alone is
   flat; a trace puts all of it in cairo's and pixman's glyph images (shapes of characters,
   sizes that fit the desktop clock's large digits), not in allocations of Eclipse's own.
-  Not settled yet whether today's code or the font libraries updated since (fontconfig on
-  2026-11-20, harfbuzz on 2026-11-27) cause it: `bench/results/2026-11-27-eclipse-soak.txt`.
+  Mostly the libraries: 0.2.0, which passed on 2026-11-15, fails the same test today (1.5 MB,
+  heap +1.9 MB; `bench/results/2026-11-27-eclipse-0.2.0-soak.txt`) since fontconfig (11-20) and
+  harfbuzz (11-27) were updated. Today's build grew 2.75 MB (heap +2.5 MB), within run-to-run
+  variation of that, but not shown to be equal.
 
 - Many things can only be tried by a person at the computer; run `eclipse-checklist` to go
   through them (about 10 minutes) and keep the answers.

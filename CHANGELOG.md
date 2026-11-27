@@ -94,6 +94,11 @@ and versions follow [semantic versioning](https://semver.org/). Every number und
   any number to a line (`Item::tile_cols`), show a level (`Item::meter`), and without a
   subtitle are drawn small: the icon over the name.
 
+- **Desktop widgets:** an analog clock with a wavy edge and hands in the accent colours
+  (`desk_analog`, redrawn once a minute), and processor, memory and disk as three rings
+  (`desk_usage`, from the readings eclipsed already takes, redrawn only when a figure moves by
+  a whole percent). Both in Settings under "On the desktop", each with a position.
+
 ### Changed
 
 - The Wi-Fi password line is now the same "type a value" line that Settings uses

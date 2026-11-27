@@ -1,0 +1,15 @@
+soak: 600 rounds (test compositor on wayland-2)
+dbus-daemon[197151]: [session uid=1000 pid=197151 pidfd=5] Activating service name='ca.desrt.dconf' requested by ':1.0' (uid=1000 pid=197162 comm="Hyprland --config /tmp/tmp.rb2nWKohW3/hypr.lua")
+dbus-daemon[197151]: [session uid=1000 pid=197151 pidfd=5] Successfully activated service 'ca.desrt.dconf'
+  after warm-up: 13359 kB PSS, 29 open files; heap in use 5680 kB, free but kept 899 kB, from the system 7812 kB
+  round 100: 13804 kB PSS, 28 open files; heap in use 5692 kB, free but kept 887 kB, from the system 7812 kB
+  round 200: 13968 kB PSS, 28 open files; heap in use 5865 kB, free but kept 998 kB, from the system 8096 kB
+  round 300: 14288 kB PSS, 28 open files; heap in use 6162 kB, free but kept 1049 kB, from the system 8444 kB
+  round 400: 14864 kB PSS, 28 open files; heap in use 6750 kB, free but kept 961 kB, from the system 8944 kB
+  round 500: 15170 kB PSS, 28 open files; heap in use 7051 kB, free but kept 944 kB, from the system 9228 kB
+  round 600: 15225 kB PSS, 28 open files; heap in use 7605 kB, free but kept 1078 kB, from the system 9916 kB
+  at the end:    14904 kB PSS, 29 open files  (growth 1545 kB over 600 rounds); heap in use 7604 kB, free but kept 1079 kB, from the system 9916 kB
+  [32mok[0m    eclipsed survived
+  [32mok[0m    open files back where they were (29 -> 29)
+  [31mFAIL[0m  memory didn't keep growing (1545 kB over 600 rounds; limit 1024)
+1 failed

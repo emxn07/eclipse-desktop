@@ -49,10 +49,15 @@ settings() { L --settings > /dev/null 2>&1 & local lp=$!; keys up up up up up "$
 val() { sed -n "s/^$1 *= *//p" "$conf" | tail -1; }
 
 # Selectable rows, from the top, with an empty eclipse.conf and no notification history
-NOTIFY_ANOTHER=10   # Notifications: "Another app…" (no apps yet)
-LOCK_GRACE=20       # When you're away: unlock without a password
-TOWN=25             # Weather: Town
-CAL_ADD=27          # Calendars: Add a calendar (none yet)
+WALL_DIR=1          # Look: Wallpaper folder
+NOTIFY_ANOTHER=11   # Notifications: "Another app…" (no apps yet)
+LOCK_GRACE=21       # When you're away: unlock without a password
+TOWN=26             # Weather: Town
+CAL_ADD=28          # Calendars: Add a calendar (none yet)
+# From the bottom (Down past the end stays on the last row): Edit keybinds, Edit the settings
+# file, Keyboard shortcuts, then Apps: Claude starts in, System monitor, Text editor, Terminal
+END=200
+TERMINAL_UP=6
 
 echo "settings panel (test compositor on $sock)"
 
@@ -123,6 +128,36 @@ check "the clock up to the end of the left; the middle stays empty" \
       '[ "$(val bar_left)" = "logo search claude wallpaper workspaces taskbar title clock" ] && grep -q "^bar_center *= *$" "$conf"'
 settings $(downs $CLOCK) shift+down
 check "  and down into the empty middle" '[ "$(val bar_center)" = clock ] && [ "$(val bar_left | wc -w)" = 7 ]'
+
+settings $(downs $WALL_DIR) enter /x enter
+check "the wallpaper folder ($(val wallpaper_dir))" '[ "$(val wallpaper_dir)" = "~/Pictures/Wallpapers/x" ]'
+settings $(downs $WALL_DIR) enter ctrl+u enter
+check "  emptied: back to the usual one" '! grep -q "^wallpaper_dir" "$conf"'
+
+settings $(downs $END) up up up up up up enter ctrl+u kitty enter
+check "the terminal ($(val terminal))" '[ "$(val terminal)" = kitty ]'
+settings $(downs $END) up up up up up up enter ctrl+u enter
+check "  emptied: back to the usual one" '! grep -q "^terminal" "$conf"'
+
+# A second screen (headless, in the test compositor): the Screens rows appear above
+# "Your own widgets": Bar on A, A has its own, Bar on B, B has its own
+HYPRLAND_INSTANCE_SIGNATURE="$sig" hyprctl output create headless > /dev/null
+sleep 1
+mapfile -t mons < <(HYPRLAND_INSTANCE_SIGNATURE="$sig" hyprctl -j monitors | python3 -c 'import json,sys; [print(m["name"]) for m in json.load(sys.stdin)]')
+second="${mons[1]:-}"
+if [ -z "$second" ]; then bad "a second screen in the test compositor"; else
+    OWN2=$((CAL_ADD + 4))
+    ARRANGE=$((CAL_ADD + 6))  # after "Add a widget": which bar is being arranged
+    settings $(downs $OWN2) enter
+    check "$second gets widgets of its own, copied from the shared bar" \
+          '[ "$(val "bar_left\.$second")" = "$(val bar_left)" ] && grep -q "^bar_right\.$second" "$conf"'
+    # Arranging: shared -> the second screen's; Down skips the hint and heading to its first widget
+    settings $(downs $ARRANGE) enter down shift+down
+    check "  Shift + Down moves a widget on that screen only ($(val "bar_left\.$second" | cut -d" " -f1-3)...)" \
+          '[ "$(val "bar_left\.$second" | cut -d" " -f1-2)" = "search logo" ] && [ "$(val bar_left | cut -d" " -f1-2)" = "logo search" ]'
+    settings $(downs $OWN2) enter
+    check "  switched off: its lines go" '! grep -q "^bar_[a-z]*\.$second" "$conf"'
+fi
 
 [ "$fails" -eq 0 ] && echo "all passed" || echo "$fails failed"
 exit "$fails"

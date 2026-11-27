@@ -1336,55 +1336,71 @@ std::string join(const std::vector<std::string>& v) {
     return s;
 }
 
-bool widget_shown(const std::string& id) {
-    auto& c = config();
-    for (auto* side : {&c.bar_left, &c.bar_center, &c.bar_right}) {
-        auto w = words(*side);
-        if (std::find(w.begin(), w.end(), id) != w.end()) return true;
+// The three sides of a bar as settings: the shared bar (screen "") or one screen's own
+// (`bar_left.HDMI-A-1` ...). A screen without its own lists shows the shared ones.
+struct BarSides {
+    std::string              key[3];
+    std::vector<std::string> w[3];
+};
+BarSides bar_sides(const std::string& screen) {
+    static const char* side[3] = {"left", "center", "right"};
+    BarSides           b;
+    for (int s = 0; s < 3; s++) {
+        b.key[s] = std::string("bar_") + side[s] + (screen.empty() ? "" : "." + screen);
+        b.w[s]   = words(config().bar_widgets(side[s], screen));
     }
+    return b;
+}
+
+// Has this screen its own widget lists?
+bool own_widgets(const std::string& screen) {
+    auto& on = config().bar_on;
+    return on.count("left." + screen) || on.count("center." + screen) || on.count("right." + screen);
+}
+
+bool widget_shown(const std::string& id, const std::string& screen = "") {
+    auto b = bar_sides(screen);
+    for (auto& w : b.w)
+        if (std::find(w.begin(), w.end(), id) != w.end()) return true;
     return false;
 }
 
 // Show or hide a widget, keeping the order you have. A widget that comes back goes to
 // its usual side, next to the widgets it normally sits beside.
-void set_widget(const std::string& id, bool show) {
-    auto&       c = config();
-    Config      d;
-    const char* keys[3]  = {"bar_left", "bar_center", "bar_right"};
-    std::string* cur[3]  = {&c.bar_left, &c.bar_center, &c.bar_right};
+void set_widget(const std::string& id, bool show, const std::string& screen = "") {
+    Config   d;
+    BarSides b       = bar_sides(screen);
     std::string* defs[3] = {&d.bar_left, &d.bar_center, &d.bar_right};
     if (!show) {
         for (int s = 0; s < 3; s++) {
-            auto w = words(*cur[s]);
-            auto it = std::find(w.begin(), w.end(), id);
-            if (it != w.end()) { w.erase(it); config_set(keys[s], join(w)); }
+            auto it = std::find(b.w[s].begin(), b.w[s].end(), id);
+            if (it != b.w[s].end()) { b.w[s].erase(it); config_set(b.key[s], join(b.w[s])); }
         }
         return;
     }
-    if (widget_shown(id)) return;
+    if (widget_shown(id, screen)) return;
     int side = 2;
     for (int s = 0; s < 3; s++) {
         auto w = words(*defs[s]);
         if (std::find(w.begin(), w.end(), id) != w.end()) side = s;
     }
-    auto def = words(*defs[side]);
-    auto w   = words(*cur[side]);
-    auto pos = std::find(def.begin(), def.end(), id);
+    auto  def = words(*defs[side]);
+    auto& w   = b.w[side];
+    auto  pos = std::find(def.begin(), def.end(), id);
     size_t at = 0; // after the nearest widget that normally comes before it
     for (auto it = def.begin(); it != pos; ++it) {
         auto f = std::find(w.begin(), w.end(), *it);
         if (f != w.end()) at = f - w.begin() + 1;
     }
     w.insert(w.begin() + std::min(at, w.size()), id);
-    config_set(keys[side], join(w));
+    config_set(b.key[side], join(w));
 }
 
 // Move a widget one place along the bar as you read it, left to right: through the left side,
 // the middle, then the right side. Past the end of a side it goes on to the next one.
-void move_widget(const std::string& id, int d) {
-    auto&                    c       = config();
-    const char*              keys[3] = {"bar_left", "bar_center", "bar_right"};
-    std::vector<std::string> w[3]    = {words(c.bar_left), words(c.bar_center), words(c.bar_right)};
+void move_widget(const std::string& id, int d, const std::string& screen = "") {
+    BarSides b = bar_sides(screen);
+    auto&    w = b.w;
     int    s = -1;
     size_t i = 0;
     for (int k = 0; k < 3 && s < 0; k++)
@@ -1401,8 +1417,8 @@ void move_widget(const std::string& id, int d) {
         if (d > 0) w[to].insert(w[to].begin(), id);
         else w[to].push_back(id);
     }
-    config_set(keys[s], join(w[s])); // an empty side stays empty (not back to its default)
-    if (to != s) config_set(keys[to], join(w[to]));
+    config_set(b.key[s], join(w[s])); // an empty side stays empty (not back to its default)
+    if (to != s) config_set(b.key[to], join(w[to]));
 }
 
 std::vector<Item> settings_items(Panel& p) {
@@ -1422,6 +1438,30 @@ std::vector<Item> settings_items(Panel& p) {
     items.push_back(header("Look"));
     items.push_back(action("Wallpaper", "Pick a picture for the desktop", icon::images, theme::blue,
                            [&p] { p.switch_to(Mode::Wallpaper); return true; }));
+    {
+        std::error_code ec;
+        const bool      there = fs::is_directory(expand_home(c.wallpaper_dir), ec);
+        items.push_back(action("Wallpaper folder: " + c.wallpaper_dir,
+                               there ? "What the picker shows · Enter to change" : "This folder doesn't exist · Enter to change",
+                               icon::images, there ? theme::blue : theme::yellow, [&p, &c] {
+                                   Ask a;
+                                   a.prompt      = "A folder, e.g. ~/Pictures/Wallpapers";
+                                   a.hint        = "The wallpaper picker shows the pictures in it";
+                                   a.icon        = icon::images;
+                                   a.allow_empty = true; // back to the usual one
+                                   a.done        = [&p](const std::string& dir) {
+                                       std::string d = dir;
+                                       while (d.size() > 1 && d.back() == '/') d.pop_back();
+                                       if (d.empty()) config_unset("wallpaper_dir");
+                                       else config_set("wallpaper_dir", d);
+                                       config().load();
+                                       p.rebuild();
+                                       return true;
+                                   };
+                                   p.ask_for(std::move(a), c.wallpaper_dir);
+                                   return true;
+                               }));
+    }
 
     items.push_back(action("Theme: " + c.theme, "Enter for the next one", icon::palette, theme::lavender, [&p] {
         auto   all = theme::names();
@@ -1696,19 +1736,30 @@ apps.begin(), apps.end(), [&](const std::string& a, const std::string& b) {
                                [cycle, &c] { return cycle("calendar_remind", {"0", "5", "10", "15", "30", "60"}, std::to_string(c.calendar_remind)); }));
 
     // ---- screens: only worth showing with more than one
-    {
-        std::vector<std::string> screens;
-        try {
-            for (auto& m : nlohmann::json::parse(hypr_request("j/monitors"))) screens.push_back(m.value("name", ""));
-        } catch (...) {
-        }
-        if (screens.size() > 1) {
-            items.push_back(header("Screens"));
-            for (auto& s : screens) {
-                if (s.empty()) continue;
-                items.push_back(toggle("Bar on " + s, "", icon::monitor, c.bar_shown_on(s),
-                                       [save, s](bool v) { save("bar." + s, v ? "" : "off"); }));
-            }
+    std::vector<std::string> screens;
+    try {
+        for (auto& m : nlohmann::json::parse(hypr_request("j/monitors")))
+            if (!m.value("name", "").empty()) screens.push_back(m.value("name", ""));
+    } catch (...) {
+    }
+    if (screens.size() > 1) {
+        items.push_back(header("Screens"));
+        for (auto& s : screens) {
+            items.push_back(toggle("Bar on " + s, "", icon::monitor, c.bar_shown_on(s),
+                                   [save, s](bool v) { save("bar." + s, v ? "" : "off"); }));
+            if (!c.bar_shown_on(s)) continue;
+            items.push_back(toggle("  " + s + " has widgets of its own", "Arrange them under \"Show on the bar\"", icon::dock_top,
+                                   own_widgets(s), [&p, s](bool v) {
+                                       static const char* side[3] = {"left", "center", "right"};
+                                       for (int k = 0; k < 3; k++) {
+                                           const std::string key = std::string("bar_") + side[k] + "." + s;
+                                           if (v) config_set(key, config().bar_widgets(side[k], "")); // start from the shared bar
+                                           else config_unset(key);
+                                       }
+                                       p.bar_screen = v ? s : ""; // arrange the one just made
+                                       config().load();
+                                       p.rebuild();
+                                   }));
         }
     }
 
@@ -1771,28 +1822,44 @@ apps.begin(), apps.end(), [&](const std::string& a, const std::string& b) {
         if (id.rfind("custom.", 0) == 0) return id.substr(7) + " (your own)";
         return id; // a widget this list doesn't know by name
     };
-    auto widget_row = [&p](const std::string& id, const std::string& label) {
-        Item row = toggle(label, "", icon::dock_top, widget_shown(id), [&p, id](bool v) {
-            set_widget(id, v);
+    // which bar: the shared one, or a screen's own (only offered when a screen has its own)
+    std::vector<std::string> own;
+    for (auto& s : screens)
+        if (own_widgets(s)) own.push_back(s);
+    if (std::find(own.begin(), own.end(), p.bar_screen) == own.end()) p.bar_screen.clear();
+    const std::string screen = p.bar_screen;
+    auto widget_row = [&p, screen](const std::string& id, const std::string& label) {
+        Item row = toggle(label, "", icon::dock_top, widget_shown(id, screen), [&p, id, screen](bool v) {
+            set_widget(id, v, screen);
             config().load();
             p.rebuild();
         });
-        if (widget_shown(id))
-            row.shift_move = [&p, id](int d) {
-                move_widget(id, d);
+        if (widget_shown(id, screen))
+            row.shift_move = [&p, id, screen](int d) {
+                move_widget(id, d, screen);
                 config().load();
                 p.rebuild();
             };
         return row;
     };
-    items.push_back(header("Bar: left"));
+    items.push_back(header("Show on the bar"));
+    if (!own.empty())
+        items.push_back(action(screen.empty() ? "Arranging: the shared bar" : "Arranging: " + screen + "'s own bar",
+                               own.size() == screens.size() ? "Every screen has its own · Enter for the next"
+                                                            : "Screens without their own use the shared one · Enter for the next",
+                               icon::monitor, theme::blue, [&p, own] {
+                                   auto it     = std::find(own.begin(), own.end(), p.bar_screen);
+                                   p.bar_screen = p.bar_screen.empty() ? own[0] : it + 1 == own.end() ? "" : *(it + 1);
+                                   p.rebuild();
+                                   return true;
+                               }));
     items.push_back(info("Shift + Up or Down moves the selected widget", "", icon::info));
-    const std::string* sides[3] = {&c.bar_left, &c.bar_center, &c.bar_right};
+    const BarSides     sides    = bar_sides(screen);
     const char*        names[3] = {"Bar: left", "Bar: middle", "Bar: right"};
     std::set<std::string> shown;
     for (int s = 0; s < 3; s++) {
-        if (s > 0) items.push_back(header(names[s]));
-        auto w = words(*sides[s]);
+        items.push_back(header(names[s]));
+        const auto& w = sides.w[s];
         if (w.empty()) items.push_back(info("nothing here", "", nullptr, theme::overlay0));
         for (auto& id : w)
             if (shown.insert(id).second) items.push_back(widget_row(id, label_of(id)));
@@ -1860,10 +1927,47 @@ apps.begin(), apps.end(), [&](const std::string& a, const std::string& b) {
         p.rebuild();
     }));
 
+    // ---- which apps things open
+    items.push_back(header("Apps"));
+    {
+        // a setting holding a command; empty goes back to the default
+        auto app_row = [&p](const char* key, const std::string& label, const std::string& now, const std::string& sub,
+                            const std::string& prompt, const char* ic) {
+            return action(label + ": " + now, sub + " · Enter to change", ic, theme::blue, [&p, key = std::string(key), now, prompt, ic] {
+                Ask a;
+                a.prompt      = prompt;
+                a.hint        = "Enter with nothing typed goes back to the usual one";
+                a.icon        = ic;
+                a.allow_empty = true;
+                a.done        = [&p, key](const std::string& v) {
+                    if (v.empty()) config_unset(key);
+                    else config_set(key, v);
+                    config().load();
+                    p.rebuild();
+                    return true;
+                };
+                p.ask_for(std::move(a), now);
+                return true;
+            });
+        };
+        std::string installed;
+        for (const char* t : {"foot", "kitty", "alacritty", "ghostty", "wezterm", "konsole", "gnome-terminal", "xfce4-terminal"})
+            if (util::on_path(t)) installed += (installed.empty() ? "" : ", ") + std::string(t);
+        items.push_back(app_row("terminal", "Terminal", c.terminal, installed.empty() ? "for terminal apps" : "installed: " + installed,
+                                "A terminal that takes a command after it, e.g. kitty", icon::app));
+        items.push_back(app_row("editor", "Text editor", c.editor, "for the settings file and Hyprland's", "e.g. code, or foot nvim",
+                                icon::file_edit));
+        items.push_back(app_row("system_monitor", "System monitor", c.system_mon, "the CPU and memory widgets' right-click",
+                                "e.g. foot --app-id eclipse-float btop", icon::gauge));
+        const std::string folder = c.claude_folder.empty() ? "~/Projects" : c.claude_folder;
+        items.push_back(app_row("claude_folder", "Claude starts in", folder, "the folder Claude Code opens in", "A folder, e.g. ~/Projects",
+                                icon::claude));
+    }
+
     items.push_back(header("Help and more"));
     items.push_back(action("Keyboard shortcuts", "Every key combination", icon::keyboard, theme::blue,
                            [&p] { p.switch_to(Mode::Keys); return true; }));
-    items.push_back(command("Edit the settings file", "Everything above, plus which apps things open", icon::file_edit,
+    items.push_back(command("Edit the settings file", "Everything above, and the rarer ones (colours, commands...)", icon::file_edit,
                             theme::subtext, c.editor + " " + shell_quote(Config::path())));
     items.push_back(command("Edit keybinds and Hyprland", "~/.config/hypr", icon::pencil, theme::subtext,
                             c.editor + " " + shell_quote(util::home() + "/.config/hypr")));

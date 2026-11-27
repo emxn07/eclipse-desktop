@@ -24,6 +24,12 @@ and versions follow [semantic versioning](https://semver.org/). Every number und
     then the ones not on it); Shift + Up / Down moves the selected one, on into the next part
     of the bar past the end of one (the window title skips the middle, where it can't shrink).
     Weather, the recording indicator and Caps Lock are in the list too.
+  - **A screen's own widgets:** with two or more screens, switch on "has widgets of its own"
+    for one (it starts as a copy of the shared bar), then "Arranging" chooses which bar the
+    list above shows and changes.
+  - **Wallpaper folder** (what the picker shows; a folder that doesn't exist is marked).
+  - **Apps:** the terminal (listing the ones installed), the text editor, the system monitor,
+    and the folder Claude starts in. Emptying one goes back to the usual.
 - Ctrl + V pastes into any input line (search, a Wi-Fi password, a setting). Long text shows
   its end, where you type, instead of its start.
 

@@ -91,6 +91,7 @@ struct Panel {
     std::string output;       // the screen we were opened on (--output), if we know
     Ask         ask;          // typing one value instead of searching (see ask_for)
     int         cal_offset = 0; // Calendar: months away from this one
+    std::string bar_screen;     // Settings: whose bar "Show on the bar" arranges ("": the shared one)
     std::string menu_service, menu_path; // TrayMenu: whose menu (bus name, object)
     std::vector<int> menu_stack;         // TrayMenu: the submenus we have walked into
     Status      status;

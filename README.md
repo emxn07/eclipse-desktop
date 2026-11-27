@@ -344,8 +344,9 @@ ones:
 
 Settings (SUPER + K) changes nearly all of them for you, including the weather town, calendar
 addresses, notification rules and your own widgets (Ctrl + V pastes an address). Still only in
-this file: per-screen widget lists, the wallpaper folder and which apps things open. Under
-"Show on the bar", Shift + Up / Down moves a widget along the bar. Keyboard layout, browser and editor
+this file: the rarer ones (exact colours, the commands for Wi-Fi, Bluetooth and sound
+settings, idle times other than the usual steps). Under "Show on the bar", Shift + Up / Down
+moves a widget along the bar. Keyboard layout, browser and editor
 are in `~/.config/eclipse/user.lua`; monitors in `~/.config/eclipse/hyprland.lua`. Updates
 never overwrite files in `~/.config/eclipse`.
 
@@ -481,9 +482,9 @@ bench/bench.py startup eclipsed -- eclipsed      # with eclipsed stopped
 
 Development paused after 0.2.0 (2026-11-15). In rough order of value, if it resumes:
 
-1. **Settings for everything.** Mostly done after 0.2.0 (weather, calendars, notification
-   rules and position, lock screen, a bar per screen, your own widgets, the order of widgets).
-   Left: per-screen widget lists, the wallpaper folder, which apps things open.
+1. ~~**Settings for everything.**~~ Done after 0.2.0: weather, calendars, notification
+   rules and position, lock screen, a bar and widgets per screen, your own widgets, the order
+   of widgets, the wallpaper folder, which apps things open.
 2. **Eye candy.** Blur behind the bar and panels (Hyprland layer rules: no cost to the
    shell); panels, popups and notifications that slide or fade (cost only while moving);
    shadows; wallpaper transitions.

@@ -38,6 +38,12 @@ and versions follow [semantic versioning](https://semver.org/). Every number und
   tile are drawn one picture pixel per screen pixel, whatever the scale. Test:
   `wallpaper-test.sh` reads the colours back from screenshots.
 
+- **Bar height** (`bar_height`, 24 to 56) and **auto-hide** (`bar_autohide`): the bar waits as
+  an invisible one-pixel strip along its edge, comes out over the windows when the pointer
+  touches it, and goes back 0.6 s after the pointer leaves (unless it comes straight back).
+  Both are in Settings under Look. Tested in `bar-test.sh` (sizes, reserved space, pointer in
+  and out).
+
 ### Changed
 
 - The Wi-Fi password line is now the same "type a value" line that Settings uses

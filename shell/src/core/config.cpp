@@ -1,5 +1,6 @@
 #include "config.hpp"
 
+#include <algorithm>
 #include <cstdio>
 #include <ctime>
 #include <fstream>
@@ -53,7 +54,9 @@ void mark_lock_verified() {
 
 BarGeometry bar_geometry() {
     BarGeometry g;
-    g.bottom = config().bar_position == "bottom";
+    g.bottom   = config().bar_position == "bottom";
+    g.autohide = config().bar_autohide == "on";
+    g.height   = std::clamp(config().bar_height, 24, 56);
     if (config().bar_style == "full") g.edge = 0, g.side = 0, g.radius = 0;
     return g;
 }
@@ -94,7 +97,7 @@ void Config::load() {
         {"bluetooth", &bluetooth},     {"audio", &audio},
         {"power_menu", &power_menu},   {"clock_format", &clock_format}, {"wallpaper", &wallpaper},
         {"wallpaper_dir", &wallpaper_dir}, {"wallpaper_fill", &wallpaper_fill}, {"bar_left", &bar_left},  {"bar_center", &bar_center},
-        {"bar_right", &bar_right},        {"bar_position", &bar_position}, {"bar_style", &bar_style}, {"weather_location", &weather_location}, {"notify_position", &notify_position}, {"lock_info", &lock_info}, {"weather_units", &weather_units},        {"volume_sound", &volume_sound},
+        {"bar_right", &bar_right},        {"bar_position", &bar_position}, {"bar_style", &bar_style}, {"bar_autohide", &bar_autohide}, {"weather_location", &weather_location}, {"notify_position", &notify_position}, {"lock_info", &lock_info}, {"weather_units", &weather_units},        {"volume_sound", &volume_sound},
         {"icon_theme", &icon_theme},      {"desk_clock", &desk_clock},
         {"launcher_standby", &launcher_standby},
         {"theme", &theme},                {"theme_mode", &theme_mode},
@@ -110,7 +113,7 @@ void Config::load() {
         {"desk_calendar", &desk_calendar}, {"desk_calendar_position", &desk_calendar_position},
     };
     std::map<std::string, int*> numbers = {
-        {"persistent_workspaces", &persistent_workspaces},
+        {"persistent_workspaces", &persistent_workspaces}, {"bar_height", &bar_height},
         {"notify_timeout_ms", &notify_timeout_ms},
         {"lock_grace", &lock_grace},
         {"calendar_remind", &calendar_remind},

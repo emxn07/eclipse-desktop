@@ -17,7 +17,7 @@ real_runtime="$XDG_RUNTIME_DIR"
 printf 'hl.config({ misc = { disable_hyprland_logo = true, disable_splash_rendering = true }, animations = { enabled = false }, xwayland = { enabled = false } })\n' > "$work/hypr.lua"
 before_inst="$(ls "$real_runtime/hypr" 2>/dev/null)"
 before_sock="$(ls "$real_runtime" | grep -E '^wayland-[0-9]+$')"
-timeout 120 Hyprland --config "$work/hypr.lua" > "$work/hypr.log" 2>&1 &
+timeout 300 Hyprland --config "$work/hypr.lua" > "$work/hypr.log" 2>&1 &
 hypr_pid=$!
 cleanup() { kill "$hypr_pid" 2>/dev/null; rm -rf "$work" "$real_runtime/ecl-st"; }
 trap cleanup EXIT
@@ -38,9 +38,11 @@ L() { env XDG_RUNTIME_DIR="$real_runtime/ecl-st" XDG_CONFIG_HOME="$work/config" 
           WAYLAND_DISPLAY="$real_runtime/$sock" HYPRLAND_INSTANCE_SIGNATURE="$sig" "$build/eclipse-launch" "$@"; }
 keys() { sleep 1.5; WAYLAND_DISPLAY="$real_runtime/$sock" "$build/tests/typekeys" "$@"; }
 downs() { local n="$1" s=""; for _ in $(seq "$n"); do s="$s down"; done; echo $s; }
+ups()   { local n="$1" s=""; for _ in $(seq "$n"); do s="$s up"; done; echo $s; }
 # open Settings, press the keys, close it. The test compositor's pointer rests over the panel
-# and hovering selects a row, so start with Up to the top.
-settings() { L --settings > /dev/null 2>&1 & local lp=$!; keys up up up up up "$@" escape; sleep 0.5
+# and hovering selects the row under it (which row depends on how big the test compositor's
+# window is on your screen), so start with plenty of Up to reach the top.
+settings() { L --settings > /dev/null 2>&1 & local lp=$!; keys $(ups 40) "$@" escape; sleep 0.5
               # still open (a step went wrong): close it by its pid file. $lp is the subshell
               # around it, and an orphaned panel would make the next open close both.
               local pf="$real_runtime/ecl-st/eclipse-launch.pid"
@@ -51,10 +53,12 @@ val() { sed -n "s/^$1 *= *//p" "$conf" | tail -1; }
 # Selectable rows, from the top, with an empty eclipse.conf and no notification history
 WALL_DIR=1          # Look: Wallpaper folder (then Wallpaper fill)
 WALL_FILL=2
-NOTIFY_ANOTHER=12   # Notifications: "Another app…" (no apps yet)
-LOCK_GRACE=22       # When you're away: unlock without a password
-TOWN=27             # Weather: Town
-CAL_ADD=29          # Calendars: Add a calendar (none yet)
+AUTOHIDE=8          # Look: Hide the bar (then Bar height)
+BAR_HEIGHT=9
+NOTIFY_ANOTHER=14   # Notifications: "Another app…" (no apps yet)
+LOCK_GRACE=24       # When you're away: unlock without a password
+TOWN=29             # Weather: Town
+CAL_ADD=31          # Calendars: Add a calendar (none yet)
 # From the bottom (Down past the end stays on the last row): Edit keybinds, Edit the settings
 # file, Keyboard shortcuts, then Apps: Claude starts in, System monitor, Text editor, Terminal
 END=200
@@ -134,6 +138,11 @@ settings $(downs $WALL_DIR) enter /x enter
 check "the wallpaper folder ($(val wallpaper_dir))" '[ "$(val wallpaper_dir)" = "~/Pictures/Wallpapers/x" ]'
 settings $(downs $WALL_DIR) enter ctrl+u enter
 check "  emptied: back to the usual one" '! grep -q "^wallpaper_dir" "$conf"'
+
+settings $(downs $AUTOHIDE) enter
+check "hide the bar: on" '[ "$(val bar_autohide)" = on ]'
+settings $(downs $BAR_HEIGHT) enter
+check "bar height: 34 -> 38" '[ "$(val bar_height)" = 38 ]'
 
 settings $(downs $WALL_FILL) enter enter
 check "wallpaper fill: cover -> fit -> center ($(val wallpaper_fill))" '[ "$(val wallpaper_fill)" = center ]'

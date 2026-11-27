@@ -40,6 +40,8 @@ struct Config {
     std::string bar_center   = "clock";
     std::string bar_position = "top";       // top or bottom
     std::string bar_style    = "floating";  // floating (a rounded strip with a gap round it) or full (edge to edge)
+    int         bar_height   = 34;          // logical px, 24 to 56
+    std::string bar_autohide = "off";       // on: hidden until the pointer touches its screen edge, then over windows
     std::string bar_right    = "privacy lock_keys media visualizer tray notifications clipboard network bluetooth volume brightness battery awake cpu memory power";
     // One screen's own bar: `bar_left.HDMI-A-1 = ...` (likewise bar_center., bar_right.) replaces
     // that side on that screen; `bar.HDMI-A-1 = off` leaves the screen without a bar.
@@ -145,6 +147,7 @@ void open_claude(const std::string& prompt = "");
 // Where the bar is, for everything that has to fit around it (panels, tooltips, the desktop clock).
 struct BarGeometry {
     bool   bottom = false; // on the bottom edge instead of the top
+    bool   autohide = false; // shown only while the pointer is on it (it then reserves no space)
     int    height = 34;
     int    edge   = 8;     // gap between the bar and its screen edge
     int    side   = 12;    // gap at its two ends

@@ -80,12 +80,18 @@ Bar::Bar(Client& c, Output* o, BarState& st) : m_client(c), m_output(o), m_state
     const auto g     = bar_geometry();
     cfg.anchor       = (g.bottom ? ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM : ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP) |
                  ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT | ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT;
-    cfg.height       = HEIGHT;
-    cfg.exclusive    = HEIGHT;
+    cfg.height       = g.height;
+    cfg.exclusive    = g.height;
     cfg.margin_top    = g.bottom ? 0 : g.edge;
     cfg.margin_bottom = g.bottom ? g.edge : 0;
     cfg.margin_left  = g.side;
     cfg.margin_right = g.side;
+    m_autohide = m_tucked = g.autohide;
+    if (m_autohide) { // start as the strip along the edge, reserving nothing
+        cfg.height    = 1;
+        cfg.exclusive = 0;
+        cfg.margin_top = cfg.margin_bottom = cfg.margin_left = cfg.margin_right = 0;
+    }
     cfg.ns           = "eclipse-bar";
     cfg.paced        = true; // the visualizer: never more frames than the screen shows
     cfg.output       = o;
@@ -93,6 +99,11 @@ Bar::Bar(Client& c, Output* o, BarState& st) : m_client(c), m_output(o), m_state
 
     m_surface->on_draw   = [this](cairo_t* cr, int w, int h) { draw(cr, w, h); };
     m_surface->on_motion = [this](double x, double) {
+        m_inside = true;
+        if (m_tucked) { // touched the edge: out it comes
+            peek();
+            return;
+        }
         const Piece* before = at(m_hover_x);
         m_hover_x           = x;
         const Piece* now    = at(x);
@@ -102,9 +113,11 @@ Bar::Bar(Client& c, Output* o, BarState& st) : m_client(c), m_output(o), m_state
         }
     };
     m_surface->on_leave = [this] {
+        m_inside = false;
         if (m_state.tooltip) m_state.tooltip(m_output, 0, "");
         m_hover_x = -1;
         m_surface->request_redraw();
+        if (m_autohide && !m_tucked && m_state.autohide_soon) m_state.autohide_soon();
     };
     // Visualizer frames come thirty times a second: send only that small patch, not the bar
     m_surface->damage_hint = [this](int, int h, double& x, double& y, double& dw, double& dh) {
@@ -118,6 +131,27 @@ Bar::Bar(Client& c, Output* o, BarState& st) : m_client(c), m_output(o), m_state
         click(b, x);
     };
     m_surface->on_scroll = [this](int dir, double x, double) { scroll(dir, x); };
+}
+
+// bar_autohide. Out: the bar's full size, plus the gap between it and the screen edge (drawn
+// clear), so a pointer resting against the edge is still on it.
+void Bar::peek() {
+    if (!m_tucked) return;
+    const auto g = bar_geometry();
+    m_tucked     = false;
+    m_surface->set_margins(0, g.side, 0, g.side);
+    m_surface->set_size(0, g.edge + g.height);
+    redraw();
+}
+
+void Bar::tuck() {
+    if (!m_autohide || m_tucked || m_inside) return;
+    m_tucked = true;
+    if (m_state.tooltip) m_state.tooltip(m_output, 0, "");
+    m_pieces.clear();
+    m_surface->set_margins(0, 0, 0, 0);
+    m_surface->set_size(0, 1);
+    redraw();
 }
 
 const Bar::Piece* Bar::at(double x) const {
@@ -503,6 +537,15 @@ void Bar::redraw_visualizer() {
 }
 
 void Bar::draw(cairo_t* cr, int w, int h) {
+    if (m_autohide) {
+        if (m_tucked) { // the strip: nothing to see (the surface starts each frame clear)
+            m_full = false, m_viz_only = false;
+            return;
+        }
+        const auto g = bar_geometry(); // out: leave the gap at the edge clear, draw the bar past it
+        if (!g.bottom) cairo_translate(cr, 0, g.edge);
+        h = g.height;
+    }
     const double cy = h / 2.0;
     if (m_viz_only && !m_full) { // a visualizer frame: only its patch (the surface clips to it)
         m_viz_only = false;

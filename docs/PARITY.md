@@ -12,7 +12,7 @@ OpenGL ES; it is not the Quickshell/QML shell that v4 was.
 
 **Status:** ✅ done · 🟡 partly (the note says what is missing) · ⬜ planned · ➖ not planned
 
-Counted on 2026-11-27: 88 done, 37 partly, 18 planned, 5 not planned.
+Counted on 2026-11-27: 89 done, 36 partly, 18 planned, 5 not planned.
 
 ## Bar
 
@@ -21,8 +21,8 @@ Counted on 2026-11-27: 88 done, 37 partly, 18 planned, 5 not planned.
 | Bar on every monitor | ✅ | |
 | Top, bottom, left or right; several bars; per-monitor layout | 🟡 | top or bottom; one bar per monitor, each with its own widgets if you like (`bar_left.SCREEN`...) or none (`bar.SCREEN = off`) |
 | Widgets chosen and ordered in config, three sections | ✅ | `bar_left`, `bar_center`, `bar_right`; live reload |
-| Thickness, margins, radius, opacity, font, capsules | 🟡 | floating or full width, opacity, font; fixed thickness |
-| Auto-hide, show/hide/toggle, layer, reserved space | 🟡 | show/hide/toggle (`eclipse-msg bar`, SUPER + SHIFT + B; hidden gives its space back to windows); no auto-hide |
+| Thickness, margins, radius, opacity, font, capsules | 🟡 | height (`bar_height`), floating or full width, opacity, font; no margins, radius or capsule options |
+| Auto-hide, show/hide/toggle, layer, reserved space | ✅ | `bar_autohide` (out when the pointer touches the edge, over windows; back 0.6 s after it leaves), show/hide/toggle (`eclipse-msg bar`, SUPER + SHIFT + B; hidden gives its space back); the layer is fixed (top) |
 | Left, right, middle click and scroll actions per widget | 🟡 | built in, not configurable |
 | `active_window` | 🟡 | title only, no icon |
 | `workspaces` | 🟡 | numbers, occupied dot, click and scroll; no app icons, names or alerts |

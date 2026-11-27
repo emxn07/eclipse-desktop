@@ -34,6 +34,8 @@ struct BarState {
     std::function<void()> toggle_awake;
     // Open the launcher or a panel with these arguments (eclipsed hands them to the standby launcher)
     std::function<void(const std::vector<std::string>&)> launch;
+    // bar_autohide: the pointer left a bar; eclipsed calls tuck() on the bars a moment later
+    std::function<void()> autohide_soon;
 
     std::string         clock;
     int                 cpu = 0;
@@ -57,10 +59,10 @@ struct BarState {
 // bar_right in eclipse.conf; see dots/eclipse/eclipse.conf for the list.
 class Bar {
   public:
-    static constexpr int HEIGHT = 34;
-
     Bar(Client& c, Output* o, BarState& st);
     Output* output() const { return m_output; }
+    // bar_autohide: shrink to the strip along the edge, unless the pointer is on the bar
+    void    tuck();
     void    redraw() { m_full = true; m_surface->request_redraw(); }
     void    redraw_visualizer(); // a new frame: repaint just that widget, if it is on this bar
 
@@ -107,6 +109,10 @@ class Bar {
     std::unique_ptr<LayerSurface> m_surface;
     std::vector<Piece>            m_pieces; // laid out, for hit testing
     double                        m_hover_x = -1;
+    // bar_autohide: while tucked the surface is a one-pixel strip along the screen edge; the
+    // pointer touching it brings the bar out (over windows; it reserves no space)
+    bool                          m_autohide = false, m_tucked = false, m_inside = false;
+    void                          peek();
     bool                          m_full = true;      // something besides the visualizer changed
     bool                          m_viz_only = false; // this frame repaints only the visualizer
     const Piece*                  viz_piece() const;

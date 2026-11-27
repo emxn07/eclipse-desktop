@@ -240,6 +240,14 @@ int main(int argc, char** argv) {
     auto redraw_all = [&] {
         for (auto& b : bars) b->redraw();
     };
+    // bar_autohide: a moment after the pointer leaves a bar, it goes back to the edge (a pointer
+    // that comes straight back in the meantime keeps it out)
+    int autohide_fd     = timerfd_create(CLOCK_MONOTONIC, TFD_CLOEXEC | TFD_NONBLOCK);
+    state.autohide_soon = [&] {
+        itimerspec ts{};
+        ts.it_value.tv_nsec = 600 * 1000000L;
+        timerfd_settime(autohide_fd, 0, &ts, nullptr);
+    };
 
     // The clock on an output takes its colours from the wallpaper on the same output.
     auto link_clock = [&](Output* o) {
@@ -614,23 +622,26 @@ int main(int argc, char** argv) {
                 for (auto& o : client.outputs)
                     if (o->ready) add_wallpaper(o.get());
         }
+        // where the bar is and how big: surfaces can't change edges, so bars (and what keeps clear of them) are made again
+        const bool bar_shape_changed = now.bar_position != old.bar_position || now.bar_style != old.bar_style ||
+                                       now.bar_height != old.bar_height || now.bar_autohide != old.bar_autohide;
         const bool clock_changed = now.desk_clock != old.desk_clock || now.desk_clock_position != old.desk_clock_position ||
                                    now.desk_clock_font != old.desk_clock_font || now.desk_clock_size != old.desk_clock_size ||
                                    now.desk_clock_format != old.desk_clock_format || now.desk_clock_date != old.desk_clock_date ||
                                    now.desk_clock_color != old.desk_clock_color;
         if (now.desk_media != old.desk_media || now.desk_media_position != old.desk_media_position || now.desk_calendar != old.desk_calendar ||
-            now.desk_calendar_position != old.desk_calendar_position || now.bar_position != old.bar_position || now.bar_style != old.bar_style) {
+            now.desk_calendar_position != old.desk_calendar_position || bar_shape_changed) {
             media_cards.clear();
             calendars.clear();
             for (auto& o : client.outputs)
                 if (o->ready) add_cards(o.get());
         }
-        if (now.bar_position != old.bar_position || now.bar_style != old.bar_style || now.bar_on != old.bar_on) {
+        if (bar_shape_changed || now.bar_on != old.bar_on) {
             bars.clear(); // a layer surface can't change edges: make new ones
             for (auto& o : client.outputs)
                 if (o->ready) add_bar(o.get());
         }
-        if (clock_changed || walls_changed || now.bar_position != old.bar_position || now.bar_style != old.bar_style) {
+        if (clock_changed || walls_changed || bar_shape_changed) {
             clocks.clear();
             if (desk_clock_enabled())
                 for (auto& o : client.outputs)
@@ -993,7 +1004,7 @@ int main(int argc, char** argv) {
         if (apply_status(status.process())) redraw_all();
         client.before_poll();
 
-        enum { WL, REPEAT, TICK, CLOCK, SIG, HYPR, BUS, WATCH, OSD, AUDIO, IPC, DBUS_USER, DBUS_SYSTEM, STANDBY, SESSION, TIP, VIZ, CAMERA, CUSTOM, N };
+        enum { WL, REPEAT, TICK, CLOCK, SIG, HYPR, BUS, WATCH, OSD, AUDIO, IPC, DBUS_USER, DBUS_SYSTEM, STANDBY, SESSION, TIP, VIZ, CAMERA, CUSTOM, AUTOHIDE, N };
         pollfd fds[N] = {
             {client.fd(), POLLIN, 0},
             {client.repeat_fd(), POLLIN, 0},
@@ -1014,6 +1025,7 @@ int main(int argc, char** argv) {
             {viz.fd(), POLLIN, 0},
             {camera.fd(), POLLIN, 0},
             {custom.fd(), POLLIN, 0},
+            {autohide_fd, POLLIN, 0},
         };
         if (poll(fds, N, notifier.next_expiry_ms()) < 0 && errno != EINTR) {
             perror("eclipse: poll");
@@ -1051,6 +1063,11 @@ int main(int argc, char** argv) {
         if (fds[TIP].revents & POLLIN) tooltip.on_timer();
         if (fds[VIZ].revents) viz.read_frames();
         if (fds[CUSTOM].revents & POLLIN) custom.on_timer();
+        if (fds[AUTOHIDE].revents & POLLIN) {
+            uint64_t n;
+            if (read(autohide_fd, &n, sizeof n) < 0) {}
+            for (auto& b : bars) b->tuck();
+        }
         if ((fds[CAMERA].revents & POLLIN) && camera.on_event()) {
             state.camera_apps = camera.apps();
             redraw_all();
@@ -1100,6 +1117,7 @@ int main(int argc, char** argv) {
     walls.clear();
     if (standby_pipe >= 0) close(standby_pipe);
     close(standby_fd);
+    close(autohide_fd);
     close(tick_fd);
     close(clock_fd);
     close(sig_fd);

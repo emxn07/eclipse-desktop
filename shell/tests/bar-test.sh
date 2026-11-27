@@ -100,6 +100,38 @@ type_into capslock capslock pause & tk=$!
 sleep 0.6
 check "pressed again: off" '[ "$(msg lock-keys)" = "caps off" ]'
 wait $tk
+# Height and hiding (the bar is at the bottom from here on: bar_position = bottom above)
+bar_h() { hyprctl -i "$sig" -j layers | python3 -c '
+import json, sys
+for mon in json.load(sys.stdin).values():
+    for level in mon["levels"].values():
+        for l in level:
+            if l["namespace"] == "eclipse-bar": print(l["h"])'; }
+pointer() { hyprctl -i "$sig" dispatch "hl.dsp.cursor.move({ x = $1, y = $2 })" > /dev/null; }
+screen_h="$(hyprctl -i "$sig" -j monitors | python3 -c 'import json,sys; m=json.load(sys.stdin)[0]; print(round(m["height"] / m["scale"]))')"
+pointer 200 $((screen_h / 2))   # away from the edge
+echo "bar_height = 42" >> "$work/config/eclipse/eclipse.conf"
+msg reload >/dev/null
+check "bar_height = 42: the bar is 42 tall, with that much (and its gap) reserved" 'wait_for "[ \"\$(bar_h)\" = 42 ]" && [ "$(reserved)" = 50 ]'
+echo "bar_autohide = on" >> "$work/config/eclipse/eclipse.conf"
+msg reload >/dev/null
+check "bar_autohide = on: a one-pixel strip at the edge, nothing reserved" 'wait_for "[ \"\$(bar_h)\" = 1 ]" && [ "$(reserved)" = 0 ]'
+pointer 200 $((screen_h - 1))
+check "the pointer at the edge brings it out (42 + the 8 px gap)" 'wait_for "[ \"\$(bar_h)\" = 50 ]"'
+check "  over the windows: still nothing reserved" '[ "$(reserved)" = 0 ]'
+pointer 200 $((screen_h - 20))
+sleep 1
+check "  it stays out while the pointer is on it" '[ "$(bar_h)" = 50 ]'
+pointer 200 $((screen_h / 2))
+check "  and goes back to the edge after the pointer leaves" 'wait_for "[ \"\$(bar_h)\" = 1 ]"'
+pointer 200 $((screen_h - 1)); sleep 0.3; pointer 200 $((screen_h / 2)); sleep 0.2; pointer 200 $((screen_h - 1))
+sleep 1
+check "  back in quickly: it stays out" '[ "$(bar_h)" = 50 ]'
+pointer 200 $((screen_h / 2))
+sed -i "/^bar_autohide/d" "$work/config/eclipse/eclipse.conf"
+msg reload >/dev/null
+check "bar_autohide off again: the full bar, its space reserved" 'wait_for "[ \"\$(bar_h)\" = 42 ]" && [ "$(reserved)" = 50 ]'
+
 check "bad arguments are refused" 'msg bar sideways 2>&1 | grep -q usage'
 check "eclipsed is still running" 'kill -0 $daemon 2>/dev/null && msg ping'
 

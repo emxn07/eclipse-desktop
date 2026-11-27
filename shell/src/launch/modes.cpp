@@ -1503,6 +1503,16 @@ std::vector<Item> settings_items(Panel& p) {
         config().load();
         p.rebuild();
     }));
+    items.push_back(toggle("Hide the bar", "It comes out when the pointer touches the screen edge", icon::dock_top,
+                           c.bar_autohide == "on", [&p](bool v) {
+                               config_set("bar_autohide", v ? "on" : "off");
+                               config().load();
+                               p.rebuild();
+                           }));
+    items.push_back(action("Bar height: " + std::to_string(bar_geometry().height), "Enter for the next size", icon::dock_top, theme::blue,
+                           [cycle] {
+                               return cycle("bar_height", {"28", "30", "32", "34", "38", "42"}, std::to_string(bar_geometry().height));
+                           }));
 
     items.push_back(header("Clock"));
     bool h24  = c.clock_format.find("%H") != std::string::npos || c.clock_format.find("%R") != std::string::npos;

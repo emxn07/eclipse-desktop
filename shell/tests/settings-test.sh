@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The Settings panel's typed values (weather town, calendars, notification rules, your own
-# widgets) and the rows that step through choices, in a throwaway nested Hyprland with its
+# widgets), moving bar widgets, and the rows that step through choices, in a throwaway nested Hyprland with its
 # own eclipse.conf. Rows are reached with Down, so a new row above one of these moves it:
 # update the counts below with it.
 #   settings-test.sh <build>
@@ -103,6 +103,26 @@ check "and again: back to as usual (the line goes)" '! grep -q "^notify_app" "$c
 
 settings $(downs $LOCK_GRACE) enter
 check "unlock without a password: 5 s -> 10 s" '[ "$(val lock_grace)" = 10 ]'
+
+# The bar's widgets in their order: left (claude logo search wallpaper workspaces taskbar title),
+# middle (clock), right. Shift + Up/Down moves the selected one, and it stays selected.
+FIRST_WIDGET=$((CAL_ADD + 2))   # claude, after "Add a widget"
+TITLE=$((FIRST_WIDGET + 6))
+CLOCK=$((FIRST_WIDGET + 7))
+settings $(downs $FIRST_WIDGET) shift+down shift+down
+check "Shift + Down twice moves a widget two places ($(val bar_left))" '[ "$(val bar_left)" = "logo search claude wallpaper workspaces taskbar title" ]'
+settings $(downs $FIRST_WIDGET) shift+up
+check "Shift + Up on the first one does nothing" '[ "$(val bar_left)" = "logo search claude wallpaper workspaces taskbar title" ]'
+settings $(downs $TITLE) shift+down
+check "the window title skips the middle: to the start of the right ($(val bar_right | cut -c1-20)...)" \
+      '[ "$(val bar_left)" = "logo search claude wallpaper workspaces taskbar" ] && [ "$(val bar_right | cut -d" " -f1)" = title ] && ! grep -q "^bar_center" "$conf"'
+settings $(downs $((TITLE + 1))) shift+up   # it is now below the clock, first on the right
+check "  and back to the end of the left" '[ "$(val bar_left)" = "logo search claude wallpaper workspaces taskbar title" ] && [ "$(val bar_right | cut -d" " -f1)" = privacy ]'
+settings $(downs $CLOCK) shift+up
+check "the clock up to the end of the left; the middle stays empty" \
+      '[ "$(val bar_left)" = "logo search claude wallpaper workspaces taskbar title clock" ] && grep -q "^bar_center *= *$" "$conf"'
+settings $(downs $CLOCK) shift+down
+check "  and down into the empty middle" '[ "$(val bar_center)" = clock ] && [ "$(val bar_left | wc -w)" = 7 ]'
 
 [ "$fails" -eq 0 ] && echo "all passed" || echo "$fails failed"
 exit "$fails"

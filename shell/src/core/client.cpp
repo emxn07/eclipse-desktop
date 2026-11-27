@@ -296,3 +296,7 @@ void Client::render_dirty() {
     auto list = surfaces;
     for (auto* s : list) s->render();
 }
+
+bool Client::shift_held() const {
+    return xkb_state_ && xkb_state_mod_name_is_active(xkb_state_, XKB_MOD_NAME_SHIFT, XKB_STATE_MODS_EFFECTIVE) > 0;
+}

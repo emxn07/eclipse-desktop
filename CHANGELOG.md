@@ -20,7 +20,10 @@ and versions follow [semantic versioning](https://semver.org/). Every number und
   - **Your own widgets:** add one (a name and a command; it updates every minute and goes on
     the bar), edit its command, remove it with Delete. Each one also gets a switch under
     "Show on the bar".
-  - **Show on the bar:** also Weather, the recording indicator and Caps Lock.
+  - **Show on the bar:** the widgets in the order they sit on the bar (left, middle, right,
+    then the ones not on it); Shift + Up / Down moves the selected one, on into the next part
+    of the bar past the end of one (the window title skips the middle, where it can't shrink).
+    Weather, the recording indicator and Caps Lock are in the list too.
 - Ctrl + V pastes into any input line (search, a Wi-Fi password, a setting). Long text shows
   its end, where you type, instead of its start.
 

@@ -856,6 +856,18 @@ int main(int argc, char** argv) {
 
     surf.on_key = [&](xkb_keysym_t sym, const std::string& utf8, bool ctrl) {
         const bool typing = has_input();
+        // Shift + an arrow on a row that can move (a bar widget in Settings): move it, and keep
+        // it selected in its new place
+        if ((sym == XKB_KEY_Up || sym == XKB_KEY_Down || sym == XKB_KEY_Left || sym == XKB_KEY_Right) && client.shift_held() &&
+            selected < (int)rows.size() && rows[selected].shift_move) {
+            const std::string title = rows[selected].title;
+            rows[selected].shift_move(sym == XKB_KEY_Up || sym == XKB_KEY_Left ? -1 : 1);
+            refresh();
+            for (int i = 0; i < (int)rows.size(); i++)
+                if (rows[i].title == title && rows[i].selectable()) { selected = i; break; }
+            surf.request_redraw();
+            return;
+        }
         switch (sym) {
             case XKB_KEY_Escape:
                 if (p.ask.active()) { // back to the list, where you were

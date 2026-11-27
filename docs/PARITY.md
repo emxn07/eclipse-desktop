@@ -206,7 +206,7 @@ bar or the launcher.
 | Noctalia | Eclipse | Notes |
 | --- | --- | --- |
 | Text config with hot reload | ✅ | `eclipse.conf`, `key = value` |
-| Settings changed in the GUI | 🟡 | a Settings panel covering nearly everything, values typed in included (weather town, calendar addresses, notification rules, your own widgets); not yet: per-screen widget lists, widget order, the wallpaper folder, which apps things open; no full settings window |
+| Settings changed in the GUI | 🟡 | a Settings panel covering nearly everything, values typed in included (weather town, calendar addresses, notification rules, your own widgets); widget order (Shift + Up/Down); not yet: per-screen widget lists, the wallpaper folder, which apps things open; no full settings window |
 | Control from scripts and keybinds | ✅ | `eclipse-msg`, 14 command groups to Noctalia's ~110 commands |
 | `config-get`, `config-set`, `status` as JSON | ⬜ | |
 | Hooks (run a command on an event) | ⬜ | |

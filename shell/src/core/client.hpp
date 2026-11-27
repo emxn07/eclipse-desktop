@@ -46,6 +46,8 @@ class Client {
     void after_poll(bool readable);
     void on_repeat_timer();
     void render_dirty();
+    // Shift held right now (asked during a key event, e.g. Shift + arrow moves instead of selects)
+    bool shift_held() const;
 
     wl_display*          display       = nullptr;
     wl_compositor*       compositor    = nullptr;

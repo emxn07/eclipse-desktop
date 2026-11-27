@@ -47,6 +47,7 @@ struct Item {
 
     std::function<void()> remove;         // Delete key (clipboard entries)
     std::function<bool()> run_ctrl;       // Ctrl + Enter: the other way of doing it (wallpaper: just this screen)
+    std::function<void(int)> shift_move;  // Shift + Up/Down (or Left/Right): move it one place, -1 or +1 (bar widgets)
     std::string           picture;        // a grid of thumbnails instead of rows (wallpapers): the file
     bool                  current = false; // picture grid: this one is in use
     bool                  after_close = false; // run `run` only once our panel is gone (focusing a window: Hyprland

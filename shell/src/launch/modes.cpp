@@ -1379,6 +1379,32 @@ void set_widget(const std::string& id, bool show) {
     config_set(keys[side], join(w));
 }
 
+// Move a widget one place along the bar as you read it, left to right: through the left side,
+// the middle, then the right side. Past the end of a side it goes on to the next one.
+void move_widget(const std::string& id, int d) {
+    auto&                    c       = config();
+    const char*              keys[3] = {"bar_left", "bar_center", "bar_right"};
+    std::vector<std::string> w[3]    = {words(c.bar_left), words(c.bar_center), words(c.bar_right)};
+    int    s = -1;
+    size_t i = 0;
+    for (int k = 0; k < 3 && s < 0; k++)
+        if (auto it = std::find(w[k].begin(), w[k].end(), id); it != w[k].end()) s = k, i = it - w[k].begin();
+    if (s < 0) return;
+    int to = s;
+    if (d > 0 && i + 1 < w[s].size()) std::swap(w[s][i], w[s][i + 1]);
+    else if (d < 0 && i > 0) std::swap(w[s][i], w[s][i - 1]);
+    else {
+        to = s + d;
+        if (id == "title" && to == 1) to += d; // the window title only shrinks to fit on a side, not in the middle
+        if (to < 0 || to > 2) return;
+        w[s].erase(w[s].begin() + i);
+        if (d > 0) w[to].insert(w[to].begin(), id);
+        else w[to].push_back(id);
+    }
+    config_set(keys[s], join(w[s])); // an empty side stays empty (not back to its default)
+    if (to != s) config_set(keys[to], join(w[to]));
+}
+
 std::vector<Item> settings_items(Panel& p) {
     std::vector<Item> items;
     auto& c = config();
@@ -1738,16 +1764,44 @@ apps.begin(), apps.end(), [&](const std::string& a, const std::string& b) {
         return true;
     }));
 
-    items.push_back(header("Show on the bar"));
+    // ---- the bar's widgets, in the order they sit on it; Shift + Up/Down moves one
+    auto label_of = [](const std::string& id) -> std::string {
+        for (auto& w : WIDGETS)
+            if (id == w.id) return w.label;
+        if (id.rfind("custom.", 0) == 0) return id.substr(7) + " (your own)";
+        return id; // a widget this list doesn't know by name
+    };
     auto widget_row = [&p](const std::string& id, const std::string& label) {
-        return toggle(label, "", icon::dock_top, widget_shown(id), [&p, id](bool v) {
+        Item row = toggle(label, "", icon::dock_top, widget_shown(id), [&p, id](bool v) {
             set_widget(id, v);
             config().load();
             p.rebuild();
         });
+        if (widget_shown(id))
+            row.shift_move = [&p, id](int d) {
+                move_widget(id, d);
+                config().load();
+                p.rebuild();
+            };
+        return row;
     };
-    for (auto& w : WIDGETS) items.push_back(widget_row(w.id, w.label));
-    for (auto& [name, w] : c.customs) items.push_back(widget_row("custom." + name, name + " (your own)"));
+    items.push_back(header("Bar: left"));
+    items.push_back(info("Shift + Up or Down moves the selected widget", "", icon::info));
+    const std::string* sides[3] = {&c.bar_left, &c.bar_center, &c.bar_right};
+    const char*        names[3] = {"Bar: left", "Bar: middle", "Bar: right"};
+    std::set<std::string> shown;
+    for (int s = 0; s < 3; s++) {
+        if (s > 0) items.push_back(header(names[s]));
+        auto w = words(*sides[s]);
+        if (w.empty()) items.push_back(info("nothing here", "", nullptr, theme::overlay0));
+        for (auto& id : w)
+            if (shown.insert(id).second) items.push_back(widget_row(id, label_of(id)));
+    }
+    items.push_back(header("Not on the bar"));
+    for (auto& w : WIDGETS)
+        if (!shown.count(w.id)) items.push_back(widget_row(w.id, w.label));
+    for (auto& [name, w] : c.customs)
+        if (!shown.count("custom." + name)) items.push_back(widget_row("custom." + name, label_of("custom." + name)));
 
     // ---- more of eclipse.conf, without opening it
     items.push_back(header("Appearance"));

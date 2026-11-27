@@ -1,7 +1,7 @@
 /* typekeys: type text into the compositor named by WAYLAND_DISPLAY, through a virtual
  * keyboard. Test tool only (see lock-test.sh); never installed.
  *
- *   typekeys "hello" enter      words are typed; "enter", "backspace", "escape", "up", "down", "capslock", "tab", "left", "right", "delete" are keys; "ctrl+v" holds Ctrl;
+ *   typekeys "hello" enter      words are typed; "enter", "backspace", "escape", "up", "down", "capslock", "tab", "left", "right", "delete" are keys; "ctrl+v", "shift+down" hold a modifier;
  *                               "pause" waits two seconds with the keyboard still there
  */
 #define _GNU_SOURCE
@@ -38,6 +38,13 @@ static int keycode(char c) {
     return c == ' ' ? KEY_SPACE : c == '/' ? KEY_SLASH : c == '.' ? KEY_DOT : c == '-' ? KEY_MINUS : c == ',' ? KEY_COMMA : -1;
 }
 
+static int named_key(const char* a) {
+    return !strcmp(a, "enter") ? KEY_ENTER : !strcmp(a, "backspace") ? KEY_BACKSPACE : !strcmp(a, "escape") ? KEY_ESC
+         : !strcmp(a, "down") ? KEY_DOWN : !strcmp(a, "up") ? KEY_UP : !strcmp(a, "capslock") ? KEY_CAPSLOCK
+         : !strcmp(a, "tab") ? KEY_TAB : !strcmp(a, "left") ? KEY_LEFT : !strcmp(a, "right") ? KEY_RIGHT
+         : !strcmp(a, "delete") ? KEY_DELETE : -1;
+}
+
 int main(int argc, char** argv) {
     struct wl_display* dpy = wl_display_connect(NULL);
     if (!dpy) { fputs("typekeys: no compositor\n", stderr); return 1; }
@@ -64,11 +71,13 @@ int main(int argc, char** argv) {
     uint32_t t = 1000;
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "pause")) { wl_display_roundtrip(dpy); sleep(2); continue; } // keep this keyboard (and its Caps Lock) a while
-        if (!strncmp(argv[i], "ctrl+", 5) && argv[i][5]) { // ctrl+v: Ctrl held around one key
-            const int key = keycode(argv[i][5]);
+        const int mod = !strncmp(argv[i], "ctrl+", 5) ? KEY_LEFTCTRL : !strncmp(argv[i], "shift+", 6) ? KEY_LEFTSHIFT : -1;
+        if (mod >= 0) { // ctrl+v, shift+down: the modifier held around one key
+            const char* k1  = strchr(argv[i], '+') + 1;
+            const int   key = named_key(k1) >= 0 ? named_key(k1) : k1[0] && !k1[1] ? keycode(k1[0]) : -1;
             if (key < 0) continue;
-            for (int k = 0; k < 4; k++) { // Ctrl down, key down, key up, Ctrl up
-                int code = k == 0 || k == 3 ? KEY_LEFTCTRL : key;
+            for (int k = 0; k < 4; k++) { // modifier down, key down, key up, modifier up
+                int code = k == 0 || k == 3 ? mod : key;
                 int down = k < 2;
                 zwp_virtual_keyboard_v1_key(kb, t += 10, (uint32_t)code, down ? WL_KEYBOARD_KEY_STATE_PRESSED : WL_KEYBOARD_KEY_STATE_RELEASED);
                 xkb_state_update_key(state, (xkb_keycode_t)code + 8, down ? XKB_KEY_DOWN : XKB_KEY_UP);
@@ -81,8 +90,7 @@ int main(int argc, char** argv) {
             }
             continue;
         }
-        int single = !strcmp(argv[i], "enter") ? KEY_ENTER : !strcmp(argv[i], "backspace") ? KEY_BACKSPACE
-                   : !strcmp(argv[i], "escape") ? KEY_ESC : !strcmp(argv[i], "down") ? KEY_DOWN : !strcmp(argv[i], "up") ? KEY_UP : !strcmp(argv[i], "capslock") ? KEY_CAPSLOCK : !strcmp(argv[i], "tab") ? KEY_TAB : !strcmp(argv[i], "left") ? KEY_LEFT : !strcmp(argv[i], "right") ? KEY_RIGHT : !strcmp(argv[i], "delete") ? KEY_DELETE : -1;
+        int single = named_key(argv[i]);
         for (const char* p = argv[i]; single >= 0 ? p == argv[i] : *p; p++) {
             int code = single >= 0 ? single : keycode(*p);
             if (code < 0) continue;

@@ -60,6 +60,9 @@ and versions follow [semantic versioning](https://semver.org/). Every number und
   cards too, panels grow slightly into place as they open, notifications slide in from their
   edge and the volume/brightness popup pops in (`dots/hypr/conf/rules.lua`; Hyprland does the
   work, the shell's idle cost is unchanged).
+- **Wallpaper crossfade:** a new wallpaper is drawn as a second surface over the old one
+  ("eclipse-wallpaper-fade", which Hyprland fades in); the old one is let go a second later.
+  The first wallpaper at login still just appears. Tested in `wallpaper-test.sh`.
 
 ### Changed
 

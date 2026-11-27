@@ -25,7 +25,7 @@ Where it stands today (ThinkPad X13 Gen 3, one 1920x1200 display, details [below
 | Start to first surface | 136 ms | 843 ms |
 
 Noctalia does far more than Eclipse does yet: of 148 capabilities listed in
-[docs/PARITY.md](docs/PARITY.md), Eclipse has 90, has part of 36, and lacks 17. The numbers
+[docs/PARITY.md](docs/PARITY.md), Eclipse has 90, has part of 37, and lacks 16. The numbers
 above compare the two shells as they are, not like for like.
 
 ## Features
@@ -494,9 +494,10 @@ Development paused after 0.2.0 (2026-11-15). In rough order of value, if it resu
 1. ~~**Settings for everything.**~~ Done after 0.2.0: weather, calendars, notification
    rules and position, lock screen, a bar and widgets per screen, your own widgets, the order
    of widgets, the wallpaper folder, which apps things open.
-2. **Eye candy.** Blur behind the bar and panels (Hyprland layer rules: no cost to the
-   shell); panels, popups and notifications that slide or fade (cost only while moving);
-   shadows; wallpaper transitions.
+2. **Eye candy.** Done after 0.2.0: blur behind every see-through surface, panels growing
+   into place, notifications sliding in, popups popping in (all Hyprland layer rules), panel
+   shadows, a wallpaper crossfade. Left: the bar sliding out when auto-hidden, wallpaper
+   transitions other than a fade.
 3. **Launcher and desktop.** Pinned favourites, hot corners, grouped notifications. (The
    control centre's home page is done.)
 4. **Bar, the rest.** ~~Bar height, auto-hide~~ (done after 0.2.0); left/right bars; dropping

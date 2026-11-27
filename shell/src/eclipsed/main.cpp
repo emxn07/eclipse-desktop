@@ -214,6 +214,10 @@ int main(int argc, char** argv) {
 
     std::vector<std::unique_ptr<Bar>>       bars;
     std::vector<std::unique_ptr<Wallpaper>> walls;
+    // A changed wallpaper fades in over the old one (Hyprland animates it); the old ones are
+    // kept until it has, then let go
+    std::vector<std::unique_ptr<Wallpaper>> old_walls;
+    int wall_fade_fd = timerfd_create(CLOCK_MONOTONIC, TFD_CLOEXEC | TFD_NONBLOCK);
     std::vector<std::unique_ptr<DeskClock>> clocks;
     std::vector<std::unique_ptr<DeskMedia>>    media_cards;
     Visualizer                                 viz;
@@ -264,8 +268,8 @@ int main(int argc, char** argv) {
     auto export_theme = [&] {
         if (theme::export_desktop() && hypr.available()) hypr.request("reload");
     };
-    auto add_wallpaper = [&](Output* o) {
-        walls.push_back(std::make_unique<Wallpaper>(client, o));
+    auto add_wallpaper = [&](Output* o, bool fade_in = false) {
+        walls.push_back(std::make_unique<Wallpaper>(client, o, fade_in));
         walls.back()->on_loaded = [&, o] {
             link_clock(o);
             // The wallpaper's colour, for themes that follow it. Worked out here, once per
@@ -303,6 +307,7 @@ int main(int argc, char** argv) {
         std::erase_if(media_cards, [o](auto& c) { return c->output() == o; });
         std::erase_if(calendars, [o](auto& c) { return c->output() == o; });
         std::erase_if(walls, [o](auto& w) { return w->output() == o; });
+        std::erase_if(old_walls, [o](auto& w) { return w->output() == o; });
     };
 
     if (!client.connect()) return 1;
@@ -617,10 +622,14 @@ int main(int argc, char** argv) {
         const Config& now = config();
         const bool walls_changed = now.wallpaper != old.wallpaper || now.wallpaper_on != old.wallpaper_on || now.wallpaper_fill != old.wallpaper_fill;
         if (walls_changed) {
+            for (auto& w : walls) old_walls.push_back(std::move(w)); // under the new ones until they have faded in
             walls.clear();
             if (wallpaper_enabled())
                 for (auto& o : client.outputs)
-                    if (o->ready) add_wallpaper(o.get());
+                    if (o->ready) add_wallpaper(o.get(), true);
+            itimerspec ts{};
+            ts.it_value.tv_sec = 1; // Hyprland's fade takes about a third of that
+            timerfd_settime(wall_fade_fd, 0, &ts, nullptr);
         }
         // where the bar is and how big: surfaces can't change edges, so bars (and what keeps clear of them) are made again
         const bool bar_shape_changed = now.bar_position != old.bar_position || now.bar_style != old.bar_style ||
@@ -1004,7 +1013,7 @@ int main(int argc, char** argv) {
         if (apply_status(status.process())) redraw_all();
         client.before_poll();
 
-        enum { WL, REPEAT, TICK, CLOCK, SIG, HYPR, BUS, WATCH, OSD, AUDIO, IPC, DBUS_USER, DBUS_SYSTEM, STANDBY, SESSION, TIP, VIZ, CAMERA, CUSTOM, AUTOHIDE, N };
+        enum { WL, REPEAT, TICK, CLOCK, SIG, HYPR, BUS, WATCH, OSD, AUDIO, IPC, DBUS_USER, DBUS_SYSTEM, STANDBY, SESSION, TIP, VIZ, CAMERA, CUSTOM, AUTOHIDE, WALL_FADE, N };
         pollfd fds[N] = {
             {client.fd(), POLLIN, 0},
             {client.repeat_fd(), POLLIN, 0},
@@ -1026,6 +1035,7 @@ int main(int argc, char** argv) {
             {camera.fd(), POLLIN, 0},
             {custom.fd(), POLLIN, 0},
             {autohide_fd, POLLIN, 0},
+            {wall_fade_fd, POLLIN, 0},
         };
         if (poll(fds, N, notifier.next_expiry_ms()) < 0 && errno != EINTR) {
             perror("eclipse: poll");
@@ -1063,6 +1073,11 @@ int main(int argc, char** argv) {
         if (fds[TIP].revents & POLLIN) tooltip.on_timer();
         if (fds[VIZ].revents) viz.read_frames();
         if (fds[CUSTOM].revents & POLLIN) custom.on_timer();
+        if (fds[WALL_FADE].revents & POLLIN) {
+            uint64_t n;
+            if (read(wall_fade_fd, &n, sizeof n) < 0) {}
+            old_walls.clear();
+        }
         if (fds[AUTOHIDE].revents & POLLIN) {
             uint64_t n;
             if (read(autohide_fd, &n, sizeof n) < 0) {}
@@ -1115,9 +1130,11 @@ int main(int argc, char** argv) {
     calendars.clear();
     clocks.clear();
     walls.clear();
+    old_walls.clear();
     if (standby_pipe >= 0) close(standby_pipe);
     close(standby_fd);
     close(autohide_fd);
+    close(wall_fade_fd);
     close(tick_fd);
     close(clock_fd);
     close(sig_fd);

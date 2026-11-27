@@ -12,7 +12,7 @@ OpenGL ES; it is not the Quickshell/QML shell that v4 was.
 
 **Status:** ✅ done · 🟡 partly (the note says what is missing) · ⬜ planned · ➖ not planned
 
-Counted on 2026-11-27: 90 done, 36 partly, 17 planned, 5 not planned.
+Counted on 2026-11-27: 90 done, 37 partly, 16 planned, 5 not planned.
 
 ## Bar
 
@@ -117,7 +117,7 @@ switches) and a small panel per subject, opened from the bar or the launcher.
 | Wallpaper per monitor | ✅ | Ctrl+Enter in the picker, or `wallpaper.SCREEN` |
 | Wallpaper picker with a folder | ✅ | a grid of thumbnails, cached |
 | Next, previous, random; timed rotation | ➖ | you choose the wallpaper yourself, in the picker |
-| Transition effects | ⬜ | |
+| Transition effects | 🟡 | a crossfade when the wallpaper changes (Hyprland fades the new one in); no wipes or other styles |
 | Favourites | ⬜ | |
 | Fill modes (cover, fit, centre, tile) | ✅ | `wallpaper_fill`, also in Settings |
 | Colours taken from the wallpaper | ✅ | `theme = wallpaper` or `accent = wallpaper`; worked out once per wallpaper |
@@ -176,7 +176,7 @@ switches) and a small panel per subject, opened from the bar or the launcher.
 | Custom and community palettes | 🟡 | a custom accent colour; no palette files |
 | Applying the palette to GTK, Qt, terminals, editors, the browser | 🟡 | Hyprland and foot get the palette; GTK, libadwaita and Qt get dark/light only |
 | Fonts, UI scale, corner radius, shadows, animation speed | 🟡 | font, font size, opacity; the rest is fixed |
-| Panel transparency modes, blur | 🟡 | one `opacity` setting; blur comes from Hyprland layer rules |
+| Panel transparency modes, blur | 🟡 | one `opacity` setting; blur behind every see-through Eclipse surface comes from Hyprland layer rules; panels have a soft shadow |
 | Screen corners, hot corners | ⬜ | |
 
 ## Services and system integration

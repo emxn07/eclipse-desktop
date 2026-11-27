@@ -11,7 +11,9 @@
 // few kilobytes big, from which the desktop clock reads its colours.
 class Wallpaper {
   public:
-    Wallpaper(Client& c, Output* o);
+    // fade_in: a change of picture. It goes over the old one under another name
+    // ("eclipse-wallpaper-fade"), which Hyprland's rules fade in; eclipsed then removes the old.
+    Wallpaper(Client& c, Output* o, bool fade_in = false);
     Output* output() const { return m_output; }
 
     const image::Thumb& thumb() const { return m_thumb; } // empty until the picture is drawn

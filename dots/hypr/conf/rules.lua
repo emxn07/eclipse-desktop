@@ -172,6 +172,7 @@ hl.layer_rule({ match = { namespace = "^eclipse-launcher-backdrop$" }, animation
 hl.layer_rule({ match = { namespace = "^eclipse-notifications$" }, animation = "slide" })
 hl.layer_rule({ match = { namespace = "^eclipse-osd$" }, animation = "popin 90%" })
 hl.layer_rule({ match = { namespace = "^eclipse-tooltip$" }, animation = "fade" })
--- The wallpaper and the desktop clock just appear (the shell crossfades wallpapers itself)
+-- The wallpaper and the desktop clock just appear; a new wallpaper fades in over the old one
 hl.layer_rule({ match = { namespace = "^eclipse-wallpaper$" }, no_anim = true })
+hl.layer_rule({ match = { namespace = "^eclipse-wallpaper-fade$" }, animation = "fade" })
 hl.layer_rule({ match = { namespace = "^eclipse-clock$" }, no_anim = true })

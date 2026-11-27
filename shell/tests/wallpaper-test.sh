@@ -109,5 +109,23 @@ setconf "$work/halves.png" tile; shot
 check "tile: the picture repeats every 50 screen pixels from the corner" \
       'red "$(at px:10,300)" && blue "$(at px:35,300)" && red "$(at px:60,300)" && blue "$(at px:$((50 * 7 + 30)),$((H - 5)))"'
 
+# A change of picture: the new one goes on top under its fading name, the old one stays
+# underneath until it has faded in, then goes
+walls() { hyprctl -i "$sig" -j layers | python3 -c '
+import json, sys
+for mon in json.load(sys.stdin).values():
+    for level in mon["levels"].values():
+        for l in level:
+            if l["namespace"].startswith("eclipse-wallpaper"): print(l["namespace"])' | sort | tr '\n' ' '; }
+setconf "$work/small.png" cover
+sleep 0.4
+during="$(walls)"
+check "a new wallpaper goes over the old one, to fade in ($during)" '[ "$(echo "$during" | wc -w)" = 2 ] && echo "$during" | grep -q eclipse-wallpaper-fade'
+sleep 1.2
+after="$(walls)"
+check "  a second later the old one is gone ($after)" '[ "$after" = "eclipse-wallpaper-fade " ]'
+shot
+check "  and the new picture is the one on screen" 'red "$(at 0.5,0.5)" && red "$(at 0.05,0.95)"'
+
 [ "$fails" -eq 0 ] && echo "all passed" || echo "$fails failed"
 exit "$fails"

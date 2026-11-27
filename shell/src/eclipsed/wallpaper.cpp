@@ -7,13 +7,13 @@
 #include "config.hpp"
 #include "draw.hpp"
 
-Wallpaper::Wallpaper(Client& c, Output* o) : m_output(o) {
+Wallpaper::Wallpaper(Client& c, Output* o, bool fade_in) : m_output(o) {
     LayerSurface::Config cfg;
     cfg.layer  = ZWLR_LAYER_SHELL_V1_LAYER_BACKGROUND;
     cfg.anchor = ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP | ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM |
                  ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT | ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT;
     cfg.exclusive         = -1; // cover the whole screen, bar included
-    cfg.ns                = "eclipse-wallpaper";
+    cfg.ns                = fade_in ? "eclipse-wallpaper-fade" : "eclipse-wallpaper";
     cfg.output            = o;
     cfg.free_after_upload = true;
     m_surface             = std::make_unique<LayerSurface>(c, cfg);

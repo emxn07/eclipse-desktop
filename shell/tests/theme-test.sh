@@ -5,7 +5,7 @@
 # Eclipse's real Hyprland config (dots/hypr) pointed at that folder. Settings writes go to
 # memory (GSETTINGS_BACKEND=memory), so your own dark/light preference is untouched.
 #   1. eclipsed writes colors.lua and foot.ini for the theme in eclipse.conf;
-#   2. Hyprland's borders take the theme's accent after the reload eclipsed asks for;
+#   2. Hyprland's borders take the theme's accent, set live by eclipsed (no config reload);
 #   3. changing the theme rewrites the files and Hyprland follows;
 #   4. foot accepts the generated file;
 #   5. theme_desktop = off writes nothing.
@@ -70,7 +70,7 @@ check "before eclipsed: Hyprland has the built-in border (Catppuccin lavender)" 
 start
 check "eclipsed wrote colors.lua and foot.ini" '[ -s "$gen/colors.lua" ] && [ -s "$gen/foot.ini" ]'
 check "the files carry gruvbox's accent" 'grep -q "lavender *= \"fabd2f\"" "$gen/colors.lua" && grep -q "cursor=282828 fabd2f" "$gen/foot.ini"'
-check "Hyprland reloaded and took it" 'wait_border fffabd2f'
+check "Hyprland took it (set live, no config reload)" 'wait_border fffabd2f'
 msg theme nord >/dev/null
 check "a new theme: the file follows" 'grep -q "lavender *= \"88c0d0\"" "$gen/colors.lua"'
 check "and so does Hyprland" 'wait_border ff88c0d0'

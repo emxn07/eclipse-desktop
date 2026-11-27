@@ -357,6 +357,18 @@ bool export_desktop() {
     return hypr_changed;
 }
 
+std::string hyprland_colors() {
+    auto rgba = [](const Color& c, const char* alpha = "ff") { return "\"rgba(" + hex6(c) + alpha + ")\""; };
+    const std::string active   = "{ colors = { " + rgba(lavender) + ", " + rgba(mauve) + " }, angle = 45 }";
+    const std::string inactive = rgba(surface0, "cc");
+    return "hl.config({ general = { col = { active_border = " + active + ", inactive_border = " + inactive + " } }, "
+           "group = { col = { border_active = " + active + ", border_inactive = " + inactive +
+           ", border_locked_active = " + active + ", border_locked_inactive = " + inactive + " }, "
+           "groupbar = { text_color = " + rgba(crust) + ", col = { active = " + rgba(lavender, "d4") +
+           ", inactive = " + rgba(surface1, "d4") + ", locked_active = " + rgba(mauve, "d4") +
+           ", locked_inactive = " + rgba(surface0, "d4") + " } } }, misc = { background_color = " + rgba(crust) + " } })";
+}
+
 std::string link_apps(bool on) {
     const std::string dir = export_dir(), home = cfg_home();
     std::vector<std::string> done;

@@ -105,8 +105,9 @@ and versions follow [semantic versioning](https://semver.org/). Every number und
   anything else that changed at the same moment: with the island bar the volume popup had
   been waiting for the bar's repaint (15.7 ms; now 10.7 ms, `bench/results/2026-11-27-*`).
 - Changing the wallpaper with the accent (or theme) taken from it: Hyprland's colours and the
-  apps' palette are now passed on after the crossfade, not in the middle of it (a Hyprland
-  config reload mid-fade made the change stutter).
+  apps' palette are now passed on after the crossfade, not in the middle of it; and Hyprland's
+  colours (borders, group tabs, background) are set live with `eval` instead of a whole
+  config reload, which re-applied everything and showed as a stutter after the switch.
 
 - A bar too wide for its screen no longer runs into itself: after the song title shrinks,
   whole widgets are left out, the least needed first (visualizer, clipboard, stay awake,

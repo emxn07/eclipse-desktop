@@ -267,7 +267,9 @@ int main(int argc, char** argv) {
     // The shell's colours, carried to Hyprland, the terminal and apps (theme.hpp). Hyprland
     // re-reads its config only when its colours really changed.
     auto export_theme = [&] {
-        if (theme::export_desktop() && hypr.available()) hypr.request("reload");
+        // Hyprland's colours change live (eval), not through a config reload: a reload re-applies
+        // everything and showed as a stutter after a wallpaper change
+        if (theme::export_desktop() && hypr.available()) hypr.request("eval " + theme::hyprland_colors());
     };
     auto add_wallpaper = [&](Output* o, bool fade_in = false) {
         walls.push_back(std::make_unique<Wallpaper>(client, o, fade_in));

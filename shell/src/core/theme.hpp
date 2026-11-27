@@ -67,6 +67,10 @@ std::vector<std::string> names();
 // the caller should ask Hyprland to reload).
 bool export_desktop();
 std::string export_dir();
+// The colours conf/look.lua takes from colors.lua (borders, group tabs, the background), as one
+// `hl.config({...})` for Hyprland's `eval`: they change live, without a config reload (which
+// re-applies everything and made a wallpaper change stutter).
+std::string hyprland_colors();
 // eclipse.conf: theme_apps. On: GTK 3 and 4 (gtk.css), GTK 3's theme (adw-gtk3, if installed),
 // qtengine and qt6ct/qt5ct are pointed at the palette files export_desktop() writes (gtk.css,
 // eclipse.colors). Each file is first copied to NAME.before-eclipse (once). Off: those copies

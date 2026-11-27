@@ -273,6 +273,9 @@ int main(int argc, char** argv) {
         // everything and showed as a stutter after a wallpaper change
         if (theme::export_desktop() && hypr.available()) hypr.request("eval " + theme::hyprland_colors());
     };
+    // The desktop cards are drawn in the theme's colours: a new look (light/dark, theme, accent,
+    // font...) means drawing them again. Set below, once add_cards exists.
+    std::function<void()> remake_cards;
     auto add_wallpaper = [&](Output* o, bool changed = false) { // changed: show it with the transition
         walls.push_back(std::make_unique<Wallpaper>(client, o, changed ? config().wallpaper_transition : ""));
         walls.back()->on_loaded = [&, o] {
@@ -284,6 +287,7 @@ int main(int argc, char** argv) {
             if (config().theme == "wallpaper" || config().accent == "wallpaper") {
                 theme::apply();
                 redraw_all();
+                if (remake_cards) remake_cards(); // the accent came from this picture
                 // Hyprland's colours (a config reload) and the apps' palette wait until a
                 // crossfade is over: a reload in the middle of it made the change stutter
                 if (old_walls.empty()) export_theme();
@@ -307,6 +311,14 @@ int main(int argc, char** argv) {
             usages.push_back(std::make_unique<DeskUsage>(client, o));
             usages.back()->update(state.cpu, state.mem_used, state.mem_total);
         }
+    };
+    remake_cards = [&] {
+        media_cards.clear();
+        calendars.clear();
+        analogs.clear();
+        usages.clear();
+        for (auto& o : client.outputs)
+            if (o->ready) add_cards(o.get());
     };
     client.on_output_ready = [&](Output* o) {
         if (wallpaper_enabled()) add_wallpaper(o);
@@ -657,13 +669,11 @@ int main(int argc, char** argv) {
         if (now.desk_media != old.desk_media || now.desk_media_position != old.desk_media_position || now.desk_calendar != old.desk_calendar ||
             now.desk_calendar_position != old.desk_calendar_position || bar_shape_changed ||
             now.desk_analog != old.desk_analog || now.desk_analog_position != old.desk_analog_position ||
-            now.desk_usage != old.desk_usage || now.desk_usage_position != old.desk_usage_position) {
-            media_cards.clear();
-            calendars.clear();
-            analogs.clear();
-            usages.clear();
-            for (auto& o : client.outputs)
-                if (o->ready) add_cards(o.get());
+            now.desk_usage != old.desk_usage || now.desk_usage_position != old.desk_usage_position ||
+            // a new look: they are drawn in the theme's colours and font
+            now.theme != old.theme || now.theme_mode != old.theme_mode || now.accent != old.accent || now.opacity != old.opacity ||
+            now.font != old.font || now.font_size != old.font_size) {
+            remake_cards();
         }
         if (bar_shape_changed || now.bar_on != old.bar_on) {
             bars.clear(); // a layer surface can't change edges: make new ones

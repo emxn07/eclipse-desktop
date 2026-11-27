@@ -124,6 +124,10 @@ and versions follow [semantic versioning](https://semver.org/). Every number und
 
 ### Fixed
 
+- The desktop cards (now playing, calendar, analog clock, usage rings) follow a change of look:
+  light/dark, theme, accent (a new wallpaper's too), opacity and font. They had kept the
+  colours they were first drawn in. Tested in `wallpaper-test.sh`.
+
 - Popups (volume, brightness, notifications) are drawn and handed to the compositor before
   anything else that changed at the same moment: with the island bar the volume popup had
   been waiting for the bar's repaint (15.7 ms; now 10.7 ms, `bench/results/2026-11-27-*`).

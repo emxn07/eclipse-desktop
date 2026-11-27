@@ -58,7 +58,9 @@ wallpaper_fill = $2
 wallpaper_transition = ${3:-fade}
 bar.$(HYPRLAND_INSTANCE_SIGNATURE="$sig" hyprctl -j monitors | python3 -c 'import json,sys; print(json.load(sys.stdin)[0]["name"])') = off
 theme = catppuccin
-theme_mode = dark
+theme_mode = ${MODE:-dark}
+desk_usage = ${USAGE:-off}
+desk_usage_position = center
 desk_clock = off
 desk_media = off
 launcher_standby = off
@@ -147,6 +149,12 @@ check "circle: partway, the new picture in the middle and the old one in the cor
       'blue "$(at 0.5,0.5)" && red "$(at 0.02,0.98)" && red "$(at 0.98,0.98)"'
 sleep 1.5; shot
 check "  and then everywhere, the old one gone ($(walls))" 'blue "$(at 0.02,0.98)" && blue "$(at 0.5,0.5)" && [ "$(walls)" = "eclipse-wallpaper " ]'
+
+# the desktop cards follow light and dark (they used to keep the colours they were drawn in)
+card_px() { at 0.5,0.5 | awk '{print $1 + $2 + $3}'; } # the middle of the usage card (centred), between its rings
+USAGE=on setconf "$work/blue.png" cover none; sleep 1.5; shot; dark_px="$(card_px)"
+USAGE=on MODE=light setconf "$work/blue.png" cover none; sleep 1.5; shot; light_px="$(card_px)"
+check "the usage card goes light with light mode (brightness $dark_px -> $light_px)" '[ "$dark_px" -lt 200 ] && [ "$light_px" -gt 450 ]'
 
 [ "$fails" -eq 0 ] && echo "all passed" || echo "$fails failed"
 exit "$fails"

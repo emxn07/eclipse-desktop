@@ -673,6 +673,10 @@ int main(int argc, char** argv) {
         state.next_event = agenda.next();
         if (now.customs != old.customs) custom.configure();
         export_theme();
+        if (now.theme_apps != old.theme_apps) { // point GTK and Qt at the palette, or put back what they had
+            const std::string did = theme::link_apps(now.theme_apps == "on");
+            if (!did.empty()) fprintf(stderr, "eclipse: theme_apps %s: %s\n", now.theme_apps.c_str(), did.c_str());
+        }
         want_viz();
         arm_sampler(tick_fd);
         state.clock.clear();
@@ -1004,6 +1008,10 @@ int main(int argc, char** argv) {
     arm_clock(clock_fd);
     arm_sampler(tick_fd);
     export_theme();
+    if (config().theme_apps == "on") { // anything not pointed at the palette yet (a new install of an app, say)
+        const std::string did = theme::link_apps(true);
+        if (!did.empty()) fprintf(stderr, "eclipse: theme_apps on: %s\n", did.c_str());
+    }
     long last_slow = now_ms();
     int  slow_ticks = 0;
 

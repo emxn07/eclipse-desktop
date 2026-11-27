@@ -58,13 +58,20 @@ std::vector<std::string> names();
 
 // Carry the current colours to the rest of the desktop (eclipse.conf: theme_desktop). Only
 // eclipsed calls this, after apply(). It writes, under ~/.config/eclipse/theme/:
-//   colors.lua  read by the Hyprland config (borders, groups, background)
-//   foot.ini    terminal colours, for foot.ini to include
+//   colors.lua      read by the Hyprland config (borders, groups, background)
+//   foot.ini        terminal colours, for foot.ini to include
+//   gtk.css         GTK 3 / 4 and libadwaita colours (named colours and CSS variables)
+//   eclipse.colors  a KDE colour scheme, for qtengine / qt6ct / qt5ct
 // and sets the dark/light preference that GTK, libadwaita and Qt apps follow. Files are
 // only rewritten when their contents change. Returns true if Hyprland's file changed (so
 // the caller should ask Hyprland to reload).
 bool export_desktop();
 std::string export_dir();
+// eclipse.conf: theme_apps. On: GTK 3 and 4 (gtk.css), GTK 3's theme (adw-gtk3, if installed),
+// qtengine and qt6ct/qt5ct are pointed at the palette files export_desktop() writes (gtk.css,
+// eclipse.colors). Each file is first copied to NAME.before-eclipse (once). Off: those copies
+// are put back. Safe to call again: what is already done is skipped. Returns what changed.
+std::string link_apps(bool on);
 
 // The wallpaper's own colour, saved by eclipsed whenever the wallpaper changes so that the
 // launcher and lock screen (separate programs) can use it without looking at the picture.

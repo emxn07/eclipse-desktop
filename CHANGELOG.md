@@ -64,6 +64,18 @@ and versions follow [semantic versioning](https://semver.org/). Every number und
   ("eclipse-wallpaper-fade", which Hyprland fades in); the old one is let go a second later.
   The first wallpaper at login still just appears. Tested in `wallpaper-test.sh`.
 
+- **GTK and Qt apps in the palette** (`theme_apps = on`, or Settings → Appearance): eclipsed
+  writes `~/.config/eclipse/theme/gtk.css` (libadwaita's and GTK 3's named colours, and the
+  CSS variables GTK 4.16+ and libadwaita read) and `eclipse.colors` (a KDE colour scheme), on
+  every theme change. Switching it on points `~/.config/gtk-3.0/gtk.css` and
+  `~/.config/gtk-4.0/gtk.css` at the first (GTK 3 keeps your other imports), sets GTK 3's theme
+  to adw-gtk3 (if installed; it follows dark/light), and points qtengine, qt6ct and qt5ct at
+  the second. Every file changed is first copied to `NAME.before-eclipse`; switching it off
+  puts each back exactly (or removes a file that wasn't there). Checked with real apps in the
+  test compositor: zenity (libadwaita), Thunar (GTK 3) and Dolphin (Qt) take the palette;
+  pavucontrol (plain GTK 4) can't. Test: `theme-apps-test.sh` (a stand-in gsettings, so it
+  never changes your desktop).
+
 ### Changed
 
 - The Wi-Fi password line is now the same "type a value" line that Settings uses

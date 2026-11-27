@@ -7,6 +7,9 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <nlohmann/json.hpp>
+#include <sstream>
+#include <unistd.h>
 
 #include "config.hpp"
 #include "util.hpp"
@@ -162,6 +165,66 @@ bool write_if_changed(const std::string& path, const std::string& text) {
 
 std::string g_last_mode; // the colour-scheme preference we last set, so it is only changed on a real change
 
+// ---- theme_apps: pointing GTK and Qt at the palette files
+std::string cfg_home() { return util::env_or("XDG_CONFIG_HOME", util::home() + "/.config"); }
+const char* MARK   = "/* eclipse: theme_apps */";
+const char* ABSENT = "eclipse: there was no file here\n"; // a backup of nothing: restoring deletes the file
+
+bool adw_gtk3_installed() {
+    for (auto dir : {std::string("/usr/share/themes/adw-gtk3"), util::home() + "/.local/share/themes/adw-gtk3",
+                     util::home() + "/.themes/adw-gtk3"})
+        if (std::filesystem::is_directory(dir)) return true;
+    return false;
+}
+
+// NAME.before-eclipse, once: the file as it was before Eclipse first changed it
+void back_up(const std::string& path) {
+    const std::string bak = path + ".before-eclipse";
+    if (std::filesystem::exists(bak)) return;
+    if (auto old = util::read_file(path)) std::ofstream(bak) << *old;
+    else std::ofstream(bak) << ABSENT;
+}
+// Put the backup back (deleting the file if there was none), and forget it
+bool restore(const std::string& path) {
+    const std::string bak = path + ".before-eclipse";
+    auto              old = util::read_file(bak);
+    if (!old) return false;
+    if (*old == ABSENT) unlink(path.c_str());
+    else std::ofstream(path) << *old;
+    unlink(bak.c_str());
+    return true;
+}
+// Replace `key=...` in an ini-style file (adding it under [section] if missing)
+std::string ini_set(const std::string& text, const std::string& section, const std::string& key, const std::string& value) {
+    std::istringstream in(text);
+    std::string        out, line, cur;
+    bool               done = false, saw_section = false;
+    while (std::getline(in, line)) {
+        const std::string t = util::trim(line);
+        if (!t.empty() && t[0] == '[') {
+            if (cur == section && !done) out += key + "=" + value + "\n", done = true;
+            cur = t.substr(1, t.find(']') - 1);
+            if (cur == section) saw_section = true;
+        } else if (cur == section && !done && t.rfind(key + "=", 0) == 0) {
+            out += key + "=" + value + "\n";
+            done = true;
+            continue;
+        }
+        out += line + "\n";
+    }
+    if (!done) out += (saw_section ? "" : "[" + section + "]\n") + key + "=" + value + "\n";
+    return out;
+}
+
+void set_gtk3_theme(const std::string& name) {
+    util::spawn("gsettings set org.gnome.desktop.interface gtk-theme " + name);
+    const std::string ini = cfg_home() + "/gtk-3.0/settings.ini";
+    if (auto text = util::read_file(ini)) {
+        const std::string now = ini_set(*text, "Settings", "gtk-theme-name", name);
+        if (now != *text) write_if_changed(ini, now);
+    }
+}
+
 } // namespace
 
 bool export_desktop() {
@@ -204,13 +267,179 @@ bool export_desktop() {
     }
     write_if_changed(dir + "/foot.ini", ini);
 
+    // ---- GTK 3 and 4: the named colours libadwaita (and adw-gtk3) draw with, plus the classic
+    // GTK 3 ones. Used once theme_apps = on points ~/.config/gtk-{3,4}.0/gtk.css here.
+    auto css_color = [](const char* name, const Color& col) { return "@define-color " + std::string(name) + " #" + hex6(col) + ";\n"; };
+    std::string css   = "/* Written by eclipsed (theme = " + c.theme + ", " + c.theme_mode + "). Changes here are overwritten. */\n";
+    const std::pair<const char*, Color> gtk[] = {
+        {"accent_color", lavender},       {"accent_bg_color", lavender},     {"accent_fg_color", crust},
+        {"destructive_color", red},       {"destructive_bg_color", red},     {"destructive_fg_color", crust},
+        {"success_color", green},         {"success_bg_color", green},       {"success_fg_color", crust},
+        {"warning_color", yellow},        {"warning_bg_color", yellow},      {"warning_fg_color", crust},
+        {"error_color", red},             {"error_bg_color", red},           {"error_fg_color", crust},
+        {"window_bg_color", base},        {"window_fg_color", text},
+        {"view_bg_color", dark ? mantle : base}, {"view_fg_color", text},
+        {"headerbar_bg_color", mantle},   {"headerbar_fg_color", text},      {"headerbar_border_color", text},
+        {"headerbar_backdrop_color", base},
+        {"sidebar_bg_color", mantle},     {"sidebar_fg_color", text},        {"sidebar_backdrop_color", base},
+        {"secondary_sidebar_bg_color", base}, {"secondary_sidebar_fg_color", text},
+        {"card_bg_color", mix(base, surface0, 0.6)}, {"card_fg_color", text},
+        {"dialog_bg_color", base},        {"dialog_fg_color", text},
+        {"popover_bg_color", mantle},     {"popover_fg_color", text},
+        {"thumbnail_bg_color", surface0}, {"thumbnail_fg_color", text},
+        // classic GTK 3 names
+        {"theme_bg_color", base},         {"theme_fg_color", text},          {"theme_base_color", dark ? mantle : base},
+        {"theme_text_color", text},       {"theme_selected_bg_color", lavender}, {"theme_selected_fg_color", crust},
+        {"insensitive_bg_color", mantle}, {"insensitive_fg_color", overlay0}, {"insensitive_base_color", mantle},
+        {"theme_unfocused_bg_color", base}, {"theme_unfocused_fg_color", subtext}, {"theme_unfocused_base_color", mantle},
+        {"theme_unfocused_text_color", subtext}, {"theme_unfocused_selected_bg_color", surface1},
+        {"theme_unfocused_selected_fg_color", text}, {"borders", surface0}, {"unfocused_borders", surface0},
+    };
+    for (auto& [name, col] : gtk) css += css_color(name, col);
+    // GTK 4.16 and later, and libadwaita, read the same colours as CSS variables
+    css += ":root {\n";
+    for (auto& [name, col] : gtk) {
+        std::string var = name;
+        if (var.rfind("theme_", 0) == 0 || var.rfind("insensitive_", 0) == 0 || var == "borders" || var == "unfocused_borders") continue;
+        std::replace(var.begin(), var.end(), '_', '-');
+        css += "    --" + var + ": #" + hex6(col) + ";\n";
+    }
+    css += std::string("    --shade-color: ") + (dark ? "rgb(0 0 0 / 36%)" : "rgb(0 0 0 / 7%)") + ";\n";
+    css += std::string("    --scrollbar-outline-color: ") + (dark ? "rgb(0 0 0 / 50%)" : "#" + hex6(base)) + ";\n}\n";
+    css += "@define-color shade_color " + std::string(dark ? "rgba(0,0,0,0.36)" : "rgba(0,0,0,0.07)") + ";\n";
+    css += "@define-color headerbar_shade_color @shade_color;\n@define-color card_shade_color @shade_color;\n"
+           "@define-color popover_shade_color @shade_color;\n@define-color sidebar_shade_color @shade_color;\n"
+           "@define-color scrollbar_outline_color " + std::string(dark ? "rgba(0,0,0,0.5)" : "#" + hex6(base)) + ";\n";
+    write_if_changed(dir + "/gtk.css", css);
+
+    // ---- Qt: a KDE colour scheme, which qtengine, qt6ct and KDE's own apps all read
+    auto rgb = [](const Color& col) {
+        char b[24];
+        snprintf(b, sizeof b, "%d,%d,%d", (int)std::lround(std::clamp(col.r, 0.0, 1.0) * 255),
+                 (int)std::lround(std::clamp(col.g, 0.0, 1.0) * 255), (int)std::lround(std::clamp(col.b, 0.0, 1.0) * 255));
+        return std::string(b);
+    };
+    auto group = [&](const char* name, const Color& bg, const Color& alt, const Color& fg) {
+        return "[Colors:" + std::string(name) + "]\nBackgroundNormal=" + rgb(bg) + "\nBackgroundAlternate=" + rgb(alt) +
+               "\nForegroundNormal=" + rgb(fg) + "\nForegroundInactive=" + rgb(subtext) + "\nForegroundActive=" + rgb(lavender) +
+               "\nForegroundLink=" + rgb(blue) + "\nForegroundVisited=" + rgb(mauve) + "\nForegroundNegative=" + rgb(red) +
+               "\nForegroundNeutral=" + rgb(yellow) + "\nForegroundPositive=" + rgb(green) + "\nDecorationFocus=" + rgb(lavender) +
+               "\nDecorationHover=" + rgb(lavender) + "\n\n";
+    };
+    std::string kde = "# Written by eclipsed (theme = " + c.theme + ", " + c.theme_mode + "). Changes here are overwritten.\n"
+                      "[General]\nColorScheme=Eclipse\nName=Eclipse\n\n";
+    kde += group("Window", base, mantle, text);
+    kde += group("View", dark ? mantle : base, base, text);
+    kde += group("Button", surface0, base, text);
+    kde += group("Header", mantle, base, text);
+    kde += group("Tooltip", mantle, base, text);
+    kde += group("Complementary", crust, mantle, text);
+    // selected things: the accent with dark text on it
+    kde += "[Colors:Selection]\nBackgroundNormal=" + rgb(lavender) + "\nBackgroundAlternate=" + rgb(mauve) +
+           "\nForegroundNormal=" + rgb(crust) + "\nForegroundInactive=" + rgb(surface0) + "\nForegroundActive=" + rgb(crust) +
+           "\nForegroundLink=" + rgb(crust) + "\nForegroundVisited=" + rgb(crust) + "\nForegroundNegative=" + rgb(red) +
+           "\nForegroundNeutral=" + rgb(yellow) + "\nForegroundPositive=" + rgb(green) + "\nDecorationFocus=" + rgb(lavender) +
+           "\nDecorationHover=" + rgb(lavender) + "\n\n";
+    kde += "[WM]\nactiveBackground=" + rgb(mantle) + "\nactiveForeground=" + rgb(text) + "\ninactiveBackground=" + rgb(base) +
+           "\ninactiveForeground=" + rgb(subtext) + "\n";
+    write_if_changed(dir + "/eclipse.colors", kde);
+
     // ---- apps: the freedesktop dark/light preference (GTK, libadwaita, Qt through the portal)
     const std::string mode = dark ? "prefer-dark" : "prefer-light";
     if (mode != g_last_mode) {
         g_last_mode = mode;
         util::spawn("gsettings set org.gnome.desktop.interface color-scheme " + mode);
+        // GTK 3's theme follows dark/light, but only once link_apps() has saved what it was
+        // (before that, this would change it first and the saved copy would be ours)
+        if (c.theme_apps == "on" && std::filesystem::exists(dir + "/gtk-theme.before-eclipse"))
+            set_gtk3_theme(dark ? "adw-gtk3-dark" : "adw-gtk3");
     }
     return hypr_changed;
+}
+
+std::string link_apps(bool on) {
+    const std::string dir = export_dir(), home = cfg_home();
+    std::vector<std::string> done;
+    std::error_code          ec;
+    // GTK 3 and 4: gtk.css imports ours. GTK 3 keeps your other imports (after ours); its
+    // @define-color lines and rules, and all of GTK 4's (often a whole copied theme, whose fixed
+    // colours would hide the palette), stay in the backup.
+    for (const char* v : {"3.0", "4.0"}) {
+        const std::string path = home + "/gtk-" + v + "/gtk.css";
+        auto              now  = util::read_file(path);
+        if (on) {
+            if (now && now->find(MARK) != std::string::npos) continue; // already
+            back_up(path);
+            std::string css = std::string(MARK) + "\n/* Eclipse's colours (eclipse.conf: theme_apps = on). What was here is in gtk.css.before-eclipse,\n"
+                                                  "   and comes back with theme_apps = off. Your own rules can go at the end. */\n"
+                                                  "@import url(\"file://" + dir + "/gtk.css\");\n";
+            if (now && std::string(v) == "3.0") {
+                std::istringstream in(*now);
+                for (std::string line; std::getline(in, line);)
+                    if (util::trim(line).rfind("@import", 0) == 0) css += util::trim(line) + "\n";
+            }
+            std::filesystem::create_directories(home + "/gtk-" + v, ec);
+            std::ofstream(path) << css;
+            done.push_back("gtk-" + std::string(v) + "/gtk.css");
+        } else if (restore(path)) {
+            done.push_back("gtk-" + std::string(v) + "/gtk.css restored");
+        }
+    }
+    // GTK 3's theme: adw-gtk3 draws with the named colours (most others have them baked in)
+    const std::string theme_bak = dir + "/gtk-theme.before-eclipse";
+    if (on && adw_gtk3_installed()) {
+        if (!std::filesystem::exists(theme_bak)) {
+            std::string was = util::trim(util::capture("gsettings get org.gnome.desktop.interface gtk-theme 2>/dev/null").value_or(""));
+            if (was.size() >= 2 && was.front() == '\'') was = was.substr(1, was.size() - 2);
+            std::ofstream(theme_bak) << was << "\n";
+            back_up(home + "/gtk-3.0/settings.ini");
+            set_gtk3_theme(config().theme_mode == "light" ? "adw-gtk3" : "adw-gtk3-dark");
+            done.push_back("GTK 3 theme adw-gtk3 (was " + (was.empty() ? std::string("unset") : was) + ")");
+        }
+    } else if (!on) {
+        if (auto was = util::read_file(theme_bak)) {
+            const std::string name = util::trim(*was);
+            if (!name.empty()) util::spawn("gsettings set org.gnome.desktop.interface gtk-theme " + name);
+            restore(home + "/gtk-3.0/settings.ini");
+            unlink(theme_bak.c_str());
+            done.push_back("GTK 3 theme back to " + name);
+        }
+    }
+    // Qt: qtengine's colour scheme, and qt6ct's / qt5ct's
+    const std::string scheme = dir + "/eclipse.colors";
+    const std::string qte    = home + "/qtengine/config.json";
+    if (std::filesystem::exists(qte) || std::filesystem::exists(qte + ".before-eclipse")) {
+        if (on) {
+            try {
+                auto j = nlohmann::json::parse(util::read_file(qte).value_or("{}"));
+                if (j["theme"].value("colorScheme", "") != scheme) {
+                    back_up(qte);
+                    j["theme"]["colorScheme"] = scheme;
+                    std::ofstream(qte) << j.dump(4) << "\n";
+                    done.push_back("qtengine");
+                }
+            } catch (...) {
+                done.push_back("qtengine: config.json unreadable, left alone");
+            }
+        } else if (restore(qte)) {
+            done.push_back("qtengine restored");
+        }
+    }
+    for (const char* ct : {"qt6ct", "qt5ct"}) {
+        const std::string path = home + "/" + ct + "/" + ct + ".conf";
+        if (on) {
+            auto text = util::read_file(path);
+            if (!text || text->find("color_scheme_path=" + scheme) != std::string::npos) continue;
+            back_up(path);
+            std::ofstream(path) << ini_set(ini_set(*text, "Appearance", "color_scheme_path", scheme), "Appearance", "custom_palette", "true");
+            done.push_back(ct);
+        } else if (restore(path)) {
+            done.push_back(std::string(ct) + " restored");
+        }
+    }
+    std::string report;
+    for (auto& d : done) report += (report.empty() ? "" : ", ") + d;
+    return report;
 }
 
 void apply() {

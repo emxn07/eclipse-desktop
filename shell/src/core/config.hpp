@@ -76,6 +76,7 @@ struct Config {
     std::string font         = "JetBrainsMono Nerd Font";
     int         font_size    = 10;
     std::string theme_desktop = "on";             // also colour Hyprland's borders, the terminal and apps' dark/light (see theme.hpp)
+    std::string theme_apps    = "off";            // on: GTK and Qt apps take the whole palette (theme.hpp: link_apps)
     // the big clock on the wallpaper
     std::string desk_clock          = "on";              // on or off
     std::string desk_clock_position = "center";          // center, top, bottom, left, right, top-left, top-right, bottom-left, bottom-right

@@ -39,3 +39,6 @@ add_test(NAME lock-screen COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/lock-test.sh ${CMA
 add_test(NAME idle-and-sleep COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/idle-test.sh ${CMAKE_BINARY_DIR})
 add_test(NAME tray-menus COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/tray-test.sh ${CMAKE_BINARY_DIR})
 add_test(NAME theme-desktop COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/theme-test.sh ${CMAKE_BINARY_DIR})
+
+add_executable(theme-apps theme-apps.cpp)
+target_link_libraries(theme-apps PRIVATE eclipse_core)

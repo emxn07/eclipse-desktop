@@ -100,7 +100,6 @@ above compare the two shells as they are, not like for like.
 **Planned** (the full list is [docs/PARITY.md](docs/PARITY.md))
 
 - Calendar events, weather.
-- The full palette for GTK and Qt apps (they follow dark/light already).
 - Bar position and appearance options, more desktop widgets, hooks.
 
 **Experimental**
@@ -316,6 +315,7 @@ ones:
 | `opacity` | `0.94` | bar, panels and popups; 0.3 to 1 |
 | `font`, `font_size` | `JetBrainsMono Nerd Font`, `10` | |
 | `theme_desktop` | `on` | also colour Hyprland, the terminal and apps' dark/light |
+| `theme_apps` | `off` | `on`: GTK and Qt apps in the whole palette (their settings backed up first) |
 | `clock_format` | `%a %d %b  %H:%M` | strftime |
 | `wallpaper` | `~/.config/hypr/wallpapers/eclipse.png` | `none` to leave it to another tool |
 | `wallpaper.SCREEN` | none | one screen's own picture, e.g. `wallpaper.HDMI-A-1` |
@@ -535,8 +535,12 @@ Development paused after 0.2.0 (2026-11-15). In rough order of value, if it resu
   menus, submenus, choosing an entry). Clicking an icon on the bar is not covered by the
   tests, and it has not been tried with Discord or Steam yet. No tooltips.
 - To theme the terminal, add `include=~/.config/eclipse/theme/foot.ini` as the first line
-  of `~/.config/foot/foot.ini`; terminals already open keep their colours. GTK and Qt apps
-  follow light/dark only. The light variants of Nord and Dracula are derived.
+  of `~/.config/foot/foot.ini`; terminals already open keep their colours. With
+  `theme_apps = on`, libadwaita apps, GTK 3 apps (with the adw-gtk3 theme) and Qt apps take
+  the palette when they next start; plain GTK 4 apps without libadwaita (pavucontrol, for
+  one) can't be recoloured from outside, GTK 4 keeps its theme's colours to itself. A stylesheet
+  of your own that hard-codes colours (Caelestia's thunar.css, say) still wins over the
+  palette. The light variants of Nord and Dracula are derived.
 - Brightness percentages are on a perceptual curve, so the bar's number differs from
   `brightnessctl`'s linear one.
 - `/etc/pam.d/eclipse-lock` is created only by the installer's package step. Without it

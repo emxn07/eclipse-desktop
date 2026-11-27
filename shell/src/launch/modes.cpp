@@ -1927,6 +1927,13 @@ apps.begin(), apps.end(), [&](const std::string& a, const std::string& b) {
                                config().load();
                                p.rebuild();
                            }));
+    if (c.theme_desktop != "off")
+        items.push_back(toggle("  GTK and Qt apps in these colours too", "Their colour settings are backed up first; off puts them back",
+                               icon::palette, c.theme_apps == "on", [&p](bool v) {
+                                   config_set("theme_apps", v ? "on" : "off");
+                                   config().load();
+                                   p.rebuild();
+                               }));
     items.push_back(header("Notifications and bar"));
     {
         const int t = c.notify_timeout_ms;

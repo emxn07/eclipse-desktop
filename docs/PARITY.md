@@ -174,7 +174,7 @@ switches) and a small panel per subject, opened from the bar or the launcher.
 | Light and dark mode | ✅ | |
 | Whole palette generated from the wallpaper | ✅ | one generator; Noctalia offers several schemes |
 | Custom and community palettes | 🟡 | a custom accent colour; no palette files |
-| Applying the palette to GTK, Qt, terminals, editors, the browser | 🟡 | Hyprland and foot get the palette; GTK, libadwaita and Qt get dark/light only |
+| Applying the palette to GTK, Qt, terminals, editors, the browser | 🟡 | Hyprland, foot, and with `theme_apps = on` libadwaita, GTK 3 (adw-gtk3) and Qt (qtengine, qt6ct, qt5ct) apps; not plain GTK 4 apps, editors or the browser |
 | Fonts, UI scale, corner radius, shadows, animation speed | 🟡 | font, font size, opacity; the rest is fixed |
 | Panel transparency modes, blur | 🟡 | one `opacity` setting; blur behind every see-through Eclipse surface comes from Hyprland layer rules; panels have a soft shadow |
 | Screen corners, hot corners | ⬜ | |

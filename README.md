@@ -69,7 +69,8 @@ above compare the two shells as they are, not like for like.
 - **Themes**: Catppuccin, Tokyo Night, Gruvbox, Nord, Dracula, or a palette built from the
   wallpaper; dark and light; accent from the theme, the wallpaper or any colour; opacity;
   font. Changing one applies at once in the shell, Hyprland's borders and new terminals,
-  and light/dark is passed on to GTK, libadwaita and Qt apps.
+  and light/dark is passed on to GTK, libadwaita and Qt apps; with `theme_apps = on` they take
+  the whole palette (libadwaita, GTK 3 and Qt apps; settings backed up, undone exactly).
 - **Notifications**: popups with the app's icon or picture and action buttons, history that
   survives a restart, Do Not Disturb; choose the corner, and silence or ignore single apps.
 - **Volume and brightness** keys and popups, handled inside the shell, and popups when Wi-Fi,

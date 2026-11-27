@@ -591,8 +591,15 @@ The project isn't public yet. For now:
 
 ## Licence
 
-Not chosen yet. Third-party files keep their own licences: `shell/third_party/nlohmann`
-(MIT), `shell/protocols/wlr-layer-shell-unstable-v1.xml` and
-`shell/tests/virtual-keyboard-unstable-v1.xml` (MIT-style, stated in each file). The emoji
+Eclipse is free software under the GNU Affero General Public License, version 3 or (at your
+option) any later version: see [LICENSE](LICENSE). Its look follows
+[Serpantinum](https://github.com/ilyamiro/serpantinum) (Copyright (C) 2026 Illia Miroshnichenko,
+AGPL-3.0-or-later); anything taken from it says so in the file it went into, and lives under
+`shell/third_party/serpantinum/` where it is a file of its own.
+
+Third-party files keep their own licences: `shell/third_party/nlohmann`
+(MIT), `shell/protocols/wlr-layer-shell-unstable-v1.xml`,
+`shell/tests/virtual-keyboard-unstable-v1.xml` and `shell/tests/wlr-virtual-pointer-unstable-v1.xml`
+(MIT-style, stated in each file). The emoji
 list (`shell/src/launch/emoji_data.inc`) comes from [Noctalia](https://github.com/noctalia-dev/noctalia),
 MIT, Copyright (c) 2026 noctalia-dev: see `shell/third_party/noctalia/`.

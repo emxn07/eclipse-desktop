@@ -3,9 +3,11 @@
 The user wants Eclipse to look and behave like [Serpantinum](https://github.com/ilyamiro/serpantinum)
 (ilyamiro, QML on Quickshell, AGPL-3.0), "near 1:1, with your own spin". Rules for this work:
 
-- **Its look and behaviour, our code.** Never copy its QML, JavaScript, shaders, icons or images:
-  AGPL code would make Eclipse AGPL, and Eclipse's licence is the user's decision (still open).
-  Look at its screenshots and module list; write everything in Eclipse's own C++.
+- **Forking is allowed** (the user, 2026-11-27): Eclipse is AGPL-3.0-or-later like Serpantinum,
+  so its code can be translated and its assets (icons, images, fonts, sounds) reused. Keep its
+  notice ("Copyright (C) 2026 Illia Miroshnichenko", AGPL-3.0-or-later) in every file that takes
+  from it, put whole files under `shell/third_party/serpantinum/`, and record each use in the
+  CHANGELOG. Its QML can't run in Eclipse (C++ on Wayland): translate the logic and layout.
 - Fonts are fine to share: its default, Adwaita Mono (OFL), is Eclipse's `font` for the user.
 - Eclipse's own rules still hold: idle cost measured with `bench/bench.py`, nothing kept running
   that isn't on screen, tests in the nested Hyprland.

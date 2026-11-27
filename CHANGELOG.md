@@ -147,6 +147,9 @@ and versions follow [semantic versioning](https://semver.org/). Every number und
   card). Tested with a virtual pointer (`tests/pointerdrag`, wlr-virtual-pointer; the protocol
   file is MIT, its notice inside it).
 
+- **Licence: AGPL-3.0-or-later** (`LICENSE`), so that Serpantinum's code and assets (same
+  licence) can be taken over, with its notice kept.
+
 ### Changed
 
 - The Wi-Fi password line is now the same "type a value" line that Settings uses

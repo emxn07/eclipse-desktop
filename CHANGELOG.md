@@ -88,6 +88,13 @@ and versions follow [semantic versioning](https://semver.org/). Every number und
 
 ### Fixed
 
+- A bar too wide for its screen no longer runs into itself: after the song title shrinks,
+  whole widgets are left out, the least needed first (visualizer, clipboard, stay awake,
+  memory, CPU, your own widgets, keyboard layout, brightness, weather, now playing,
+  Bluetooth, notifications, tray, then network and volume; on the left, open windows, the
+  wallpaper button, search, Claude, the control centre). Battery, power, the clock and the
+  workspaces always stay. They come back as soon as there is room.
+
 - The wallpaper picker lists only pictures the shell can read, judged by the file's first
   bytes. An AVIF saved with a `.jpg` name used to show as an empty tile and, when chosen,
   left a plain-colour desktop.

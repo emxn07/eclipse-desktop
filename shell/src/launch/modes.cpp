@@ -2145,6 +2145,36 @@ std::vector<Item> control_items(Panel& p) {
     more.run  = [&p] { p.switch_to(Mode::Settings); return true; };
     items.push_back(std::move(more));
 
+    // at a glance: the weather, the processor and memory, each opening its own panel. They
+    // keep moving while the panel is open (read again every two seconds; nothing when closed).
+    items.push_back(header("At a glance"));
+    {
+        const auto w   = weather::read();
+        const auto key = util::read_file(weather::dir() + "/key").value_or("");
+        Item       t   = w.ok && key == util::trim(c.weather_location) + "|" + c.weather_units
+                             ? tile(std::to_string(w.temp) + w.unit, weather::describe(w.code), weather::icon(w.code, w.day), theme::yellow, true)
+                             : tile("Weather", c.weather_location.empty() ? "set a town" : "not fetched yet", weather::icon(3, true), theme::yellow, false);
+        t.run = [&p] { p.switch_to(Mode::Weather); return true; };
+        if (c.weather_location.empty()) t.run = [&p] { p.switch_to(Mode::Settings); return true; };
+        items.push_back(std::move(t));
+
+        const SysSample s   = sample_system();
+        char            buf[64];
+        if (s.cpu >= 0) snprintf(buf, sizeof buf, "%.0f%%%s", s.cpu, s.temp > 0 ? (" · " + std::to_string((int)std::lround(s.temp)) + "°C").c_str() : "");
+        else snprintf(buf, sizeof buf, "…");
+        Item cpu  = tile("Processor", buf, icon::gauge, theme::peach, false);
+        cpu.meter = s.cpu >= 0 ? (int)std::lround(s.cpu) : 0;
+        cpu.run   = [&p] { p.switch_to(Mode::System); return true; };
+        items.push_back(std::move(cpu));
+
+        snprintf(buf, sizeof buf, "%.1f of %.0f GB", s.mem_used, s.mem_total);
+        Item mem  = tile("Memory", buf, icon::memory, theme::mauve, false);
+        mem.meter = s.mem_total > 0 ? (int)std::lround(100 * s.mem_used / s.mem_total) : 0;
+        mem.run   = [&p] { p.switch_to(Mode::System); return true; };
+        items.push_back(std::move(mem));
+        p.live_ms = s.cpu >= 0 ? 2000 : 400; // the first CPU reading needs a second look
+    }
+
     // volume and brightness
     if (!p.audio.connected()) {
         p.audio.on_change = [&p] { p.audio_changed = true; };
@@ -2186,6 +2216,16 @@ std::vector<Item> control_items(Panel& p) {
         };
         items.push_back(std::move(cover));
     }
+
+    // and the way out: four small buttons, as the power menu has them
+    for (const char* name : {"Lock", "Suspend", "Restart", "Shut down"})
+        for (auto& it : power_items())
+            if (it.title == name) {
+                Item b      = tile(it.title, "", it.icon, it.icon_color, false);
+                b.tile_cols = 4;
+                b.command   = it.command;
+                items.push_back(std::move(b));
+            }
     return items;
 }
 

@@ -56,7 +56,8 @@ above compare the two shells as they are, not like for like.
 - **Control centre** (the `control` widget, or "Control centre" in the launcher): your name,
   the date and uptime; tiles for Wi-Fi, Bluetooth, Do Not Disturb, night light, stay awake,
   power mode, dark mode, a screenshot and Settings (Enter or a click switches or acts,
-  Ctrl + Enter opens that subject's panel); volume and brightness; what's playing.
+  Ctrl + Enter opens that subject's panel); the weather, processor and memory at a glance;
+  volume and brightness; what's playing; lock, suspend, restart and shut down.
 - **Panels**: Wi-Fi, Bluetooth, sound (volume, microphone, each app's volume, output and
   input devices),
   brightness (laptop, external monitors through DDC/CI, keyboard light) and night light, system

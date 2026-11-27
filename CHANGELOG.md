@@ -86,6 +86,14 @@ and versions follow [semantic versioning](https://semver.org/). Every number und
 - **Lock screen:** your picture (`~/.face`) in a ring above your name, or your initial in an
   accent-coloured circle; left out on a screen too short for it. The password box is a pill.
 
+- **Control centre, dashboard style:** under the switches, "At a glance": the weather (opens
+  the forecast), the processor with its temperature and the memory, each with a level bar
+  (open the system panel; read every two seconds while the panel is open, nothing when it is
+  closed); along the bottom, Lock, Suspend, Restart and Shut down as four small buttons (the
+  power menu's own commands). Nothing that was there before was taken away. Tiles can now sit
+  any number to a line (`Item::tile_cols`), show a level (`Item::meter`), and without a
+  subtitle are drawn small: the icon over the name.
+
 ### Changed
 
 - The Wi-Fi password line is now the same "type a value" line that Settings uses

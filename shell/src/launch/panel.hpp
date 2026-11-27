@@ -25,7 +25,8 @@ enum class Kind {
     Info,    // text that can't be selected
     Cover,   // album art with the title beside it (media); Enter runs it like an action
     Graph,   // a reading with the last minute drawn beside it (the system panel)
-    Tile,    // a square button; tiles in a row of the list sit three to a line (the control centre).
+    Tile,    // a square button; tiles in a row of the list sit `tile_cols` to a line (the control centre);
+             // with no subtitle, a smaller one: its icon over its name.
              // With `toggle` it switches (lit while `on`); with `run` it acts. Ctrl + Enter: `run_ctrl`.
 };
 
@@ -58,6 +59,8 @@ struct Item {
     std::string           note;            // Cover rows: a third, smaller line
     bool faded = false;                   // Info: drawn dim (a menu entry that is switched off)
     std::vector<float> graph;             // Graph: the last readings, oldest first, 0..1
+    int  tile_cols = 3;                   // Tile: how many to a line (a change of count starts a new set of tiles)
+    int  meter     = -1;                  // Tile: 0-100 draws a level bar along its foot (CPU, memory...)
 
     bool selectable() const { return kind != Kind::Header && kind != Kind::Info && kind != Kind::Graph; }
 };

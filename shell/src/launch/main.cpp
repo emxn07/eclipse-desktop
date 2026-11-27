@@ -109,9 +109,9 @@ void mark(const char* what) {
 }
 
 constexpr int COVER = 72, COVER_H = COVER + 16;
-constexpr int TILE_H = 80, TILE_GAP = 8; // control-centre tiles: three to a line
+constexpr int TILE_H = 80, TILE_SMALL_H = 64, TILE_GAP = 8; // control-centre tiles
 // The tallest a panel's list gets before it scrolls: the control centre shows all of itself
-int list_max(Mode m) { return m == Mode::Control ? 13 * ROW_H : MAX_LIST_H; }
+int list_max(Mode m) { return m == Mode::Control ? 17 * ROW_H : MAX_LIST_H; }
 int surf_h(Mode m) { return INPUT_H + PAD + list_max(m) + PAD + 2 * EDGE; }
 int row_h(const Item& it) { return it.kind == Kind::Header ? HEAD_H : it.kind == Kind::Cover ? COVER_H : ROW_H; }
 
@@ -372,7 +372,10 @@ int main(int argc, char** argv) {
     // Control-centre tiles sit three to a line: tcol[i] is a tile's column (-1: not a tile). Only
     // the first tile of a line takes height in the list, so the row-by-row code still adds up.
     std::vector<int> tcol;
-    auto rh = [&](int i) { return rows[i].kind == Kind::Tile ? (tcol[i] == 0 ? TILE_H : 0) : row_h(rows[i]); };
+    auto rh = [&](int i) {
+        if (rows[i].kind != Kind::Tile) return row_h(rows[i]);
+        return tcol[i] == 0 ? (rows[i].subtitle.empty() ? TILE_SMALL_H : TILE_H) : 0;
+    };
     auto refresh = [&] {
         if (p.changed) {
             p.items   = build_items(p);
@@ -381,8 +384,9 @@ int main(int argc, char** argv) {
         rows = filter_items(p);
         tcol.assign(rows.size(), -1);
         for (int i = 0, c = 0; i < (int)rows.size(); i++) {
-            if (rows[i].kind == Kind::Tile) tcol[i] = c, c = (c + 1) % 3;
-            else c = 0;
+            if (rows[i].kind != Kind::Tile) { c = 0; continue; }
+            if (i > 0 && rows[i - 1].kind == Kind::Tile && rows[i - 1].tile_cols != rows[i].tile_cols) c = 0; // a new set
+            tcol[i] = c, c = (c + 1) % std::max(1, rows[i].tile_cols);
         }
         if (selected >= (int)rows.size() || selected < 0 || !rows[selected].selectable()) {
             int s = first_selectable(std::min(selected, (int)rows.size() - 1), -1);
@@ -470,9 +474,10 @@ int main(int argc, char** argv) {
         }
     };
     // where a tile is: x and width (its line's y comes from the list)
-    auto tile_x = [&](int col, double& x, double& w) {
-        w = (L.w - 16 - 2 * TILE_GAP) / 3.0;
-        x = L.x + 8 + col * (w + TILE_GAP);
+    auto tile_x = [&](int col, int cols, double& x, double& w) {
+        cols = std::max(1, cols);
+        w    = (L.w - 16 - (cols - 1) * TILE_GAP) / (double)cols;
+        x    = L.x + 8 + col * (w + TILE_GAP);
     };
     // which row is at surface (x, y) (or -1)
     auto row_at = [&](double x, double y) {
@@ -485,7 +490,7 @@ int main(int argc, char** argv) {
                 if (tcol[i] != 0) return i;
                 for (int k = i; k < (int)rows.size() && tcol[k] >= 0 && (k == i || tcol[k] > 0); k++) { // the tile under x
                     double tx, tw;
-                    tile_x(tcol[k], tx, tw);
+                    tile_x(tcol[k], rows[k].tile_cols, tx, tw);
                     if (x >= tx && x < tx + tw) return k;
                 }
                 return -1;
@@ -731,8 +736,9 @@ int main(int argc, char** argv) {
             if (it.kind == Kind::Tile) { // a square button, lit while on
                 if (tcol[i] == 0) line_y = y;
                 double tx, tw;
-                tile_x(tcol[i], tx, tw);
-                const double ty = line_y + 4, th = TILE_H - 8;
+                tile_x(tcol[i], it.tile_cols, tx, tw);
+                const bool   small = it.subtitle.empty();
+                const double ty = line_y + 4, th = (small ? TILE_SMALL_H : TILE_H) - 8;
                 const bool   sel = i == selected;
                 draw::fill_rounded(cr, tx, ty, tw, th, 12, it.on ? theme::fade(it.icon_color, 0.22) : sel ? theme::surface0 : theme::fade(theme::surface0, 0.55));
                 if (sel) {
@@ -741,10 +747,25 @@ int main(int argc, char** argv) {
                     cairo_set_line_width(cr, 1.5);
                     cairo_stroke(cr);
                 }
-                // icon above, then the name and its state
-                draw::text_vcenter(cr, tx + 12, ty + 18, it.icon ? it.icon : icon::app, {theme::font_big, it.on ? it.icon_color : theme::subtext});
-                draw::text_vcenter(cr, tx + 12, ty + th - 30, it.title, {theme::font_bold, theme::text, (int)tw - 20});
-                draw::text_vcenter(cr, tx + 12, ty + th - 13, it.subtitle, {theme::font, theme::subtext, (int)tw - 20});
+                if (small) { // its icon over its name, centred
+                    int iw, ih, nw, nh;
+                    draw::measure(it.icon ? it.icon : icon::app, {theme::font_big}, iw, ih);
+                    draw::measure(it.title, {theme::font}, nw, nh);
+                    draw::text_vcenter(cr, std::round(tx + (tw - iw) / 2), ty + th / 2 - 9, it.icon ? it.icon : icon::app, {theme::font_big, it.icon_color});
+                    draw::text_vcenter(cr, std::round(tx + (tw - std::min(nw, (int)tw - 8)) / 2), ty + th - 13, it.title,
+                                       {theme::font, sel ? theme::text : theme::subtext, (int)tw - 8});
+                } else { // icon above, then the name and its state
+                    const double up = it.meter >= 0 ? 5 : 0; // room for the level bar underneath
+                    draw::text_vcenter(cr, tx + 12, ty + 18, it.icon ? it.icon : icon::app, {theme::font_big, it.on ? it.icon_color : theme::subtext});
+                    draw::text_vcenter(cr, tx + 12, ty + th - 30 - up, it.title, {theme::font_bold, theme::text, (int)tw - 20});
+                    draw::text_vcenter(cr, tx + 12, ty + th - 13 - up, it.subtitle, {theme::font, theme::subtext, (int)tw - 20});
+                }
+                if (it.meter >= 0) { // a level along its foot
+                    const double mw = tw - 24, mx = tx + 12, my = ty + th - 8;
+                    draw::fill_rounded(cr, mx, my, mw, 3, 1.5, theme::surface1);
+                    draw::fill_rounded(cr, mx, my, std::max(3.0, mw * std::clamp(it.meter, 0, 100) / 100.0), 3, 1.5,
+                                       it.meter >= 85 ? theme::red : it.icon_color);
+                }
                 y += h;
                 continue;
             }
@@ -897,17 +918,18 @@ int main(int argc, char** argv) {
     // Up / Down: a line of tiles at a time; past the first or last line, out of the tiles
     auto vmove = [&](int d) {
         if (selected >= (int)rows.size() || tcol[selected] < 0) return move(d);
-        int first = selected, last = selected; // this run of tiles
-        while (first > 0 && tcol[first - 1] >= 0) first--;
-        while (last + 1 < (int)rows.size() && tcol[last + 1] >= 0) last++;
-        const int line = (selected - first) / 3, lines = (last - first) / 3 + 1;
+        int first = selected, last = selected; // this set of tiles
+        while (first > 0 && tcol[first - 1] >= 0 && rows[first - 1].tile_cols == rows[selected].tile_cols) first--;
+        while (last + 1 < (int)rows.size() && tcol[last + 1] >= 0 && rows[last + 1].tile_cols == rows[selected].tile_cols) last++;
+        const int cols = std::max(1, rows[selected].tile_cols);
+        const int line = (selected - first) / cols, lines = (last - first) / cols + 1;
         if (line + d >= 0 && line + d < lines) { // the tile above or below, or the last one on a short last line
-            selected = std::min(selected + 3 * d, last);
+            selected = std::min(selected + cols * d, last);
             surf.request_redraw();
             return;
         }
         const int s = first_selectable(std::clamp(d > 0 ? last + 1 : first - 1, 0, (int)rows.size() - 1), d);
-        if (s >= 0 && tcol[s] < 0) selected = s;
+        if (s >= 0) selected = s; // the row past them (or the first of the next set of tiles)
         surf.request_redraw();
     };
     auto month = [&](int d) { p.cal_offset += d; surf.request_redraw(); };

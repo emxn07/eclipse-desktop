@@ -1648,7 +1648,7 @@ apps.begin(), apps.end(), [&](const std::string& a, const std::string& b) {
             if (auto dash = guess.find('-'); guess.rfind("calendar-", 0) == 0 || guess.rfind("www-", 0) == 0) guess = guess.substr(dash + 1);
             if (guess.empty() || guess.size() > 24) guess = "calendar";
             Ask n;
-            n.prompt = "A short name for it, e.g. uni";
+            n.prompt = "A short name for it, e.g. work";
             n.hint   = "Name the calendar";
             n.icon   = icon::calendar;
             n.done   = [save, address](const std::string& typed) {

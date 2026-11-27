@@ -85,6 +85,7 @@ struct Config {
     std::string desk_clock_format   = "%H:%M";
     std::string desk_clock_date     = "%A, %d %B";       // "off" for no date line
     std::string desk_clock_color    = "auto";            // auto (from the wallpaper) or #rrggbb
+    std::string desk_clock_style    = "line";            // line, or stacked (the hours over the minutes; the lock screen too)
     std::string desk_media             = "on";            // now-playing card on the desktop (only while something plays)
     std::string visualizer             = "on";            // bars that move with the music (cava), on the card and the `visualizer` widget
     std::string desk_media_position    = "bottom-left";

@@ -240,7 +240,16 @@ int main(int argc, char** argv) {
     Auth        auth;
     std::string message;        // under the password box
     bool        failed = false; // colour the box red until the next key
-    std::string time_text = now(config().clock_format.find("%I") != std::string::npos ? "%I:%M" : "%H:%M");
+    // the time: one line, or (desk_clock_style = stacked, as on the desktop) the hours over the minutes
+    auto lock_time = [] {
+        const bool twelve = config().clock_format.find("%I") != std::string::npos;
+        if (config().desk_clock_style == "stacked") return now(twelve ? "%I" : "%H") + "\n" + now("%M");
+        return now(twelve ? "%I:%M" : "%H:%M");
+    };
+    std::string time_text = lock_time();
+    // your picture (~/.face, as display managers use), round above your name; your initial if there is none
+    cairo_surface_t* face = nullptr;
+    if (const std::string f = util::home() + "/.face"; access(f.c_str(), R_OK) == 0) face = image::load(f, 192, 192);
     std::string date_text = now("%A, %d %B");
     const std::string user = Auth::user_name();
     const std::string font = config().desk_clock_font;
@@ -317,12 +326,24 @@ int main(int argc, char** argv) {
 
         // time and date
         draw::TextOpts tf{font.c_str(), s.ink};
-        tf.px      = std::clamp(h * 0.14, 72.0, 220.0);
+        const auto     nl      = time_text.find('\n');
+        const bool     stacked = nl != std::string::npos;
+        tf.px      = stacked ? std::clamp(h * 0.115, 64.0, 190.0) : std::clamp(h * 0.14, 72.0, 220.0);
         tf.spacing = -tf.px * 0.02;
-        int tw, th;
-        draw::measure(time_text, tf, tw, th);
-        const double ty = std::round(h * 0.26);
-        draw::text(cr, std::round((w - tw) / 2.0), ty, time_text, tf);
+        int          tw, th;
+        const double ty = std::round(h * (stacked ? 0.11 : 0.26));
+        if (stacked) { // the hours over the minutes, tight (digits have no descenders)
+            int w0, h0, w1, h1;
+            draw::measure(time_text.substr(0, nl), tf, w0, h0);
+            draw::measure(time_text.substr(nl + 1), tf, w1, h1);
+            const int line = (int)std::round(std::max(h0, h1) * 0.82);
+            draw::text(cr, std::round((w - w0) / 2.0), ty, time_text.substr(0, nl), tf);
+            draw::text(cr, std::round((w - w1) / 2.0), ty + line, time_text.substr(nl + 1), tf);
+            tw = std::max(w0, w1), th = line + std::max(h0, h1);
+        } else {
+            draw::measure(time_text, tf, tw, th);
+            draw::text(cr, std::round((w - tw) / 2.0), ty, time_text, tf);
+        }
         draw::TextOpts df{font.c_str(), s.ink};
         df.px      = std::max(16.0, tf.px * 0.16);
         df.spacing = df.px * 0.06;
@@ -330,6 +351,7 @@ int main(int argc, char** argv) {
         int dw, dh;
         draw::measure(date_text, df, dw, dh);
         draw::text(cr, std::round((w - dw) / 2.0), ty + th, date_text, df);
+        const double date_bottom = ty + th + dh;
 
         // who, and the password box
         double fx, fy;
@@ -337,10 +359,36 @@ int main(int argc, char** argv) {
         int uw, uh;
         draw::measure(user, {theme::font_bold, theme::subtext}, uw, uh);
         draw::text(cr, std::round((w - uw) / 2.0), fy - uh - 12, user, {theme::font_bold, theme::subtext});
+        if (const double r = 40, cx = w / 2.0, cy = fy - uh - 12 - 12 - r; cy - r > date_bottom + 12) {
+            // your picture in a circle above your name, ringed in the accent (left out on a screen too short for it)
+            cairo_save(cr);
+            cairo_new_path(cr); // nothing joined on from the text drawn before
+            cairo_arc(cr, cx, cy, r, 0, 2 * M_PI);
+            if (face) {
+                cairo_clip(cr);
+                cairo_translate(cr, cx - r, cy - r);
+                image::paint_cover(cr, face, 2 * r, 2 * r);
+            } else { // no ~/.face: the first letter of your name
+                draw::color(cr, theme::fade(theme::lavender, 0.25));
+                cairo_fill(cr);
+                const std::string initial(1, (char)std::toupper((unsigned char)(user.empty() ? '?' : user[0])));
+                draw::TextOpts io{theme::font_bold, theme::lavender};
+                io.px = r;
+                int iw, ih;
+                draw::measure(initial, io, iw, ih);
+                draw::text(cr, std::round(cx - iw / 2.0), std::round(cy - ih / 2.0), initial, io);
+            }
+            cairo_restore(cr);
+            cairo_new_path(cr);
+            cairo_arc(cr, cx, cy, r + 1.5, 0, 2 * M_PI);
+            draw::color(cr, theme::fade(theme::lavender, 0.8));
+            cairo_set_line_width(cr, 2);
+            cairo_stroke(cr);
+        }
 
         const theme::Color edge = failed ? theme::red : auth.busy() ? theme::teal : theme::lavender;
-        draw::fill_rounded(cr, fx, fy, FIELD_W, FIELD_H, 14, theme::fade(theme::base, 0.9));
-        draw::rounded_rect(cr, fx + 1, fy + 1, FIELD_W - 2, FIELD_H - 2, 13);
+        draw::fill_rounded(cr, fx, fy, FIELD_W, FIELD_H, FIELD_H / 2, theme::fade(theme::base, 0.9)); // a pill
+        draw::rounded_rect(cr, fx + 1, fy + 1, FIELD_W - 2, FIELD_H - 2, FIELD_H / 2 - 1);
         draw::color(cr, edge);
         cairo_set_line_width(cr, 2);
         cairo_stroke(cr);
@@ -555,7 +603,7 @@ int main(int argc, char** argv) {
         if (fds[2].revents & POLLIN) {
             uint64_t n;
             if (read(clock_fd, &n, sizeof n) < 0) {}
-            time_text = now(config().clock_format.find("%I") != std::string::npos ? "%I:%M" : "%H:%M");
+            time_text = lock_time();
             date_text = now("%A, %d %B");
             read_info(); // the weather file may have been renewed
             arm_minute(clock_fd);
@@ -583,6 +631,7 @@ int main(int argc, char** argv) {
     for (auto& [o, s] : screens)
         if (s.back) cairo_surface_destroy(s.back);
     screens.clear();
+    if (face) cairo_surface_destroy(face);
     close(clock_fd);
     return exit_status;
 }

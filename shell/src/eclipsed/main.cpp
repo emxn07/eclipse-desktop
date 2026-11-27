@@ -637,7 +637,7 @@ int main(int argc, char** argv) {
         const bool clock_changed = now.desk_clock != old.desk_clock || now.desk_clock_position != old.desk_clock_position ||
                                    now.desk_clock_font != old.desk_clock_font || now.desk_clock_size != old.desk_clock_size ||
                                    now.desk_clock_format != old.desk_clock_format || now.desk_clock_date != old.desk_clock_date ||
-                                   now.desk_clock_color != old.desk_clock_color;
+                                   now.desk_clock_color != old.desk_clock_color || now.desk_clock_style != old.desk_clock_style;
         if (now.desk_media != old.desk_media || now.desk_media_position != old.desk_media_position || now.desk_calendar != old.desk_calendar ||
             now.desk_calendar_position != old.desk_calendar_position || bar_shape_changed) {
             media_cards.clear();

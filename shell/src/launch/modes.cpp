@@ -1597,6 +1597,12 @@ apps.begin(), apps.end(), [&](const std::string& a, const std::string& b) {
         config().load();
         p.rebuild();
     }));
+    items.push_back(toggle("Hours over the minutes", "On the desktop and the lock screen", icon::clock, c.desk_clock_style == "stacked",
+                           [&p](bool v) {
+                               config_set("desk_clock_style", v ? "stacked" : "line");
+                               config().load();
+                               p.rebuild();
+                           }));
     if (desk_on) {
         items.push_back(toggle("Show the date under it", "", icon::calendar, c.desk_clock_date != "off" && !c.desk_clock_date.empty(),
                                [&p](bool v) {

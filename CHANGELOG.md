@@ -81,6 +81,11 @@ and versions follow [semantic versioning](https://semver.org/). Every number und
   (blurred by Hyprland) between them; the workspace numbers, tray icons and open windows each
   share one pill.
 
+- **Stacked clock** (`desk_clock_style = stacked`; Settings → "Hours over the minutes"): the
+  hours over the minutes, set tight, on the desktop and on the lock screen.
+- **Lock screen:** your picture (`~/.face`) in a ring above your name, or your initial in an
+  accent-coloured circle; left out on a screen too short for it. The password box is a pill.
+
 ### Changed
 
 - The Wi-Fi password line is now the same "type a value" line that Settings uses

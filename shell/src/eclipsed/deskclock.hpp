@@ -31,6 +31,8 @@ class DeskClock {
     std::unique_ptr<LayerSurface> m_surface;
     std::string                   m_time, m_date;
     int                           m_w = 0, m_h = 0, m_time_w = 0, m_time_h = 0, m_date_w = 0, m_date_h = 0;
+    // desk_clock_style = stacked: the hours over the minutes (m_time is "19\n33"); each line's width
+    int                           m_line_w[2] = {0, 0}, m_line_h = 0;
     image::Thumb                  m_thumb;
     int                           m_screen_w = 0, m_screen_h = 0;
     theme::Color                  m_color  = theme::text;

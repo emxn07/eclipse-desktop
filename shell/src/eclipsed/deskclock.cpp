@@ -55,8 +55,19 @@ uint32_t anchor_for(const std::string& pos) {
 
 } // namespace
 
+// The time as shown: one line, or (desk_clock_style = stacked) the hours over the minutes,
+// 12- or 24-hour as desk_clock_format has it
+std::string clock_text() {
+    const std::string& f = config().desk_clock_format;
+    if (config().desk_clock_style != "stacked") return now(f);
+    const bool twelve = f.find("%I") != std::string::npos || f.find("%l") != std::string::npos;
+    return now(twelve ? "%I" : "%H") + "\n" + now("%M");
+}
+// Stacked lines sit this close: digits have no descenders, so a font's full line height leaves a gap
+constexpr double STACK_LINE = 0.82;
+
 DeskClock::DeskClock(Client& c, Output* o) : m_output(o) {
-    m_time = now(config().desk_clock_format);
+    m_time = clock_text();
     m_date = now(config().desk_clock_date);
     measure();
 
@@ -80,14 +91,23 @@ DeskClock::DeskClock(Client& c, Output* o) : m_output(o) {
 
 void DeskClock::measure() {
     m_time_w = m_time_h = m_date_w = m_date_h = 0;
-    draw::measure(m_time.empty() ? " " : m_time, time_font(), m_time_w, m_time_h);
+    if (auto nl = m_time.find('\n'); nl != std::string::npos) { // stacked
+        int h0, h1;
+        draw::measure(m_time.substr(0, nl), time_font(), m_line_w[0], h0);
+        draw::measure(m_time.substr(nl + 1), time_font(), m_line_w[1], h1);
+        m_line_h = (int)std::round(std::max(h0, h1) * STACK_LINE);
+        m_time_w = std::max(m_line_w[0], m_line_w[1]);
+        m_time_h = m_line_h + std::max(h0, h1);
+    } else {
+        draw::measure(m_time.empty() ? " " : m_time, time_font(), m_time_w, m_time_h);
+    }
     if (!m_date.empty()) draw::measure(m_date, date_font(), m_date_w, m_date_h);
     m_w = std::max(m_time_w, m_date_w) + 2 * PAD;
     m_h = m_time_h + m_date_h + 2 * PAD;
 }
 
 void DeskClock::tick() {
-    std::string t = now(config().desk_clock_format), d = now(config().desk_clock_date);
+    std::string t = clock_text(), d = now(config().desk_clock_date);
     if (t == m_time && d == m_date) return;
     m_time = std::move(t), m_date = std::move(d);
     const int w = m_w, h = m_h;
@@ -143,13 +163,23 @@ void DeskClock::draw(cairo_t* cr, int w, int h) {
     theme::Color s = m_shadow;
     s.a /= 5;
     tf.color = df.color = s;
+    // the time: one line, or the hours over the minutes, each line centred
+    auto put_time = [&](double ox, double oy) {
+        const auto nl = m_time.find('\n');
+        if (nl == std::string::npos) {
+            draw::text(cr, tx + ox, ty + oy, m_time, tf);
+            return;
+        }
+        draw::text(cr, std::round((w - m_line_w[0]) / 2.0) + ox, ty + oy, m_time.substr(0, nl), tf);
+        draw::text(cr, std::round((w - m_line_w[1]) / 2.0) + ox, ty + oy + m_line_h, m_time.substr(nl + 1), tf);
+    };
     for (auto [ox, oy] : {std::pair{0.0, 1.0}, {-0.7, 0.7}, {0.7, 0.7}, {0.0, 0.3}, {0.0, 1.6}}) {
-        draw::text(cr, tx + ox * r, ty + oy * r, m_time, tf);
+        put_time(ox * r, oy * r);
         if (!m_date.empty()) draw::text(cr, dx + ox * r * 0.5, dy + oy * r * 0.5, m_date, df);
     }
 
     tf.color = m_color;
-    draw::text(cr, tx, ty, m_time, tf);
+    put_time(0, 0);
     if (!m_date.empty()) {
         df.color   = m_color;
         df.color.a = 0.86;

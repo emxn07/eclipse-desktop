@@ -1,0 +1,98 @@
+# Serpantinum look-alike: checklist
+
+The user wants Eclipse to look and behave like [Serpantinum](https://github.com/ilyamiro/serpantinum)
+(ilyamiro, QML on Quickshell, AGPL-3.0), "near 1:1, with your own spin". Rules for this work:
+
+- **Its look and behaviour, our code.** Never copy its QML, JavaScript, shaders, icons or images:
+  AGPL code would make Eclipse AGPL, and Eclipse's licence is the user's decision (still open).
+  Look at its screenshots and module list; write everything in Eclipse's own C++.
+- Fonts are fine to share: its default, Adwaita Mono (OFL), is Eclipse's `font` for the user.
+- Eclipse's own rules still hold: idle cost measured with `bench/bench.py`, nothing kept running
+  that isn't on screen, tests in the nested Hyprland.
+- Where a Serpantinum piece costs a lot all the time (video wallpapers and lock screen, shader
+  transitions), say so and ask before building it.
+
+Sources looked at (2026-11-27): the README, `docs/assets/previews/preview_{1..4}.png`, the file
+tree (`src/quickshell/*`), `config/serpantinum/settings.json` (default font). Re-read the tree
+for detail on a piece before building it.
+
+**Status:** ✅ done · 🟡 partly / in a different form · ⬜ not yet · ❓ ask the user first
+
+## Bar (`src/quickshell/bar`)
+
+| Serpantinum | Eclipse | Notes |
+| --- | --- | --- |
+| Top bar, full width or islands | 🟡 | `bar_style` floating / full / islands; top or bottom |
+| Side bar (a vertical bar) | ⬜ | `SideBar.qml` |
+| Workspaces: pills (dots, the active one stretched) | ⬜ | preview 1, 3: small dots, the active a wide pill |
+| Workspaces: numbers, morph, trace, pacman | 🟡 | numbers only |
+| Clock: material (big hour, minutes and seconds small and stacked) | ⬜ | preview 1: "21 37/18" |
+| Clock: classic, pill, badge | 🟡 | one format string |
+| Weather | ✅ | |
+| Media (art, title, time, controls on the bar) | 🟡 | title only; preview 2, 4 show art, two lines and prev/play/next |
+| Visualizer | ✅ | |
+| System monitor | 🟡 | CPU and memory text |
+| Keyboard layout ("EN") | ✅ | |
+| Wi-Fi as a filled pill with the network's name | 🟡 | island shows it, not filled |
+| Bluetooth "Off" | 🟡 | icon only |
+| Volume, battery as filled pills | 🟡 | |
+| Focus (pomodoro) on the bar | ⬜ | `focus/FocusFace.qml`; the timer exists (`desk_timer`) |
+| Tray | ✅ | |
+| Actions (left: settings, search...) | 🟡 | `logo`, `search`, `control` |
+
+## Panels and popups
+
+| Serpantinum | Eclipse | Notes |
+| --- | --- | --- |
+| Music popup: disc, lyrics, equalizer tabs, "select a local file" | 🟡 | the music card (disc, wave, buttons); no lyrics or equalizer tabs |
+| Lyrics (synced) | ⬜ | `singletons/audio/Lyrics.qml` |
+| Equalizer | ❓ | needs its own audio daemon (serpantinum-audio): skip unless asked |
+| Dashboard with sun arc (`calendar/Dashboard.qml`, `SunArc.qml`) | ⬜ | calendar panel exists |
+| Network popup (cards) | 🟡 | Wi-Fi and Bluetooth panels, list style |
+| Volume popup | 🟡 | sound panel |
+| Notification centre and popups (typed: battery, weather...) | 🟡 | |
+| OSD | ✅ | different look |
+| Side drawer with quick actions (calculator, timer, notes, system usage, draw) | 🟡 | `side_drawer`: volume, light, timer, session; no calculator, notes, draw |
+| Clipboard | ✅ | |
+| Launcher, emoji | ✅ | different look |
+| Screenshot overlay, colour picker overlay | 🟡 | grim / slurp / swappy, hyprpicker |
+| Polkit agent of its own | ⬜ | polkit-gnome |
+| Desktop menu (right-click on the desktop) | ⬜ | `popouts/DesktopMenu.qml` |
+
+## Desktop
+
+| Serpantinum | Eclipse | Notes |
+| --- | --- | --- |
+| Widgets with several faces each (clock analog/digital/material/minimal/stretched; CPU/RAM/disk as text, circle, graph; battery; music, lyrics; timer/stopwatch/pomodoro; notes; image; GitHub; snake) | 🟡 | analog (wavy) clock, usage rings, timer, now-playing card, calendar |
+| Widget picker; drag, snap and resize | ⬜ | nine fixed positions now |
+| Dock (apps, running windows, picker) | ❓ | the user removed Eclipse's dock in 0.2.0: ask before bringing one back |
+| Wallpaper picker: slanted carousel, colour chips | ✅ | `wallpaper_picker = carousel` |
+| Wallpaper transitions (fade, wipe, circle...) | 🟡 | fade, circle, wipe |
+| Live (video) wallpapers | ❓ | constant cost |
+
+## Lock and session
+
+| Serpantinum | Eclipse | Notes |
+| --- | --- | --- |
+| Lock clock, lock dashboard, power controls, fingerprint | 🟡 | stacked clock, avatar, pill box, restart/off; no dashboard |
+| Video lock screen | ❓ | constant cost |
+| Idle | ✅ | |
+| Greeter (SDDM theme) | ⬜ | separate project |
+
+## Settings ("guide")
+
+| Serpantinum | Eclipse | Notes |
+| --- | --- | --- |
+| A settings window with a sidebar (General, Display, Theme, Bar, Dock, Launcher, OSD, Notifications, Screenshot, Wellbeing, Idle, About) and search | 🟡 | a Settings panel: a long list |
+| Welcome tour | 🟡 | a welcome notification |
+| Wellbeing (screen time) | ⬜ | |
+
+## Order of work
+
+1. The bar: pills workspaces, the material clock, the media module with art and buttons,
+   filled Wi-Fi / volume / battery pills, a focus (pomodoro) module.
+2. The dashboard (calendar, weather, sun arc).
+3. The settings window with a sidebar and search (the Settings rows already exist: lay them out).
+4. Notifications and the network popup in its card style.
+5. Desktop widgets: more faces, then a picker with drag and snap.
+6. Lock dashboard; lyrics; the desktop menu; the rest.

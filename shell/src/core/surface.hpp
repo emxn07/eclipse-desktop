@@ -45,6 +45,9 @@ class LayerSurface {
     void close(); // take it off screen now (the object stays, inert); the destructor does the same
     void set_margins(int top, int right, int bottom, int left);
     void request_redraw() { m_dirty = true; }
+    // From inside on_draw: draw again on the next frame (an animation). With `paced`, that is
+    // one frame per screen refresh, and none while the surface is covered.
+    void another_frame() { m_more = true; }
     void render();
     int  width() const { return m_w; }
     // On the overlay layer (popups, notifications): drawn and sent first when several surfaces
@@ -116,6 +119,7 @@ class LayerSurface {
     int                    m_scale     = 0; // 0 until the compositor tells us
     bool                   m_configured = false;
     bool                   m_dirty      = true;
+    bool                   m_more       = false; // another_frame() was asked for during this draw
     int                    m_last       = -1;   // buffer most recently committed
     Rect                   m_hist[2];           // damage of the last two frames (a buffer can be two frames old)
     int                    m_hist_n     = 0;

@@ -265,6 +265,7 @@ void LayerSurface::render() {
     }
     wl_surface_commit(m_surface);
     b.busy  = true;
-    m_dirty = false;
+    m_dirty = m_more; // an animation asked for the next frame
+    m_more  = false;
     m_last  = idx;
 }

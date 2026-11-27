@@ -51,10 +51,11 @@ mkdir -p "$work/bin" "$work/run" "$work/config/eclipse" "$work/state"
 ln -s "$real_runtime/hypr" "$work/run/hypr"
 cp "$build/eclipsed" "$work/bin/eclipsed"
 conf="$work/config/eclipse/eclipse.conf"
-setconf() { # wallpaper, fill
+setconf() { # wallpaper, fill[, transition]
     cat > "$conf.tmp" <<CONF
 wallpaper = $1
 wallpaper_fill = $2
+wallpaper_transition = ${3:-fade}
 bar.$(HYPRLAND_INSTANCE_SIGNATURE="$sig" hyprctl -j monitors | python3 -c 'import json,sys; print(json.load(sys.stdin)[0]["name"])') = off
 theme = catppuccin
 theme_mode = dark
@@ -120,12 +121,32 @@ for mon in json.load(sys.stdin).values():
 setconf "$work/small.png" cover
 sleep 0.4
 during="$(walls)"
-check "a new wallpaper goes over the old one, to fade in ($during)" '[ "$(echo "$during" | wc -w)" = 2 ] && echo "$during" | grep -q eclipse-wallpaper-fade'
-sleep 1.2
+# (changes less than two seconds apart: the earlier ones wait to be let go too)
+check "a new wallpaper goes over the old one, to fade in ($during)" '[ "$(echo "$during" | wc -w)" -ge 2 ] && echo "$during" | grep -q eclipse-wallpaper-fade'
+sleep 2.2
 after="$(walls)"
-check "  a second later the old one is gone ($after)" '[ "$after" = "eclipse-wallpaper-fade " ]'
+check "  two seconds later the old one is gone ($after)" '[ "$after" = "eclipse-wallpaper-fade " ]'
 shot
 check "  and the new picture is the one on screen" 'red "$(at 0.5,0.5)" && red "$(at 0.05,0.95)"'
+
+# circle: the new picture drawn by eclipsed over the old, a growing circle from the middle
+python3 -I - "$work" <<'PY'
+import struct, sys, zlib
+def png(path, w, h, px):
+    raw = b"".join(b"\0" + b"".join(bytes(px(x, y)) for x in range(w)) for y in range(h))
+    chunk = lambda t, d: struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d) & 0xFFFFFFFF)
+    open(path, "wb").write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0))
+                           + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b""))
+png(sys.argv[1] + "/blue.png", 64, 64, lambda x, y: (0, 0, 255))
+PY
+setconf "$work/small.png" cover circle; sleep 2.5          # red everywhere to start from
+setconf "$work/blue.png" cover circle; sleep 0.2
+WAYLAND_DISPLAY="$real_runtime/$sock" grim -t ppm "$work/shot.ppm"
+echo "    (partway: middle $(at 0.5,0.5), corners $(at 0.02,0.98) / $(at 0.98,0.98))"
+check "circle: partway, the new picture in the middle and the old one in the corners" \
+      'blue "$(at 0.5,0.5)" && red "$(at 0.02,0.98)" && red "$(at 0.98,0.98)"'
+sleep 1.5; shot
+check "  and then everywhere, the old one gone ($(walls))" 'blue "$(at 0.02,0.98)" && blue "$(at 0.5,0.5)" && [ "$(walls)" = "eclipse-wallpaper " ]'
 
 [ "$fails" -eq 0 ] && echo "all passed" || echo "$fails failed"
 exit "$fails"

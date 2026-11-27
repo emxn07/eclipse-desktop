@@ -1475,6 +1475,15 @@ std::vector<Item> settings_items(Panel& p) {
         items.push_back(action("Wallpaper fill: " + now, what + std::string(" · Enter for the next"), icon::images, theme::blue,
                                [cycle, now] { return cycle("wallpaper_fill", {"cover", "fit", "center", "tile"}, now); }));
     }
+    {
+        const std::string t    = c.wallpaper_transition;
+        const char*       what = t == "circle" ? "the new picture opens out from the middle"
+                               : t == "wipe"   ? "the new picture sweeps in from the left"
+                               : t == "none"   ? "the new picture just appears"
+                                               : "the new picture fades in";
+        items.push_back(action("Wallpaper change: " + (t.empty() ? std::string("fade") : t), what + std::string(" · Enter for the next"),
+                               icon::images, theme::blue, [cycle, t] { return cycle("wallpaper_transition", {"fade", "circle", "wipe", "none"}, t); }));
+    }
 
     items.push_back(action("Theme: " + c.theme, "Enter for the next one", icon::palette, theme::lavender, [&p] {
         auto   all = theme::names();

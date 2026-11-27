@@ -273,8 +273,8 @@ int main(int argc, char** argv) {
         // everything and showed as a stutter after a wallpaper change
         if (theme::export_desktop() && hypr.available()) hypr.request("eval " + theme::hyprland_colors());
     };
-    auto add_wallpaper = [&](Output* o, bool fade_in = false) {
-        walls.push_back(std::make_unique<Wallpaper>(client, o, fade_in));
+    auto add_wallpaper = [&](Output* o, bool changed = false) { // changed: show it with the transition
+        walls.push_back(std::make_unique<Wallpaper>(client, o, changed ? config().wallpaper_transition : ""));
         walls.back()->on_loaded = [&, o] {
             link_clock(o);
             // The wallpaper's colour, for themes that follow it. Worked out here, once per
@@ -644,7 +644,7 @@ int main(int argc, char** argv) {
                 for (auto& o : client.outputs)
                     if (o->ready) add_wallpaper(o.get(), true);
             itimerspec ts{};
-            ts.it_value.tv_sec = 1; // Hyprland's fade takes about a third of that
+            ts.it_value.tv_sec = 2; // Hyprland's fade, or our reveal after decoding the picture, is well within that
             timerfd_settime(wall_fade_fd, 0, &ts, nullptr);
         }
         // where the bar is and how big: surfaces can't change edges, so bars (and what keeps clear of them) are made again

@@ -99,6 +99,13 @@ and versions follow [semantic versioning](https://semver.org/). Every number und
   (`desk_usage`, from the readings eclipsed already takes, redrawn only when a figure moves by
   a whole percent). Both in Settings under "On the desktop", each with a position.
 
+- **Wallpaper transitions:** besides the fade, `circle` (the new picture opens out from the
+  middle) and `wipe` (a slanted edge sweeping in from the left), drawn by eclipsed over the old
+  picture a frame per screen refresh for 0.65 s, eased out; the copy of the picture they need is
+  freed when they end. `wallpaper_transition`, and Settings → Look → Wallpaper change. Surfaces
+  can ask for their next frame from inside a draw (`LayerSurface::another_frame`). Tested in
+  `wallpaper-test.sh` (new picture in the middle and old in the corners partway, then all new).
+
 ### Changed
 
 - The Wi-Fi password line is now the same "type a value" line that Settings uses

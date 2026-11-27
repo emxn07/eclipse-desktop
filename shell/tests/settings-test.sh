@@ -53,14 +53,15 @@ val() { sed -n "s/^$1 *= *//p" "$conf" | tail -1; }
 # Selectable rows, from the top, with an empty eclipse.conf and no notification history
 WALL_DIR=1          # Look: Wallpaper folder (then Wallpaper fill)
 WALL_FILL=2
-AUTOHIDE=8          # Look: Hide the bar (then Bar height)
-BAR_HEIGHT=9
-NOTIFY_ANOTHER=14   # Notifications: "Another app…" (no apps yet)
-CLOCK_STACKED=16    # Clock on the wallpaper: Hours over the minutes
-LOCK_GRACE=25       # When you're away: unlock without a password
-DESK_ANALOG=29      # On the desktop: An analog clock (then Processor, memory and disk)
-TOWN=32             # Weather: Town
-CAL_ADD=34          # Calendars: Add a calendar (none yet)
+WALL_CHANGE=3       # Look: Wallpaper change (fade, circle, wipe, none)
+AUTOHIDE=9          # Look: Hide the bar (then Bar height)
+BAR_HEIGHT=10
+NOTIFY_ANOTHER=15   # Notifications: "Another app…" (no apps yet)
+CLOCK_STACKED=17    # Clock on the wallpaper: Hours over the minutes
+LOCK_GRACE=26       # When you're away: unlock without a password
+DESK_ANALOG=30      # On the desktop: An analog clock (then Processor, memory and disk)
+TOWN=33             # Weather: Town
+CAL_ADD=35          # Calendars: Add a calendar (none yet)
 # From the bottom (Down past the end stays on the last row): Edit keybinds, Edit the settings
 # file, Keyboard shortcuts, then Apps: Claude starts in, System monitor, Text editor, Terminal
 END=200
@@ -141,6 +142,8 @@ check "the wallpaper folder ($(val wallpaper_dir))" '[ "$(val wallpaper_dir)" = 
 settings $(downs $WALL_DIR) enter ctrl+u enter
 check "  emptied: back to the usual one" '! grep -q "^wallpaper_dir" "$conf"'
 
+settings $(downs $WALL_CHANGE) enter
+check "wallpaper change: fade -> circle" '[ "$(val wallpaper_transition)" = circle ]'
 settings $(downs $DESK_ANALOG) enter
 check "an analog clock on the desktop: on" '[ "$(val desk_analog)" = on ]'
 sed -i '/^desk_analog/d' "$conf" # (it adds a row under itself; off again for the counts below)

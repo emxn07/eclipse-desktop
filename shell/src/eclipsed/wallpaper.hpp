@@ -11,9 +11,13 @@
 // few kilobytes big, from which the desktop clock reads its colours.
 class Wallpaper {
   public:
-    // fade_in: a change of picture. It goes over the old one under another name
-    // ("eclipse-wallpaper-fade"), which Hyprland's rules fade in; eclipsed then removes the old.
-    Wallpaper(Client& c, Output* o, bool fade_in = false);
+    // transition: how a change of picture shows (eclipse.conf: wallpaper_transition), "" for
+    // none (the first picture). "fade": it goes over the old one under another name
+    // ("eclipse-wallpaper-fade"), which Hyprland's rules fade in. "circle", "wipe": it is drawn
+    // over the old one a frame at a time, a growing circle or a slanted edge sweeping across.
+    // Either way eclipsed removes the old one afterwards.
+    Wallpaper(Client& c, Output* o, const std::string& transition = "");
+    ~Wallpaper();
     Output* output() const { return m_output; }
 
     const image::Thumb& thumb() const { return m_thumb; } // empty until the picture is drawn
@@ -27,4 +31,8 @@ class Wallpaper {
     Output*                       m_output;
     std::unique_ptr<LayerSurface> m_surface;
     image::Thumb                  m_thumb;
+    // circle / wipe: the finished picture, kept only while it is being revealed
+    std::string                   m_style;
+    cairo_surface_t*              m_full  = nullptr;
+    double                        m_start = -1; // when the reveal began (seconds, monotonic)
 };

@@ -117,7 +117,7 @@ switches) and a small panel per subject, opened from the bar or the launcher.
 | Wallpaper per monitor | ✅ | Ctrl+Enter in the picker, or `wallpaper.SCREEN` |
 | Wallpaper picker with a folder | ✅ | a grid of thumbnails, cached |
 | Next, previous, random; timed rotation | ➖ | you choose the wallpaper yourself, in the picker |
-| Transition effects | 🟡 | a crossfade when the wallpaper changes (Hyprland fades the new one in); no wipes or other styles |
+| Transition effects | 🟡 | fade (Hyprland), circle and wipe (drawn by eclipsed for 0.65 s, then nothing); no random choice or other styles |
 | Favourites | ⬜ | |
 | Fill modes (cover, fit, centre, tile) | ✅ | `wallpaper_fill`, also in Settings |
 | Colours taken from the wallpaper | ✅ | `theme = wallpaper` or `accent = wallpaper`; worked out once per wallpaper |

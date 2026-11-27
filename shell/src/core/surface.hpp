@@ -47,6 +47,10 @@ class LayerSurface {
     void request_redraw() { m_dirty = true; }
     void render();
     int  width() const { return m_w; }
+    // On the overlay layer (popups, notifications): drawn and sent first when several surfaces
+    // have changed at once, so a volume popup never waits for the bar's repaint
+    bool urgent() const { return m_cfg.layer == ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY; }
+    bool dirty() const { return m_dirty; }
     int  height() const { return m_h; }
 
     // Callbacks, all optional. Coordinates are logical.

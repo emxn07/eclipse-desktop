@@ -294,7 +294,12 @@ void Client::after_poll(bool readable) {
 void Client::render_dirty() {
     // copy: a draw callback may create or destroy surfaces
     auto list = surfaces;
-    for (auto* s : list) s->render();
+    bool sent = false;
+    for (auto* s : list)
+        if (s->urgent() && s->dirty()) s->render(), sent = true;
+    if (sent) wl_display_flush(display); // on its way before the rest is drawn
+    for (auto* s : list)
+        if (!s->urgent() || s->dirty()) s->render(); // (an urgent one still dirty: waiting on the compositor)
 }
 
 bool Client::shift_held() const {

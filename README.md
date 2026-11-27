@@ -464,6 +464,15 @@ redraws each time. So it is not an idle figure and not comparable with the table
 While music plays with the visualizer on, `eclipsed` uses about 5-6 % of one core and cava about 2 %
 and 9 MB. A quiet two-screen idle run is still to be done.
 
+Measured again on 2026-11-27 with everything added since 0.2.0 (control centre, island bar,
+auto-hide, shadows, crossfade, `theme_apps`...), one screen, the bar in islands style, the
+power mode on "power saver" (on 2026-11-15 it wasn't noted): `eclipsed` 11.3 MB PSS idle
+(10.9 before), 0.08 % of one core (0.05), 0.96 wake-ups a second (0.78); the standby launcher
+8.2 MB (7.2); volume key to popup 10.7 ms (11.1), launcher 16.8 ms (16.7), sound panel 18.5 ms
+(18.3), the control centre 30.8 ms (new). Files: `bench/results/2026-11-27-*`. The first
+volume run came out at 15.7 ms: the island bar's repaint went out before the popup; popups
+are now drawn and sent first. The leak check is the open question: see Known issues.
+
 How to read it:
 
 - **PSS** divides shared pages between the processes sharing them and is the fair figure
@@ -511,6 +520,13 @@ Development paused after 0.2.0 (2026-11-15). In rough order of value, if it resu
 7. **Measurement.** Frame times; a longer live run (one hour so far: flat); automated runs.
 
 ## Known issues
+
+- **The leak check fails since 2026-11-27**: over 600 mixed rounds `eclipsed`'s heap grew
+  2.75 MB, steadily (0.73 MB, levelling off, on 2026-11-15). Each kind of event alone is
+  flat; a trace puts all of it in cairo's and pixman's glyph images (shapes of characters,
+  sizes that fit the desktop clock's large digits), not in allocations of Eclipse's own.
+  Not settled yet whether today's code or the font libraries updated since (fontconfig on
+  2026-11-20, harfbuzz on 2026-11-27) cause it: `bench/results/2026-11-27-eclipse-soak.txt`.
 
 - Many things can only be tried by a person at the computer; run `eclipse-checklist` to go
   through them (about 10 minutes) and keep the answers.

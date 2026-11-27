@@ -101,6 +101,13 @@ and versions follow [semantic versioning](https://semver.org/). Every number und
 
 ### Fixed
 
+- Popups (volume, brightness, notifications) are drawn and handed to the compositor before
+  anything else that changed at the same moment: with the island bar the volume popup had
+  been waiting for the bar's repaint (15.7 ms; now 10.7 ms, `bench/results/2026-11-27-*`).
+- Changing the wallpaper with the accent (or theme) taken from it: Hyprland's colours and the
+  apps' palette are now passed on after the crossfade, not in the middle of it (a Hyprland
+  config reload mid-fade made the change stutter).
+
 - A bar too wide for its screen no longer runs into itself: after the song title shrinks,
   whole widgets are left out, the least needed first (visualizer, clipboard, stay awake,
   memory, CPU, your own widgets, keyboard layout, brightness, weather, now playing,

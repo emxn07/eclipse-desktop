@@ -217,6 +217,7 @@ int main(int argc, char** argv) {
     // A changed wallpaper fades in over the old one (Hyprland animates it); the old ones are
     // kept until it has, then let go
     std::vector<std::unique_ptr<Wallpaper>> old_walls;
+    bool export_after_fade = false; // the wallpaper's colours reached the shell mid-fade; the rest follows after
     int wall_fade_fd = timerfd_create(CLOCK_MONOTONIC, TFD_CLOEXEC | TFD_NONBLOCK);
     std::vector<std::unique_ptr<DeskClock>> clocks;
     std::vector<std::unique_ptr<DeskMedia>>    media_cards;
@@ -278,8 +279,11 @@ int main(int argc, char** argv) {
                 if (w->output() == o && w->thumb().ok()) theme::save_wallpaper_accent(image::accent(w->thumb()));
             if (config().theme == "wallpaper" || config().accent == "wallpaper") {
                 theme::apply();
-                export_theme();
                 redraw_all();
+                // Hyprland's colours (a config reload) and the apps' palette wait until a
+                // crossfade is over: a reload in the middle of it made the change stutter
+                if (old_walls.empty()) export_theme();
+                else export_after_fade = true;
             }
         };
     };
@@ -1085,6 +1089,10 @@ int main(int argc, char** argv) {
             uint64_t n;
             if (read(wall_fade_fd, &n, sizeof n) < 0) {}
             old_walls.clear();
+            if (export_after_fade) {
+                export_after_fade = false;
+                export_theme();
+            }
         }
         if (fds[AUTOHIDE].revents & POLLIN) {
             uint64_t n;

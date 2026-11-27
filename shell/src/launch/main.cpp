@@ -109,6 +109,7 @@ void mark(const char* what) {
 }
 
 constexpr int COVER = 72, COVER_H = COVER + 16;
+constexpr int PLAYER_H = 200, DISC_R = 72; // the media panel's music card
 constexpr int TILE_H = 80, TILE_SMALL_H = 64, TILE_GAP = 8; // control-centre tiles
 // The tallest a panel's list gets before it scrolls: the control centre shows all of itself
 // The wallpaper picker as a carousel of slanted cards, colour chips above (eclipse.conf: wallpaper_picker)
@@ -118,7 +119,26 @@ bool carousel_mode(Mode m) { return m == Mode::Wallpaper && wallpaper_carousel()
 int  panel_w(Mode m) { return carousel_mode(m) ? CAR_W : mode_info(m).width; }
 int list_max(Mode m) { return m == Mode::Control ? 17 * ROW_H : carousel_mode(m) ? CAR_H : MAX_LIST_H; }
 int surf_h(Mode m) { return INPUT_H + PAD + list_max(m) + PAD + 2 * EDGE; }
-int row_h(const Item& it) { return it.kind == Kind::Header ? HEAD_H : it.kind == Kind::Cover ? COVER_H : ROW_H; }
+int row_h(const Item& it) {
+    return it.kind == Kind::Header ? HEAD_H : it.kind == Kind::Cover ? COVER_H : it.kind == Kind::Player ? PLAYER_H : ROW_H;
+}
+double mono_s() {
+    timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return t.tv_sec + t.tv_nsec / 1e9;
+}
+// how far through a Player's track now (0..1), its time moving on while it plays
+double player_frac(const Item& it) {
+    if (it.len_us <= 0 || it.pos_us < 0) return 0;
+    const double us = it.pos_us + (it.playing ? (mono_s() - it.at) * 1e6 : 0);
+    return std::clamp(us / it.len_us, 0.0, 1.0);
+}
+std::string mmss(double us) {
+    const long s = std::max(0L, (long)(us / 1e6));
+    char       b[32];
+    snprintf(b, sizeof b, "%ld:%02ld", s / 60, s % 60);
+    return b;
+}
 
 // Thumbnails of pictures, made once and kept in ~/.cache/eclipse/thumbs (a decoded 4K photo
 // is ~30 MB and ~40 ms; its thumbnail, read back, ~40 KB and well under a millisecond).
@@ -334,7 +354,10 @@ int main(int argc, char** argv) {
     cfg.keyboard = ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_EXCLUSIVE;
     cfg.ns       = "eclipse-launcher";
     cfg.output   = output;
+    cfg.paced    = true; // the music card's animation: one frame per screen refresh, none while covered
     LayerSurface surf(client, cfg);
+    bool anim_only = false; // the next frame is only the music card moving: repaint just that
+    auto full_redraw = [&] { anim_only = false; surf.request_redraw(); };
     // Where the panel goes: under the widget that opened it (kept on screen), or centred a
     // little above the middle. Needs the screen's size, which the backdrop's surface is given.
     int screen_w = 0, screen_h = 0;
@@ -523,6 +546,120 @@ int main(int argc, char** argv) {
     };
     std::unique_ptr<Thumbs> thumbs; // made when the grid is first shown, at the screen's scale
     std::unique_ptr<Thumbs> covers; // album art, square
+    std::unique_ptr<Thumbs> discs;  // album art for the music card's disc, larger
+
+    // ---------------------------------------------------------------- the music card
+    struct Box { double x = 0, y = 0, w = 0, h = 0; bool in(double px, double py) const { return px >= x && px < x + w && py >= y && py < y + h; } };
+    Box    player_rect, player_prev, player_play, player_next, player_bar;
+    int    player_row  = -1;   // which row it is
+    double disc_angle  = 0, disc_last = 0;
+    double seek_drag   = -1;   // 0..1 while the progress line is being dragged
+    auto draw_player = [&](cairo_t* cr, const Item& it, int row, double y) {
+        player_row  = row;
+        player_rect = {L.x + 6, y, L.w - 12, (double)PLAYER_H};
+        const bool sel = row == selected;
+        draw::fill_rounded(cr, L.x + 8, y + 4, L.w - 16, PLAYER_H - 8, 16, theme::fade(theme::surface0, sel ? 0.75 : 0.5));
+        // the disc: the album art, round, turning while it plays; a hole in the middle
+        const double now = mono_s();
+        if (it.playing && disc_last > 0) disc_angle = std::fmod(disc_angle + (now - disc_last) * 0.9, 2 * M_PI);
+        disc_last = now;
+        const double dcx = L.x + 26 + DISC_R, dcy = y + PLAYER_H / 2.0;
+        cairo_new_path(cr);
+        cairo_arc(cr, dcx, dcy, DISC_R, 0, 2 * M_PI);
+        draw::color(cr, theme::crust);
+        cairo_fill(cr);
+        cairo_save(cr);
+        cairo_new_path(cr);
+        cairo_arc(cr, dcx, dcy, DISC_R - 5, 0, 2 * M_PI);
+        cairo_clip(cr);
+        if (!discs) discs = std::make_unique<Thumbs>(2 * DISC_R * icon_scale, 2 * DISC_R * icon_scale);
+        cairo_surface_t* art = it.cover.empty() ? nullptr : discs->get(it.cover);
+        if (art) {
+            cairo_translate(cr, dcx, dcy);
+            cairo_rotate(cr, disc_angle);
+            cairo_translate(cr, -(DISC_R - 5), -(DISC_R - 5));
+            image::paint_cover(cr, art, 2 * (DISC_R - 5), 2 * (DISC_R - 5));
+        } else {
+            draw::color(cr, theme::surface1);
+            cairo_paint(cr);
+            int gw, gh;
+            draw::measure(icon::music, {theme::font_big}, gw, gh);
+            cairo_identity_matrix(cr);
+        }
+        cairo_restore(cr);
+        for (double r : {DISC_R - 5.0 - 10, DISC_R - 5.0 - 22}) { // the grooves, faint
+            cairo_new_path(cr);
+            cairo_arc(cr, dcx, dcy, r, 0, 2 * M_PI);
+            cairo_set_source_rgba(cr, 0, 0, 0, 0.18);
+            cairo_set_line_width(cr, 1);
+            cairo_stroke(cr);
+        }
+        cairo_new_path(cr);
+        cairo_arc(cr, dcx, dcy, 13, 0, 2 * M_PI);
+        draw::color(cr, theme::fade(theme::text, 0.85));
+        cairo_fill(cr);
+        cairo_new_path(cr);
+        cairo_arc(cr, dcx, dcy, 5, 0, 2 * M_PI);
+        draw::color(cr, theme::crust);
+        cairo_fill(cr);
+        // the words: title, "By" the artist, which player
+        const double tx = dcx + DISC_R + 24, tw = L.x + L.w - 24 - tx;
+        draw::TextOpts big{theme::font_bold, theme::text, (int)tw};
+        big.px = 18;
+        draw::text_vcenter(cr, tx, y + 30, it.title, big);
+        draw::text_vcenter(cr, tx, y + 54, it.subtitle.empty() ? std::string("Unknown artist") : "By " + it.subtitle,
+                           {theme::font, theme::subtext, (int)tw});
+        int cw, ch;
+        draw::measure(it.note, {theme::font}, cw, ch);
+        draw::fill_rounded(cr, tx, y + 68, cw + 20, 22, 11, theme::fade(theme::lavender, 0.18));
+        draw::text_vcenter(cr, tx + 10, y + 79, it.note, {theme::font, theme::lavender});
+        // the progress: a wave where it has played (moving while it plays), flat ahead
+        player_bar = {tx, y + 104, tw, 24};
+        const double f = seek_drag >= 0 ? seek_drag : player_frac(it), by = y + 116, px = tx + f * tw;
+        if (it.len_us > 0) {
+            cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
+            cairo_set_line_width(cr, 3.5);
+            cairo_new_path(cr);
+            cairo_move_to(cr, px, by);
+            cairo_line_to(cr, tx + tw, by);
+            draw::color(cr, theme::surface1);
+            cairo_stroke(cr);
+            cairo_new_path(cr);
+            const double phase = it.playing ? now * 5.0 : 0;
+            for (double x = tx; x <= px; x += 1.5) cairo_line_to(cr, x, by + 3.5 * std::sin((x - tx) / 16.0 * 2 * M_PI - phase));
+            draw::color(cr, theme::lavender);
+            cairo_stroke(cr);
+            cairo_set_line_cap(cr, CAIRO_LINE_CAP_BUTT);
+            cairo_new_path(cr);
+            cairo_arc(cr, px, by, seek_drag >= 0 ? 8 : 6.5, 0, 2 * M_PI);
+            draw::color(cr, theme::text);
+            cairo_fill(cr);
+            const std::string a = mmss(f * it.len_us), b = mmss(it.len_us);
+            int bw, bh;
+            draw::measure(b, {theme::font}, bw, bh);
+            draw::text_vcenter(cr, tx, by + 18, a, {theme::font, theme::overlay0});
+            draw::text_vcenter(cr, tx + tw - bw, by + 18, b, {theme::font, theme::overlay0});
+        }
+        // the buttons: previous, play / pause (the big one), next
+        const double bcy = y + PLAYER_H - 32, mid = tx + tw / 2;
+        auto round_button = [&](Box& box, double cx, double r, const char* glyph, bool filled) {
+            box = {cx - r, bcy - r, 2 * r, 2 * r};
+            cairo_new_path(cr);
+            cairo_arc(cr, cx, bcy, r, 0, 2 * M_PI);
+            draw::color(cr, filled ? theme::lavender : theme::fade(theme::surface1, 0.7));
+            cairo_fill(cr);
+            int gw, gh;
+            draw::measure(glyph, {theme::font_big}, gw, gh);
+            draw::text_vcenter(cr, std::round(cx - gw / 2.0), bcy, glyph, {theme::font_big, filled ? theme::crust : theme::text});
+        };
+        round_button(player_prev, mid - 54, 16, icon::prev, false);
+        round_button(player_play, mid, 22, it.playing ? icon::pause : icon::play, true);
+        round_button(player_next, mid + 54, 16, icon::next, false);
+        if (it.playing && it.len_us > 0) { // keep moving: the next frame repaints just this card
+            anim_only = true;
+            surf.another_frame();
+        }
+    };
 
     // ---------------------------------------------------------------- the carousel
     struct Hit { int index; double x, y, w, h; };
@@ -533,7 +670,7 @@ int main(int argc, char** argv) {
         refresh();
         selected = 0;
         select_current();
-        surf.request_redraw();
+        full_redraw();
     };
     auto parallelogram = [](cairo_t* cr, double x, double y, double w, double h, double s) {
         cairo_new_path(cr);
@@ -736,6 +873,10 @@ int main(int argc, char** argv) {
     // Only the panel changes between frames, so only it is redrawn and sent
     surf.damage_hint = [&](int sw, int sh, double& x, double& y, double& w, double& h) {
         layout(sw, sh);
+        if (anim_only && player_rect.w > 0) { // just the music card moving
+            x = player_rect.x, y = player_rect.y, w = player_rect.w, h = player_rect.h;
+            return true;
+        }
         x = L.x - 4, y = L.y - 4, w = L.w + 8, h = L.h + 8;
         return true;
     };
@@ -866,11 +1007,17 @@ int main(int argc, char** argv) {
         cairo_save(cr);
         cairo_rectangle(cr, L.x, L.list_y, L.w, list_max(p.mode));
         cairo_clip(cr);
+        player_row = -1, player_rect = {}; // (set again if this frame draws the music card)
         double y = L.list_y, line_y = y;
         for (int i = scroll; i < (int)rows.size() && (tcol[i] > 0 || y < L.list_y + list_max(p.mode)); i++) {
             const Item& it  = rows[i];
             const int   h   = rh(i);
             const double cy = y + h / 2.0;
+            if (it.kind == Kind::Player) {
+                draw_player(cr, it, i, y);
+                y += h;
+                continue;
+            }
             if (it.kind == Kind::Tile) { // a square button, lit while on
                 if (tcol[i] == 0) line_y = y;
                 double tx, tw;
@@ -1023,7 +1170,7 @@ int main(int argc, char** argv) {
         if (it.kind == Kind::Toggle || (it.kind == Kind::Tile && it.toggle)) {
             if (it.toggle) it.toggle(!it.on);
             p.rebuild();
-        } else if (it.kind == Kind::Action || it.kind == Kind::Cover || it.kind == Kind::Tile) {
+        } else if (it.kind == Kind::Action || it.kind == Kind::Cover || it.kind == Kind::Tile || it.kind == Kind::Player) {
             if (it.run && it.after_close) {
                 on_close  = it.run;
                 p.running = false;
@@ -1036,14 +1183,14 @@ int main(int argc, char** argv) {
             }
         }
         if (p.running) after_change();
-        surf.request_redraw();
+        full_redraw();
     };
     auto nudge = [&](int i, int delta) { // sliders
         if (i < 0 || i >= (int)rows.size() || rows[i].kind != Kind::Slider) return false;
         rows[i].value = std::clamp(rows[i].value + delta, 0, 100);
         if (rows[i].set) rows[i].set(rows[i].value);
         if (rows[i].done) rows[i].done();
-        surf.request_redraw();
+        full_redraw();
         return true;
     };
     auto move = [&](int d) {
@@ -1051,7 +1198,7 @@ int main(int argc, char** argv) {
         int s = first_selectable(std::clamp(selected + d, 0, (int)rows.size() - 1), d > 0 ? 1 : -1);
         if (s < 0) s = first_selectable(std::clamp(selected + d, 0, (int)rows.size() - 1), d > 0 ? -1 : 1);
         if (s >= 0) selected = s;
-        surf.request_redraw();
+        full_redraw();
     };
     // Up / Down: a line of tiles at a time; past the first or last line, out of the tiles
     auto vmove = [&](int d) {
@@ -1063,14 +1210,14 @@ int main(int argc, char** argv) {
         const int line = (selected - first) / cols, lines = (last - first) / cols + 1;
         if (line + d >= 0 && line + d < lines) { // the tile above or below, or the last one on a short last line
             selected = std::min(selected + cols * d, last);
-            surf.request_redraw();
+            full_redraw();
             return;
         }
         const int s = first_selectable(std::clamp(d > 0 ? last + 1 : first - 1, 0, (int)rows.size() - 1), d);
         if (s >= 0) selected = s; // the row past them (or the first of the next set of tiles)
-        surf.request_redraw();
+        full_redraw();
     };
-    auto month = [&](int d) { p.cal_offset += d; surf.request_redraw(); };
+    auto month = [&](int d) { p.cal_offset += d; full_redraw(); };
     auto now_ms = [] {
         timespec t;
         clock_gettime(CLOCK_MONOTONIC, &t);
@@ -1104,7 +1251,7 @@ int main(int argc, char** argv) {
             refresh();
             for (int i = 0; i < (int)rows.size(); i++)
                 if (rows[i].title == title && rows[i].selectable()) { selected = i; break; }
-            surf.request_redraw();
+            full_redraw();
             return;
         }
         switch (sym) {
@@ -1113,7 +1260,7 @@ int main(int argc, char** argv) {
                     p.ask = {};
                     p.query.clear();
                     after_change();
-                    surf.request_redraw();
+                    full_redraw();
                     return;
                 }
                 p.running = false;
@@ -1129,7 +1276,7 @@ int main(int argc, char** argv) {
                 if (ctrl && selected < (int)rows.size() && rows[selected].run_ctrl) { // the other way: e.g. just this screen
                     if (!rows[selected].run_ctrl()) p.running = false;
                     if (p.running) after_change();
-                    surf.request_redraw();
+                    full_redraw();
                     return;
                 }
                 activate(selected);
@@ -1150,15 +1297,20 @@ int main(int argc, char** argv) {
             case XKB_KEY_Right: {
                 int d = sym == XKB_KEY_Left ? -1 : 1;
                 if (p.mode == Mode::Calendar) month(d);
+                else if (selected < (int)rows.size() && rows[selected].kind == Kind::Player) { // 5 % of the track
+                    if (rows[selected].seek_to) rows[selected].seek_to(player_frac(rows[selected]) + 0.05 * d);
+                    refresh();
+                    full_redraw();
+                }
                 else if (grid() || (selected < (int)rows.size() && tcol[selected] >= 0)) move(d); // pictures, tiles: the next one
                 else nudge(selected, 5 * d);
                 return;
             }
             case XKB_KEY_Home:
-                if (p.mode == Mode::Calendar) { p.cal_offset = 0; surf.request_redraw(); }
+                if (p.mode == Mode::Calendar) { p.cal_offset = 0; full_redraw(); }
                 return;
             case XKB_KEY_Delete:
-                if (selected < (int)rows.size() && rows[selected].remove) { rows[selected].remove(); after_change(); surf.request_redraw(); }
+                if (selected < (int)rows.size() && rows[selected].remove) { rows[selected].remove(); after_change(); full_redraw(); }
                 return;
             case XKB_KEY_space:
                 if (!typing) { activate(selected); return; }
@@ -1176,6 +1328,15 @@ int main(int argc, char** argv) {
                 if (ctrl && (sym == XKB_KEY_n || sym == XKB_KEY_j)) { move(1); return; }
                 if (ctrl && (sym == XKB_KEY_p || sym == XKB_KEY_k)) { move(-1); return; }
                 if (ctrl && (sym == XKB_KEY_u || sym == XKB_KEY_U) && typing) { p.query.clear(); break; }
+                if (!typing && !ctrl && (sym == XKB_KEY_n || sym == XKB_KEY_p) && player_row >= 0 && player_row < (int)rows.size()) {
+                    const Item& it = rows[player_row]; // N: the next track, P: the one before
+                    if (sym == XKB_KEY_n && it.next) it.next();
+                    if (sym == XKB_KEY_p && it.prev) it.prev();
+                    p.rebuild();
+                    refresh();
+                    full_redraw();
+                    return;
+                }
                 if (ctrl && (sym == XKB_KEY_v || sym == XKB_KEY_V) && typing) { // paste: the clipboard's first line
                     // (a calendar address is pasted, not typed); limited in case the app holding it hangs
                     if (auto t = util::capture("timeout 1 wl-paste -n --type text/plain 2>/dev/null")) {
@@ -1191,16 +1352,21 @@ int main(int argc, char** argv) {
         selected = 0;
         scroll   = 0;
         refresh();
-        surf.request_redraw();
+        full_redraw();
     };
 
     surf.on_motion = [&](double x, double y) {
+        if (seek_drag >= 0) { // dragging along the music card's progress line
+            seek_drag = std::clamp((x - player_bar.x) / player_bar.w, 0.0, 1.0);
+            full_redraw();
+            return;
+        }
         if (dragging >= 0) { // follow the pointer along the slider
             int v = value_at(x);
             if (v != rows[dragging].value) {
                 rows[dragging].value = v;
                 apply_drag(false);
-                surf.request_redraw();
+                full_redraw();
             }
             return;
         }
@@ -1209,7 +1375,7 @@ int main(int argc, char** argv) {
         int i = grid() ? tile_at(x, y) : row_at(x, y);
         if (i >= 0 && rows[i].selectable() && i != selected) {
             selected = i;
-            surf.request_redraw();
+            full_redraw();
         }
     };
     surf.on_click = [&](uint32_t button, double x, double y) {
@@ -1221,16 +1387,26 @@ int main(int argc, char** argv) {
             for (auto it = car_cards.rbegin(); it != car_cards.rend(); ++it) // the top-most (the middle one) first
                 if (x >= it->x && x < it->x + it->w && y >= it->y && y < it->y + it->h) {
                     if (it->index == selected) activate(selected);
-                    else { selected = it->index; surf.request_redraw(); }
+                    else { selected = it->index; full_redraw(); }
                     return;
                 }
+            return;
+        }
+        if (player_row >= 0 && player_row < (int)rows.size() && player_rect.in(x, y)) {
+            const Item& it = rows[player_row];
+            selected = player_row;
+            if (player_prev.in(x, y) && it.prev) { it.prev(); p.rebuild(); refresh(); }
+            else if (player_next.in(x, y) && it.next) { it.next(); p.rebuild(); refresh(); }
+            else if (player_play.in(x, y)) activate(player_row);
+            else if (player_bar.in(x, y) && it.seek_to) seek_drag = std::clamp((x - player_bar.x) / player_bar.w, 0.0, 1.0);
+            full_redraw();
             return;
         }
         if (p.mode == Mode::Calendar) {
             if (y < L.y + L.top_h) {
                 if (x >= L.x + L.w - 70 && x < L.x + L.w - 42) month(-1);
                 else if (x >= L.x + L.w - 42) month(1);
-                else { p.cal_offset = 0; surf.request_redraw(); }
+                else { p.cal_offset = 0; full_redraw(); }
             }
             return;
         }
@@ -1241,12 +1417,19 @@ int main(int argc, char** argv) {
             dragging       = i;
             rows[i].value  = value_at(x);
             apply_drag(true);
-            surf.request_redraw();
+            full_redraw();
             return;
         }
         activate(i);
     };
     surf.on_release = [&](uint32_t, double, double) {
+        if (seek_drag >= 0) { // let go on the progress line: go there
+            if (player_row >= 0 && player_row < (int)rows.size() && rows[player_row].seek_to) rows[player_row].seek_to(seek_drag);
+            seek_drag = -1;
+            refresh();
+            full_redraw();
+            return;
+        }
         if (dragging < 0) return;
         if (pending) apply_drag(true); // make sure the final position sticks
         if (dragging < (int)rows.size() && rows[dragging].done) rows[dragging].done();
@@ -1260,7 +1443,7 @@ int main(int argc, char** argv) {
             const int last_row = std::max(0, ((int)rows.size() + G_COLS - 1) / G_COLS - G_ROWS);
             scroll             = std::clamp(scroll + dir, 0, last_row);
             if (selected / G_COLS < scroll || selected / G_COLS >= scroll + G_ROWS) selected = scroll * G_COLS;
-            surf.request_redraw();
+            full_redraw();
             return;
         }
         int i = row_at(x, y);
@@ -1274,7 +1457,7 @@ int main(int argc, char** argv) {
         while (scroll > 0 && h < list_max(p.mode)) h += rh(--scroll); // don't scroll past the end
         while (scroll > 0 && tcol[scroll] > 0) scroll--;
         if (selected < scroll) selected = std::max(0, first_selectable(scroll, 1));
-        surf.request_redraw();
+        full_redraw();
     };
     backdrop.on_click      = [&](uint32_t, double, double) { p.running = false; }; // clicked outside
     surf.on_keyboard_leave = [&] { p.running = false; };
@@ -1296,7 +1479,7 @@ int main(int argc, char** argv) {
 
     while (p.running) {
         client.before_poll();
-        const bool idle_work = (p.mode == Mode::Apps && warm < p.apps.size()) || (thumbs && thumbs->pending()) || (covers && covers->pending());
+        const bool idle_work = (p.mode == Mode::Apps && warm < p.apps.size()) || (thumbs && thumbs->pending()) || (covers && covers->pending()) || (discs && discs->pending());
         pollfd fds[4] = {{client.fd(), POLLIN, 0}, {client.repeat_fd(), POLLIN, 0}, {sig_fd, POLLIN, 0}, {p.audio.fd(), POLLIN, 0}};
         int wait = p.recheck_ms > 0 && rechecks < 20 ? p.recheck_ms : -1;
         if (p.live_ms > 0 && (wait < 0 || p.live_ms < wait)) wait = p.live_ms;
@@ -1316,26 +1499,29 @@ int main(int argc, char** argv) {
         if (fds[3].revents) p.audio.dispatch();
         if (p.audio_changed && dragging < 0) { // something else changed the volume or the devices
             p.audio_changed = false;
-            if (p.mode == Mode::Audio) { p.rebuild(); refresh(); surf.request_redraw(); }
+            if (p.mode == Mode::Audio) { p.rebuild(); refresh(); full_redraw(); }
         }
         if (n == 0 && !idle_work && p.live_ms > 0 && p.recheck_ms <= 0 && dragging < 0) { // live readings: the next one (not mid-drag)
             p.rebuild();
             refresh();
-            surf.request_redraw();
+            full_redraw();
         }
         if (n == 0 && !idle_work && p.recheck_ms > 0) { // rows were waiting on something: see if it has arrived
             p.recheck_ms = 0;
             rechecks++;
             p.rebuild();
             refresh();
-            surf.request_redraw();
+            full_redraw();
         }
         if (n == 0 && thumbs && thumbs->pending()) {
             thumbs->make_one();
-            surf.request_redraw();
+            full_redraw();
+        } else if (n == 0 && discs && discs->pending()) {
+            discs->make_one();
+            full_redraw();
         } else if (n == 0 && covers && covers->pending()) {
             covers->make_one();
-            surf.request_redraw();
+            full_redraw();
         } else if (n == 0 && idle_work) {
             bool known = false;
             const std::string& name = p.apps[warm++].icon;

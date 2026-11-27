@@ -63,7 +63,7 @@ check "heart finds a different one ($got)" '[ -n "$got" ] && [ "$got" != "🔥" 
 python3 "$(dirname "$0")/media-player.py" Tester "Test Song" "Test Artist" "" > "$work/player.log" 2>&1 & player=$!
 for _ in $(seq 50); do grep -q ready "$work/player.log" && break; sleep 0.1; done
 L --media > /dev/null 2>&1 & lp=$!
-keys up up up down right   # to the top (the cover), one down: the seek bar
+keys up up up right        # to the top: the player card; Right moves on 5 % of the track
 sleep 1.5
 keys escape; wait $lp 2>/dev/null
 kill $player 2>/dev/null

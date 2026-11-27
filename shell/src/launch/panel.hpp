@@ -25,6 +25,8 @@ enum class Kind {
     Info,    // text that can't be selected
     Cover,   // album art with the title beside it (media); Enter runs it like an action
     Graph,   // a reading with the last minute drawn beside it (the system panel)
+    Player,  // the media panel's large card: a spinning disc of the album art, a wavy progress
+             // line (click or drag to seek), previous / play-pause / next; Left / Right: 5 % of the track
     Tile,    // a square button; tiles in a row of the list sit `tile_cols` to a line (the control centre);
              // with no subtitle, a smaller one: its icon over its name.
              // With `toggle` it switches (lit while `on`); with `run` it acts. Ctrl + Enter: `run_ctrl`.
@@ -62,6 +64,12 @@ struct Item {
     int  tile_cols = 3;                   // Tile: how many to a line (a change of count starts a new set of tiles)
     int  meter     = -1;                  // Tile: 0-100 draws a level bar along its foot (CPU, memory...)
     int  hue       = -1;                  // picture rows: its colour group (wall_hue_names), -1 not known
+    // Player: where the track is (at `at`, monotonic seconds) and what the buttons do
+    int64_t pos_us = -1, len_us = 0;
+    double  at      = 0;
+    bool    playing = false;
+    std::function<void()>       prev, next;
+    std::function<void(double)> seek_to; // 0..1 of the track
 
     bool selectable() const { return kind != Kind::Header && kind != Kind::Info && kind != Kind::Graph; }
 };

@@ -1264,25 +1264,27 @@ std::vector<Item> media_items(Panel& p) {
         cover.icon_color = m.playing ? theme::teal : theme::overlay0;
         cover.cover      = local_art(p, m.art);
         cover.run        = ctl(m.player, "PlayPause");
-        items.push_back(std::move(cover));
-        if (i == 0 && m.can_seek && m.length > 0) { // how far through: drag it, or Left / Right
-            const int64_t pos = p.status.media_position(m.player);
-            if (pos >= 0) {
-                auto clock = [](int64_t us) {
-                    const long s = std::max(0L, (long)(us / 1000000));
-                    char       b[48];
-                    snprintf(b, sizeof b, "%ld:%02ld", s / 60, s % 60);
-                    return std::string(b);
+        if (i == 0) { // the first: the large card, played with directly
+            cover.kind    = Kind::Player;
+            cover.note    = m.name;
+            cover.playing = m.playing;
+            cover.prev    = [run = ctl(m.player, "Previous")] { run(); };
+            cover.next    = [run = ctl(m.player, "Next")] { run(); };
+            timespec now;
+            clock_gettime(CLOCK_MONOTONIC, &now);
+            cover.at = now.tv_sec + now.tv_nsec / 1e9;
+            if (m.can_seek && m.length > 0) {
+                cover.pos_us  = p.status.media_position(m.player);
+                cover.len_us  = m.length;
+                cover.seek_to = [&p, player = m.player, track = m.track, len = m.length](double f) {
+                    p.status.media_seek(player, track, (int64_t)(len * std::clamp(f, 0.0, 1.0)));
+                    p.rebuild();
                 };
-                auto want = std::make_shared<int>((int)(pos * 100 / m.length));
-                Item seek = slider(clock(pos), icon::clock, *want, [want](int v) { *want = v; });
-                seek.note = clock(m.length);
-                seek.done = [&p, want, player = m.player, track = m.track, len = m.length] {
-                    p.status.media_seek(player, track, len * *want / 100);
-                };
-                items.push_back(std::move(seek));
-                if (m.playing) p.live_ms = 1000; // keep it moving while the panel is open
             }
+            if (m.playing) p.live_ms = 1000; // its state, read again while the panel is open
+            items.push_back(std::move(cover));
+        } else {
+            items.push_back(std::move(cover));
         }
         if (i == 0) { // the first (playing) one gets the buttons; others play/pause from their cover
             items.push_back(action("Next", "", icon::next, theme::subtext, ctl(m.player, "Next")));

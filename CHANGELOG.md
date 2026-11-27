@@ -117,6 +117,15 @@ and versions follow [semantic versioning](https://semver.org/). Every number und
 - Settings → Appearance → **Font**: JetBrainsMono Nerd Font, Adwaita Mono (Serpantinum's
   default) or Adwaita Sans; the icons always come from the Nerd Font behind it.
 
+- **Music card** at the top of the media panel (after Serpantinum's player; ideas only): the
+  album art as a disc that turns while the music plays, the title, "By" the artist and the
+  player as a chip, a progress line that waves where it has played (click or drag it to seek),
+  and round previous / play-pause / next buttons. Keys: Enter or Space plays or pauses, Left /
+  Right move 5 % of the track, N / P the next or previous track. Moving only while the panel is
+  open and the music plays, a frame per screen refresh, repainting just the card
+  (`Kind::Player`; panels are now paced to the screen). The CPU it takes while moving is not
+  measured yet.
+
 ### Changed
 
 - The Wi-Fi password line is now the same "type a value" line that Settings uses

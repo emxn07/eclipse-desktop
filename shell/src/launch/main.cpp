@@ -44,7 +44,8 @@ constexpr int INPUT_H = 52, TITLE_H = 46, ROW_H = 40, HEAD_H = 28, PAD = 8;
 constexpr int MAX_LIST_H = 9 * ROW_H;
 constexpr int CAL_CELL_W = 42, CAL_CELL_H = 34;
 constexpr int APP_ICON   = 26;         // app icons in the launcher, logical px
-constexpr int EDGE       = 4;          // spare room around the panel inside its surface, for the border
+constexpr int EDGE       = 8;          // room round the panel inside its surface, for its shadow. No more: a panel
+                                       // under the bar stops 8 px short of it, and its surface must not cover the bar
 // The wallpaper picker's grid of thumbnails
 constexpr int G_COLS = 3, G_PAD = 12, G_GAP = 8, G_THUMB_H = 88, G_LABEL_H = 22, G_CELL_H = G_THUMB_H + G_LABEL_H + G_GAP;
 constexpr int G_ROWS = MAX_LIST_H / G_CELL_H; // rows on screen at once
@@ -607,6 +608,20 @@ int main(int argc, char** argv) {
         if (first) mark("first draw starts");
         layout(sw, sh);
         ensure_visible();
+        // a soft shadow round the panel, a little lower than it, outside it only (the panel is
+        // slightly see-through): a few widening outlines, fading out
+        cairo_save(cr);
+        cairo_rectangle(cr, 0, 0, sw, sh);
+        draw::rounded_rect(cr, L.x, L.y, L.w, L.h, 14);
+        cairo_set_fill_rule(cr, CAIRO_FILL_RULE_EVEN_ODD);
+        cairo_clip(cr);
+        cairo_set_line_width(cr, 2);
+        for (int k = 1; k < EDGE; k += 2) {
+            draw::rounded_rect(cr, L.x - k + 1, L.y - k + 3, L.w + 2 * k - 2, L.h + 2 * k - 2, 14 + k);
+            cairo_set_source_rgba(cr, 0, 0, 0, 0.16 * (1.0 - (double)k / EDGE));
+            cairo_stroke(cr);
+        }
+        cairo_restore(cr);
         draw::fill_rounded(cr, L.x, L.y, L.w, L.h, 14, theme::fade(theme::base, std::min(1.0, theme::opacity + 0.03)));
         draw::rounded_rect(cr, L.x + 0.5, L.y + 0.5, L.w - 1, L.h - 1, 14);
         draw::color(cr, at < 0 ? theme::lavender : theme::surface1);

@@ -54,6 +54,13 @@ and versions follow [semantic versioning](https://semver.org/). Every number und
   panel can use. Tested in `settings-test.sh` (reaching tiles by keys, switching, opening
   Settings from it).
 
+- **Eye candy, cheap kind:** a soft shadow round every panel (drawn by the panel itself, only
+  while it is open: drawing a panel went from 3.6-4.7 ms to 4.4-5.9 ms, measured with
+  `ECLIPSE_TIMING` in the test compositor). Hyprland now blurs behind tooltips and the desktop
+  cards too, panels grow slightly into place as they open, notifications slide in from their
+  edge and the volume/brightness popup pops in (`dots/hypr/conf/rules.lua`; Hyprland does the
+  work, the shell's idle cost is unchanged).
+
 ### Changed
 
 - The Wi-Fi password line is now the same "type a value" line that Settings uses

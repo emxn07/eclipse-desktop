@@ -159,13 +159,19 @@ hl.layer_rule({ match = { namespace = "hyprpicker" }, animation = "fade" })
 hl.layer_rule({ match = { namespace = "selection" }, animation = "fade" })  -- slurp
 hl.layer_rule({ match = { namespace = "launcher" }, animation = "popin 80%", blur = true }) -- fuzzel
 
--- Eclipse: blur behind the bar, launcher and notifications; the wallpaper just appears
-for _, ns in ipairs({ "^eclipse-bar$", "^eclipse-launcher$", "^eclipse-notifications$" }) do
+-- Eclipse: blur behind everything of its own that is see-through (ignore_alpha: the clear
+-- parts, shadows included, stay clear). Blur costs the shell nothing; Hyprland does it.
+for _, ns in ipairs({ "^eclipse-bar$", "^eclipse-launcher$", "^eclipse-notifications$", "^eclipse-osd$",
+                      "^eclipse-tooltip$", "^eclipse-desk-media$", "^eclipse-desk-calendar$" }) do
     hl.layer_rule({ match = { namespace = ns }, blur = true, ignore_alpha = 0.3 })
 end
-hl.layer_rule({ match = { namespace = "^eclipse-launcher$" }, animation = "fade" })
+-- Movement, only while opening and closing: panels and the launcher grow a little into place,
+-- notifications slide in from the edge they sit at, popups and tooltips fade.
+hl.layer_rule({ match = { namespace = "^eclipse-launcher$" }, animation = "popin 94%" })
 hl.layer_rule({ match = { namespace = "^eclipse-launcher-backdrop$" }, animation = "fade" })
-hl.layer_rule({ match = { namespace = "^eclipse-osd$" }, animation = "fade", blur = true, ignore_alpha = 0.3 })
+hl.layer_rule({ match = { namespace = "^eclipse-notifications$" }, animation = "slide" })
+hl.layer_rule({ match = { namespace = "^eclipse-osd$" }, animation = "popin 90%" })
+hl.layer_rule({ match = { namespace = "^eclipse-tooltip$" }, animation = "fade" })
+-- The wallpaper and the desktop clock just appear (the shell crossfades wallpapers itself)
 hl.layer_rule({ match = { namespace = "^eclipse-wallpaper$" }, no_anim = true })
 hl.layer_rule({ match = { namespace = "^eclipse-clock$" }, no_anim = true })
-hl.layer_rule({ match = { namespace = "^eclipse-tooltip$" }, animation = "fade" })

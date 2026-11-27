@@ -12,7 +12,7 @@ OpenGL ES; it is not the Quickshell/QML shell that v4 was.
 
 **Status:** ✅ done · 🟡 partly (the note says what is missing) · ⬜ planned · ➖ not planned
 
-Counted on 2026-11-27: 89 done, 36 partly, 18 planned, 5 not planned.
+Counted on 2026-11-27: 90 done, 36 partly, 17 planned, 5 not planned.
 
 ## Bar
 
@@ -81,12 +81,12 @@ Counted on 2026-11-27: 89 done, 36 partly, 18 planned, 5 not planned.
 
 ## Control center
 
-Noctalia has one window with tabs. Eclipse has a small panel per subject, opened from the
-bar or the launcher.
+Noctalia has one window with tabs. Eclipse has a control centre (a home page with quick
+switches) and a small panel per subject, opened from the bar or the launcher.
 
 | Noctalia | Eclipse | Notes |
 | --- | --- | --- |
-| Home: user card, date, shortcuts grid | ⬜ | |
+| Home: user card, date, shortcuts grid | ✅ | the control centre (`control` widget, `eclipse-launch --control`, or "Control centre" in the launcher): your name, the date and uptime, nine tiles (Wi-Fi, Bluetooth, Do Not Disturb, night light, stay awake, power mode, dark mode, screenshot, Settings), volume, brightness, what's playing |
 | Media: players, artwork, controls, visualizer | ✅ | every player with album art, play/pause, next/previous, a seek bar; visualizer on the bar and the desktop card |
 | Audio: output and input volume, mute, devices | ✅ | native PipeWire |
 | Audio: per-application streams | ✅ | a volume slider per app that is playing |

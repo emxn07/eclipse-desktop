@@ -25,7 +25,7 @@ Where it stands today (ThinkPad X13 Gen 3, one 1920x1200 display, details [below
 | Start to first surface | 136 ms | 843 ms |
 
 Noctalia does far more than Eclipse does yet: of 148 capabilities listed in
-[docs/PARITY.md](docs/PARITY.md), Eclipse has 89, has part of 36, and lacks 18. The numbers
+[docs/PARITY.md](docs/PARITY.md), Eclipse has 90, has part of 36, and lacks 17. The numbers
 above compare the two shells as they are, not like for like.
 
 ## Features
@@ -53,6 +53,10 @@ above compare the two shells as they are, not like for like.
   categories, a calculator, emoji (SUPER + . or `:fire`), and files, folders and web addresses (type `/`, `~` or an
   address; each opens in the app set for its type, and the row says which), all from one search box; ranking by use, icons from your icon
   theme, keyboard navigation, `?` to ask Claude.
+- **Control centre** (the `control` widget, or "Control centre" in the launcher): your name,
+  the date and uptime; tiles for Wi-Fi, Bluetooth, Do Not Disturb, night light, stay awake,
+  power mode, dark mode, a screenshot and Settings (Enter or a click switches or acts,
+  Ctrl + Enter opens that subject's panel); volume and brightness; what's playing.
 - **Panels**: Wi-Fi, Bluetooth, sound (volume, microphone, each app's volume, output and
   input devices),
   brightness (laptop, external monitors through DDC/CI, keyboard light) and night light, system
@@ -493,7 +497,8 @@ Development paused after 0.2.0 (2026-11-15). In rough order of value, if it resu
 2. **Eye candy.** Blur behind the bar and panels (Hyprland layer rules: no cost to the
    shell); panels, popups and notifications that slide or fade (cost only while moving);
    shadows; wallpaper transitions.
-3. **Launcher and desktop.** Pinned favourites, hot corners, grouped notifications.
+3. **Launcher and desktop.** Pinned favourites, hot corners, grouped notifications. (The
+   control centre's home page is done.)
 4. **Bar, the rest.** ~~Bar height, auto-hide~~ (done after 0.2.0); left/right bars; dropping
    widgets that don't fit on a narrow screen.
 5. **Network, the rest.** Enterprise Wi-Fi and Bluetooth pairing codes without blueman

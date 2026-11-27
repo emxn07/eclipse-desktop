@@ -1,5 +1,6 @@
 // The rows each panel shows, read fresh from the system every time it opens or changes.
 
+#include <pwd.h>
 #include <signal.h>
 #include <sys/socket.h>
 #include <sys/un.h>
@@ -146,6 +147,8 @@ void add_settings_apps(std::vector<App>& apps) {
     // "eclipse:" commands open another panel instead of running a program
     apps.push_back({"eclipse-settings", "Settings", "", "Bar, clock, wallpaper, notifications",
                     "settings preferences config control panel bar widgets", "eclipse:settings", false});
+    apps.push_back({"eclipse-control", "Control centre", "", "Quick switches, volume, brightness, what's playing",
+                    "control center centre quick settings toggles", "eclipse:control", false});
     apps.push_back({"eclipse-keys", "Keyboard shortcuts", "", "Every key combination, searchable",
                     "keybinds shortcuts hotkeys help cheat sheet", "eclipse:keys", false});
     apps.push_back({"eclipse-wallpaper", "Change wallpaper", "", "Pick a picture for the desktop",
@@ -1278,6 +1281,7 @@ std::vector<Item> clipboard_items(Panel& p) {
 struct Widget { const char* id; const char* label; };
 const Widget WIDGETS[] = {
     {"claude", "Claude button"},     {"logo", "Arch logo"},          {"search", "Search"},
+    {"control", "Control centre"},
     {"wallpaper", "Wallpaper picker"}, {"workspaces", "Workspaces"}, {"title", "Window title"},
     {"clock", "Clock"},              {"media", "Now playing"},       {"notifications", "Notifications"},
     {"clipboard", "Clipboard"},      {"network", "Wi-Fi"},           {"bluetooth", "Bluetooth"},
@@ -1993,6 +1997,182 @@ apps.begin(), apps.end(), [&](const std::string& a, const std::string& b) {
     return items;
 }
 
+// ------------------------------------------------------------------ control centre
+Item tile(const std::string& t, const std::string& state, const char* ic, theme::Color c, bool on) {
+    Item i;
+    i.kind       = Kind::Tile;
+    i.title      = t;
+    i.subtitle   = state;
+    i.icon       = ic;
+    i.icon_color = c;
+    i.on         = on;
+    return i;
+}
+
+// "up 4 d 2 h", "up 35 min"
+std::string uptime_text() {
+    double up = 0;
+    if (auto s = util::read_file("/proc/uptime")) up = std::atof(s->c_str());
+    const long m = (long)up / 60, h = m / 60, d = h / 24;
+    if (d > 0) return "up " + std::to_string(d) + " d " + std::to_string(h % 24) + " h";
+    if (h > 0) return "up " + std::to_string(h) + " h " + std::to_string(m % 60) + " min";
+    return "up " + std::to_string(m) + " min";
+}
+
+std::vector<Item> control_items(Panel& p) {
+    std::vector<Item> items;
+    auto&             c = config();
+
+    // you: name, the date, how long the computer has been on; Enter: the power menu
+    {
+        std::string name = util::env_or("USER", "you");
+        if (passwd* pw = getpwuid(getuid()); pw && pw->pw_gecos && *pw->pw_gecos) {
+            std::string g = pw->pw_gecos;
+            g             = g.substr(0, g.find(','));
+            if (!g.empty()) name = g;
+        }
+        char      date[64];
+        time_t    now = time(nullptr);
+        struct tm lt;
+        localtime_r(&now, &lt);
+        strftime(date, sizeof date, "%A %d %B", &lt);
+        Item me;
+        me.kind       = Kind::Cover;
+        me.title      = name;
+        me.subtitle   = date;
+        me.note       = uptime_text() + " · Enter: power menu";
+        me.icon       = icon::power;
+        me.icon_color = theme::lavender;
+        const std::string face = util::home() + "/.face";
+        if (access(face.c_str(), R_OK) == 0) me.cover = face;
+        me.run = [&p] { p.switch_to(Mode::Power); return true; };
+        items.push_back(std::move(me));
+    }
+
+    // the tiles: Enter (or a click) switches or acts; Ctrl + Enter opens the full panel
+    const std::string ssid = p.status.network_name();
+    Item wifi = tile("Wi-Fi", ssid.empty() ? "not connected" : ssid, ssid.empty() ? icon::wifi_off : icon::wifi[3], theme::blue, !ssid.empty());
+    wifi.run  = [&p] { p.switch_to(Mode::Wifi); return true; }; // never switched off from here: it may be the connection in use
+    items.push_back(std::move(wifi));
+
+    Status::Bluetooth bt;
+    auto              bt_devices = p.status.bluetooth_devices(&bt);
+    if (bt.ok) {
+        std::string state = bt.powered ? "on" : "off";
+        for (auto& d : bt_devices)
+            if (d.connected) state = d.name;
+        Item t   = tile("Bluetooth", state, bt.powered ? icon::bt_on : icon::bt_off, theme::blue, bt.powered);
+        t.toggle = [&p](bool v) {
+            p.status.bluetooth_set_power(v);
+            p.recheck_ms = 400; // the adapter takes a moment to come up
+        };
+        t.run_ctrl = [&p] { p.switch_to(Mode::Bluetooth); return true; };
+        items.push_back(std::move(t));
+    }
+
+    const bool dnd = dnd_on();
+    Item       quiet = tile("Do Not Disturb", dnd ? "on" : "off", dnd ? icon::bell_off : icon::bell, theme::peach, dnd);
+    quiet.toggle     = [](bool v) { tell_eclipsed(v ? "dnd on" : "dnd off"); };
+    quiet.run_ctrl   = [&p] { p.switch_to(Mode::Notifications); return true; };
+    items.push_back(std::move(quiet));
+
+    if (util::on_path("hyprsunset")) {
+        const bool night = util::pid_of("hyprsunset") > 0;
+        Item       t     = tile("Night light", night ? "on" : "off", icon::night, theme::yellow, night);
+        t.toggle         = [](bool v) {
+            if (v) util::spawn("hyprsunset -t 4000");
+            else if (int pid = util::pid_of("hyprsunset")) kill(pid, SIGTERM);
+            usleep(100000); // let it start or go before the tile is read again
+        };
+        t.run_ctrl = [&p] { p.switch_to(Mode::Brightness); return true; };
+        items.push_back(std::move(t));
+    }
+
+    const bool awake = tell_eclipsed("awake status") == "on"; // (a bare "awake" would toggle it)
+    Item       stay  = tile("Stay awake", awake ? "on: no locking" : "off", icon::sleep, theme::green, awake);
+    stay.toggle      = [](bool v) { tell_eclipsed(v ? "awake on" : "awake off"); };
+    items.push_back(std::move(stay));
+
+    if (const auto profiles = p.status.power_profiles(); profiles.ok) {
+        struct P { const char* id; const char* name; const char* ic; };
+        static const P modes[] = {{"power-saver", "Power saver", icon::leaf}, {"balanced", "Balanced", icon::balance},
+                                  {"performance", "Performance", icon::rocket}};
+        std::vector<P> have;
+        for (auto& m : modes)
+            if (std::find(profiles.available.begin(), profiles.available.end(), m.id) != profiles.available.end()) have.push_back(m);
+        size_t at = 0;
+        for (size_t i = 0; i < have.size(); i++)
+            if (profiles.active == have[i].id) at = i;
+        if (!have.empty()) {
+            Item t = tile("Power mode", have[at].name, have[at].ic, theme::green, profiles.active != "balanced");
+            t.run  = [&p, have, at] { // the next one
+                p.status.set_power_profile(have[(at + 1) % have.size()].id);
+                p.rebuild();
+                return true;
+            };
+            t.run_ctrl = [&p] { p.switch_to(Mode::Battery); return true; };
+            items.push_back(std::move(t));
+        }
+    }
+
+    const bool dark = c.theme_mode != "light";
+    Item       mode = tile("Dark mode", dark ? "on" : "off", icon::palette, theme::mauve, dark);
+    mode.toggle     = [](bool v) { config_set("theme_mode", v ? "dark" : "light"); config().load(); };
+    items.push_back(std::move(mode));
+
+    Item shot        = tile("Screenshot", "an area", icon::images, theme::teal, false);
+    shot.run         = [] { tell_eclipsed("screenshot area"); return false; }; // after the panel has gone
+    shot.after_close = true;
+    items.push_back(std::move(shot));
+
+    Item more = tile("Settings", "everything else", icon::cog, theme::subtext, false);
+    more.run  = [&p] { p.switch_to(Mode::Settings); return true; };
+    items.push_back(std::move(more));
+
+    // volume and brightness
+    if (!p.audio.connected()) {
+        p.audio.on_change = [&p] { p.audio_changed = true; };
+        if (p.audio.connect()) p.audio.wait_ready(400);
+    }
+    if (p.audio.connected()) {
+        const auto out = p.audio.output();
+        if (out.ok) {
+            items.push_back(slider("Volume", out.muted ? icon::vol_mute : icon::vol_hi, out.percent,
+                                   [&p](int v) { p.audio.set_volume(Audio::Kind::Output, v); }));
+            if (!out.muted) items.back().done = play_volume_sound;
+        }
+    }
+    if (const auto now = backlight::read(); now.ok)
+        items.push_back(slider("Brightness", icon::sun, now.percent, [&p](int v) {
+            backlight::set(p.status.system_bus(), std::max(v, 1)); // never all the way to black
+            tell_eclipsed("refresh");
+        }));
+
+    // what's playing, if anything: Enter plays or pauses
+    auto players = p.status.players();
+    if (!players.empty()) {
+        auto& m = players[0];
+        for (auto& x : players)
+            if (x.playing) { m = x; break; }
+        Item cover;
+        cover.kind       = Kind::Cover;
+        cover.title      = m.title.empty() ? "Unknown track" : m.title;
+        cover.subtitle   = m.artist;
+        cover.note       = m.name + (m.playing ? " · playing · Enter pauses" : " · paused · Enter plays");
+        cover.icon       = m.playing ? icon::music : icon::music_off;
+        cover.icon_color = m.playing ? theme::teal : theme::overlay0;
+        cover.cover      = local_art(p, m.art);
+        cover.run        = [&p, player = m.player] {
+            p.status.media_command(player, "PlayPause");
+            usleep(200000);
+            p.rebuild();
+            return true;
+        };
+        items.push_back(std::move(cover));
+    }
+    return items;
+}
+
 // ------------------------------------------------------------------ window switcher (Alt + Tab)
 // Every window, most recently used first, so one Alt + Tab goes back to the last one.
 std::vector<Item> window_items(Panel& p) {
@@ -2203,6 +2383,7 @@ const std::vector<ModeInfo>& all_modes() {
         {Mode::Emoji, "--emoji", "Search emoji · Enter copies it", "\U000F0785", true, 520},
         {Mode::Dmenu, "--dmenu", "Choose", "\U000F0349", true, 580},
         {Mode::System, "--system", "System", icon::gauge, false, 560},
+        {Mode::Control, "--control", "Control centre", icon::tune, false, 460},
     };
     return m;
 }
@@ -2243,6 +2424,7 @@ std::vector<Item> build_items(Panel& p) {
         case Mode::Emoji: return {};
         case Mode::Dmenu: return dmenu_items(p);
         case Mode::System: return system_items(p);
+        case Mode::Control: return control_items(p);
     }
     return {};
 }

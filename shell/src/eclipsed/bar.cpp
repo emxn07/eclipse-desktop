@@ -182,6 +182,7 @@ std::vector<Bar::Piece> Bar::build(const std::string& names) {
         if (name == "claude") add(Hit::Claude, ICON_CLAUDE, theme::peach);
         else if (name == "logo") add(Hit::Logo, ICON_ARCH, theme::hex(0x1793d1));
         else if (name == "search") add(Hit::Search, ICON_SEARCH, theme::blue);
+        else if (name == "control") add(Hit::Control, icon::tune, theme::lavender);
         else if (name == "wallpaper") add(Hit::Wallpaper, ICON_WALLPAPER, theme::blue);
         else if (name == "workspaces") {
             Hypr* hy = s.hypr;
@@ -345,6 +346,7 @@ std::string Bar::tip_for(const Piece& p) const {
         case Hit::Claude: return "Claude Code  (SUPER + A)";
         case Hit::Logo: return "Apps  ·  right-click: Settings";
         case Hit::Search: return "Search apps, windows, sums  (tap SUPER)";
+        case Hit::Control: return "Control centre";
         case Hit::Wallpaper: return "Change the wallpaper";
         case Hit::Title: return s.hypr ? s.hypr->active_title : ""; // the whole of it, when the bar cuts it short
         case Hit::Workspace: {
@@ -653,6 +655,7 @@ void Bar::click(uint32_t button, double x) {
     switch (p->hit) {
         case Hit::Claude: open_claude(); break;
         case Hit::Logo: open_panel(button == BTN_RIGHT ? "--settings" : "--apps", *p); break;
+        case Hit::Control: open_panel("--control", *p); break;
         case Hit::Search:
             if (s.launch) s.launch({});
             break;

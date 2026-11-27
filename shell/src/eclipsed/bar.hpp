@@ -70,7 +70,7 @@ class Bar {
     enum class Hit {
         None, Claude, Logo, Search, Wallpaper, Workspace, Title, Clock, Media, Notifications,
         Clipboard, Net, Bluetooth, Volume, Brightness, Battery, Cpu, Mem, Power, Tray, Task, Awake, Layout, Viz,
-        Privacy, Weather, LockKeys, Custom
+        Privacy, Weather, LockKeys, Custom, Control
     };
     struct Piece {
         Hit          hit = Hit::None;

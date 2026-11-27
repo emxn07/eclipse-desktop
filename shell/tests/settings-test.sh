@@ -172,5 +172,33 @@ if [ -z "$second" ]; then bad "a second screen in the test compositor"; else
     check "  switched off: its lines go" '! grep -q "^bar_[a-z]*\.$second" "$conf"'
 fi
 
+# ---- the control centre (eclipse-launch --control). Its tiles: Wi-Fi, Bluetooth (with an
+# adapter), Do Not Disturb, Night light (with hyprsunset), Stay awake, Power mode (with
+# power-profiles-daemon), Dark mode, Screenshot, Settings, three to a line. Only Dark mode and
+# Settings are pressed here: the others act on this computer for real.
+echo "control centre"
+control() { L --control > /dev/null 2>&1 & local lp=$!; keys $(ups 40) "$@" escape; sleep 0.5
+            local pf="$real_runtime/ecl-st/eclipse-launch.pid"
+            [ -f "$pf" ] && kill "$(cut -d' ' -f1 "$pf")" 2>/dev/null
+            wait $lp 2>/dev/null; rm -f "$pf"; }
+before=2 # Wi-Fi, Do Not Disturb
+busctl --system tree org.bluez 2>/dev/null | grep -qE 'hci[0-9]+$' && before=$((before + 1))
+command -v hyprsunset > /dev/null && before=$((before + 1))
+before=$((before + 1)) # Stay awake
+for svc in "org.freedesktop.UPower.PowerProfiles /org/freedesktop/UPower/PowerProfiles" "net.hadess.PowerProfiles /net/hadess/PowerProfiles"; do
+    set -- $svc
+    if busctl --system get-property "$1" "$2" "$1" ActiveProfile > /dev/null 2>&1; then before=$((before + 1)); break; fi
+done
+# Dark mode is tile number $before (from 0): from the first tile, Down a line at a time, then Right
+to_dark="down $(downs $((before / 3))) $(for _ in $(seq $((before % 3))); do printf 'right '; done)"
+: > "$conf"
+control $to_dark enter
+check "Dark mode tile, reached a line at a time with Down and then Right: light mode" '[ "$(val theme_mode)" = light ]'
+control $to_dark enter
+check "  pressed again: dark" '[ "$(val theme_mode)" = dark ]'
+# Settings is two tiles on: Right, Right, Enter opens it; there, Wallpaper fill is the third row
+control $to_dark right right enter $(ups 40) down down enter
+check "the Settings tile opens Settings (whose third row then changes the fill: $(val wallpaper_fill))" '[ "$(val wallpaper_fill)" = fit ]'
+
 [ "$fails" -eq 0 ] && echo "all passed" || echo "$fails failed"
 exit "$fails"

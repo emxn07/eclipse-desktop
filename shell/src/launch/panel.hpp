@@ -14,7 +14,7 @@
 // that drop down from the bar.
 enum class Mode {
     Apps, Power, Wallpaper, Notifications, Wifi, Bluetooth, Audio, Brightness,
-    Battery, Media, Calendar, Clipboard, Settings, Keys, TrayMenu, Windows, Weather, Emoji, Dmenu, System
+    Battery, Media, Calendar, Clipboard, Settings, Keys, TrayMenu, Windows, Weather, Emoji, Dmenu, System, Control
 };
 
 enum class Kind {
@@ -25,6 +25,8 @@ enum class Kind {
     Info,    // text that can't be selected
     Cover,   // album art with the title beside it (media); Enter runs it like an action
     Graph,   // a reading with the last minute drawn beside it (the system panel)
+    Tile,    // a square button; tiles in a row of the list sit three to a line (the control centre).
+             // With `toggle` it switches (lit while `on`); with `run` it acts. Ctrl + Enter: `run_ctrl`.
 };
 
 struct Item {

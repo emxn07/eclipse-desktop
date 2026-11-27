@@ -108,6 +108,10 @@ void mark(const char* what) {
 }
 
 constexpr int COVER = 72, COVER_H = COVER + 16;
+constexpr int TILE_H = 80, TILE_GAP = 8; // control-centre tiles: three to a line
+// The tallest a panel's list gets before it scrolls: the control centre shows all of itself
+int list_max(Mode m) { return m == Mode::Control ? 13 * ROW_H : MAX_LIST_H; }
+int surf_h(Mode m) { return INPUT_H + PAD + list_max(m) + PAD + 2 * EDGE; }
 int row_h(const Item& it) { return it.kind == Kind::Header ? HEAD_H : it.kind == Kind::Cover ? COVER_H : ROW_H; }
 
 // Thumbnails of pictures, made once and kept in ~/.cache/eclipse/thumbs (a decoded 4K photo
@@ -295,7 +299,6 @@ int main(int argc, char** argv) {
     //
     // Both are requested before anything slow: the compositor's replies are then already
     // waiting by the time the fonts are loaded and the rows are built.
-    const int SURF_H = INPUT_H + PAD + MAX_LIST_H + PAD + 2 * EDGE;
     const auto bar        = bar_geometry();
     const int  BAR_EDGE   = bar.outer();     // where the bar ends; panels stop short of it so it stays clickable
     const int  BAR_BOTTOM = bar.outer() + 8; // and leave this gap
@@ -319,7 +322,7 @@ int main(int argc, char** argv) {
     cfg.anchor   = at >= 0 ? (from_below ? ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM : ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP) | ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT
                           : ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP;
     cfg.width    = mode_info(mode).width + 2 * EDGE;
-    cfg.height   = SURF_H;
+    cfg.height   = surf_h(mode);
     cfg.exclusive = -1;
     (from_below ? cfg.margin_bottom : cfg.margin_top) = BAR_BOTTOM - EDGE; // corrected as soon as the backdrop tells us how big the screen is
     cfg.keyboard = ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_EXCLUSIVE;
@@ -365,12 +368,21 @@ int main(int argc, char** argv) {
             if (rows[i].selectable()) return i;
         return -1;
     };
+    // Control-centre tiles sit three to a line: tcol[i] is a tile's column (-1: not a tile). Only
+    // the first tile of a line takes height in the list, so the row-by-row code still adds up.
+    std::vector<int> tcol;
+    auto rh = [&](int i) { return rows[i].kind == Kind::Tile ? (tcol[i] == 0 ? TILE_H : 0) : row_h(rows[i]); };
     auto refresh = [&] {
         if (p.changed) {
             p.items   = build_items(p);
             p.changed = false;
         }
         rows = filter_items(p);
+        tcol.assign(rows.size(), -1);
+        for (int i = 0, c = 0; i < (int)rows.size(); i++) {
+            if (rows[i].kind == Kind::Tile) tcol[i] = c, c = (c + 1) % 3;
+            else c = 0;
+        }
         if (selected >= (int)rows.size() || selected < 0 || !rows[selected].selectable()) {
             int s = first_selectable(std::min(selected, (int)rows.size() - 1), -1);
             selected = s >= 0 ? s : std::max(0, first_selectable(0, 1));
@@ -395,7 +407,7 @@ int main(int argc, char** argv) {
         }
         if (p.mode != last_mode) {
             selected = 0, scroll = 0, last_mode = p.mode;
-            surf.set_size(mode_info(p.mode).width + 2 * EDGE, SURF_H); // panels differ in width
+            surf.set_size(mode_info(p.mode).width + 2 * EDGE, surf_h(p.mode)); // panels differ in size
             place(p.mode);
         }
         refresh();
@@ -426,8 +438,8 @@ int main(int argc, char** argv) {
             return (double)std::min(G_ROWS, ((int)rows.size() + G_COLS - 1) / G_COLS) * G_CELL_H;
         if (rows.empty()) return (double)ROW_H;
         double h = 0;
-        for (auto& r : rows) h += row_h(r);
-        return std::min(h, (double)MAX_LIST_H);
+        for (int i = 0; i < (int)rows.size(); i++) h += rh(i);
+        return std::min(h, (double)list_max(p.mode));
     };
     auto layout = [&](int sw, int sh) {
         const auto& info = mode_info(p.mode);
@@ -447,20 +459,36 @@ int main(int argc, char** argv) {
             return;
         }
         if (selected < scroll) scroll = selected;
+        while (scroll > 0 && tcol[scroll] > 0) scroll--; // a line of tiles starts with its first
         for (;;) {
             double h = 0;
-            for (int i = scroll; i <= selected && i < (int)rows.size(); i++) h += row_h(rows[i]);
-            if (h <= MAX_LIST_H || scroll >= selected) break;
+            for (int i = scroll; i <= selected && i < (int)rows.size(); i++) h += rh(i);
+            if (h <= list_max(p.mode) || scroll >= selected) break;
             scroll++;
+            while (scroll < selected && tcol[scroll] > 0) scroll++;
         }
     };
-    // which row is at surface y (or -1)
-    auto row_at = [&](double y) {
+    // where a tile is: x and width (its line's y comes from the list)
+    auto tile_x = [&](int col, double& x, double& w) {
+        w = (L.w - 16 - 2 * TILE_GAP) / 3.0;
+        x = L.x + 8 + col * (w + TILE_GAP);
+    };
+    // which row is at surface (x, y) (or -1)
+    auto row_at = [&](double x, double y) {
         double ry = L.list_y;
         for (int i = scroll; i < (int)rows.size(); i++) {
-            double h = row_h(rows[i]);
-            if (ry + h > L.list_y + MAX_LIST_H + 0.5) break;
-            if (y >= ry && y < ry + h) return i;
+            double h = rh(i);
+            if (h == 0) continue; // a tile after the first on its line
+            if (ry + h > L.list_y + list_max(p.mode) + 0.5) break;
+            if (y >= ry && y < ry + h) {
+                if (tcol[i] != 0) return i;
+                for (int k = i; k < (int)rows.size() && tcol[k] >= 0 && (k == i || tcol[k] > 0); k++) { // the tile under x
+                    double tx, tw;
+                    tile_x(tcol[k], tx, tw);
+                    if (x >= tx && x < tx + tw) return k;
+                }
+                return -1;
+            }
             ry += h;
         }
         return -1;
@@ -678,13 +706,33 @@ int main(int argc, char** argv) {
         }
 
         cairo_save(cr);
-        cairo_rectangle(cr, L.x, L.list_y, L.w, MAX_LIST_H);
+        cairo_rectangle(cr, L.x, L.list_y, L.w, list_max(p.mode));
         cairo_clip(cr);
-        double y = L.list_y;
-        for (int i = scroll; i < (int)rows.size() && y < L.list_y + MAX_LIST_H; i++) {
+        double y = L.list_y, line_y = y;
+        for (int i = scroll; i < (int)rows.size() && (tcol[i] > 0 || y < L.list_y + list_max(p.mode)); i++) {
             const Item& it  = rows[i];
-            const int   h   = row_h(it);
+            const int   h   = rh(i);
             const double cy = y + h / 2.0;
+            if (it.kind == Kind::Tile) { // a square button, lit while on
+                if (tcol[i] == 0) line_y = y;
+                double tx, tw;
+                tile_x(tcol[i], tx, tw);
+                const double ty = line_y + 4, th = TILE_H - 8;
+                const bool   sel = i == selected;
+                draw::fill_rounded(cr, tx, ty, tw, th, 12, it.on ? theme::fade(it.icon_color, 0.22) : sel ? theme::surface0 : theme::fade(theme::surface0, 0.55));
+                if (sel) {
+                    draw::rounded_rect(cr, tx + 0.75, ty + 0.75, tw - 1.5, th - 1.5, 12);
+                    draw::color(cr, theme::lavender);
+                    cairo_set_line_width(cr, 1.5);
+                    cairo_stroke(cr);
+                }
+                // icon above, then the name and its state
+                draw::text_vcenter(cr, tx + 12, ty + 18, it.icon ? it.icon : icon::app, {theme::font_big, it.on ? it.icon_color : theme::subtext});
+                draw::text_vcenter(cr, tx + 12, ty + th - 30, it.title, {theme::font_bold, theme::text, (int)tw - 20});
+                draw::text_vcenter(cr, tx + 12, ty + th - 13, it.subtitle, {theme::font, theme::subtext, (int)tw - 20});
+                y += h;
+                continue;
+            }
             if (it.kind == Kind::Header) {
                 draw::text_vcenter(cr, L.x + 18, cy + 3, it.title, {theme::font_bold, theme::overlay0});
                 y += h;
@@ -798,10 +846,10 @@ int main(int argc, char** argv) {
     auto activate = [&](int i) {
         if (i < 0 || i >= (int)rows.size()) return;
         Item it = rows[i]; // copy: the row list may be rebuilt underneath us
-        if (it.kind == Kind::Toggle) {
+        if (it.kind == Kind::Toggle || (it.kind == Kind::Tile && it.toggle)) {
             if (it.toggle) it.toggle(!it.on);
             p.rebuild();
-        } else if (it.kind == Kind::Action || it.kind == Kind::Cover) {
+        } else if (it.kind == Kind::Action || it.kind == Kind::Cover || it.kind == Kind::Tile) {
             if (it.run && it.after_close) {
                 on_close  = it.run;
                 p.running = false;
@@ -829,6 +877,22 @@ int main(int argc, char** argv) {
         int s = first_selectable(std::clamp(selected + d, 0, (int)rows.size() - 1), d > 0 ? 1 : -1);
         if (s < 0) s = first_selectable(std::clamp(selected + d, 0, (int)rows.size() - 1), d > 0 ? -1 : 1);
         if (s >= 0) selected = s;
+        surf.request_redraw();
+    };
+    // Up / Down: a line of tiles at a time; past the first or last line, out of the tiles
+    auto vmove = [&](int d) {
+        if (selected >= (int)rows.size() || tcol[selected] < 0) return move(d);
+        int first = selected, last = selected; // this run of tiles
+        while (first > 0 && tcol[first - 1] >= 0) first--;
+        while (last + 1 < (int)rows.size() && tcol[last + 1] >= 0) last++;
+        const int line = (selected - first) / 3, lines = (last - first) / 3 + 1;
+        if (line + d >= 0 && line + d < lines) { // the tile above or below, or the last one on a short last line
+            selected = std::min(selected + 3 * d, last);
+            surf.request_redraw();
+            return;
+        }
+        const int s = first_selectable(std::clamp(d > 0 ? last + 1 : first - 1, 0, (int)rows.size() - 1), d);
+        if (s >= 0 && tcol[s] < 0) selected = s;
         surf.request_redraw();
     };
     auto month = [&](int d) { p.cal_offset += d; surf.request_redraw(); };
@@ -895,9 +959,9 @@ int main(int argc, char** argv) {
                 }
                 activate(selected);
                 return;
-            case XKB_KEY_Up: move(grid() ? -G_COLS : -1); return;
+            case XKB_KEY_Up: grid() ? move(-G_COLS) : vmove(-1); return;
             case XKB_KEY_ISO_Left_Tab: move(-1); return;
-            case XKB_KEY_Down: move(grid() ? G_COLS : 1); return;
+            case XKB_KEY_Down: grid() ? move(G_COLS) : vmove(1); return;
             case XKB_KEY_Tab: move(1); return;
             case XKB_KEY_Page_Up: move(-8); return;
             case XKB_KEY_Page_Down: move(8); return;
@@ -905,7 +969,7 @@ int main(int argc, char** argv) {
             case XKB_KEY_Right: {
                 int d = sym == XKB_KEY_Left ? -1 : 1;
                 if (p.mode == Mode::Calendar) month(d);
-                else if (grid()) move(d);
+                else if (grid() || (selected < (int)rows.size() && tcol[selected] >= 0)) move(d); // pictures, tiles: the next one
                 else nudge(selected, 5 * d);
                 return;
             }
@@ -960,7 +1024,7 @@ int main(int argc, char** argv) {
             return;
         }
         if (x < L.x || x >= L.x + L.w) return;
-        int i = grid() ? tile_at(x, y) : row_at(y);
+        int i = grid() ? tile_at(x, y) : row_at(x, y);
         if (i >= 0 && rows[i].selectable() && i != selected) {
             selected = i;
             surf.request_redraw();
@@ -977,7 +1041,7 @@ int main(int argc, char** argv) {
             }
             return;
         }
-        int i = grid() ? tile_at(x, y) : row_at(y);
+        int i = grid() ? tile_at(x, y) : row_at(x, y);
         if (i < 0 || !rows[i].selectable()) return;
         selected = i;
         if (rows[i].kind == Kind::Slider) { // click anywhere on the row and drag
@@ -1005,14 +1069,16 @@ int main(int argc, char** argv) {
             surf.request_redraw();
             return;
         }
-        int i = row_at(y);
+        int i = row_at(x, y);
         if (i >= 0 && rows[i].kind == Kind::Slider) { nudge(i, dir > 0 ? -5 : 5); return; }
         // the wheel scrolls the list
         int last = (int)rows.size() - 1;
         scroll   = std::clamp(scroll + dir, 0, std::max(0, last));
         double h = 0;
-        for (int k = scroll; k <= last; k++) h += row_h(rows[k]);
-        while (scroll > 0 && h < MAX_LIST_H) h += row_h(rows[--scroll]); // don't scroll past the end
+        while (scroll > 0 && tcol[scroll] > 0) scroll--; // to the start of a line of tiles
+        for (int k = scroll; k <= last; k++) h += rh(k);
+        while (scroll > 0 && h < list_max(p.mode)) h += rh(--scroll); // don't scroll past the end
+        while (scroll > 0 && tcol[scroll] > 0) scroll--;
         if (selected < scroll) selected = std::max(0, first_selectable(scroll, 1));
         surf.request_redraw();
     };

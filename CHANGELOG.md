@@ -44,6 +44,16 @@ and versions follow [semantic versioning](https://semver.org/). Every number und
   Both are in Settings under Look. Tested in `bar-test.sh` (sizes, reserved space, pointer in
   and out).
 
+- **Control centre** (`eclipse-launch --control`; the new `control` bar widget, off unless you
+  switch it on under "Show on the bar"; "Control centre" in the launcher): a card with your
+  name, the date and uptime (Enter: the power menu), nine tiles three to a line (Wi-Fi opens
+  its panel and is never switched off from here; Bluetooth, Do Not Disturb, night light, stay
+  awake and dark mode switch; power mode steps to the next; screenshot; Settings), volume and
+  brightness, and what's playing. Up / Down move a line of tiles, Left / Right a tile,
+  Ctrl + Enter opens a tile's own panel. Tiles are a new kind of row (`Kind::Tile`) that any
+  panel can use. Tested in `settings-test.sh` (reaching tiles by keys, switching, opening
+  Settings from it).
+
 ### Changed
 
 - The Wi-Fi password line is now the same "type a value" line that Settings uses

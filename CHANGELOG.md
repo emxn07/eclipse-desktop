@@ -6,6 +6,14 @@ and versions follow [semantic versioning](https://semver.org/). Every number und
 
 ## [Unreleased]
 
+### Fixed
+
+- The wallpaper picker lists only pictures the shell can read, judged by the file's first
+  bytes. An AVIF saved with a `.jpg` name used to show as an empty tile and, when chosen,
+  left a plain-colour desktop.
+- A fresh parallel build with tests on (`-DECLIPSE_TESTS=ON`, `-j`) could fail:
+  `minimize-client` could compile before the xdg-shell header it needs was generated.
+
 ## [0.2.0] - 2026-11-15
 
 Measured on 2026-11-15: ThinkPad X13 Gen 3 (i5-1250P, 16 GB), Arch Linux, kernel 7.3.4,

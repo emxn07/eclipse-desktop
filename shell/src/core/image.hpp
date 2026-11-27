@@ -19,6 +19,9 @@ namespace image {
 // for a large photo). 0 decodes at full size. SVGs are drawn to fit that box (48 if unset).
 cairo_surface_t* load(const std::string& path, int cover_w = 0, int cover_h = 0);
 
+// Whether load() can read this raster file, judged by its first bytes, not its name.
+bool decodable(const std::string& path);
+
 // Paint `img` over the whole w x h area, scaled to fill it and cropped equally on both sides.
 void paint_cover(cairo_t* cr, cairo_surface_t* img, double w, double h);
 

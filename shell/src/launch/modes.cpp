@@ -27,6 +27,7 @@
 #include "icons.hpp"
 #include "theme.hpp"
 #include "icontheme.hpp"
+#include "image.hpp"
 #include "ipc.hpp"
 #include "panel.hpp"
 #include "util.hpp"
@@ -472,7 +473,10 @@ std::vector<Item> wallpaper_items(Panel& p) {
         std::vector<fs::path> files;
         for (auto& e : fs::directory_iterator(dir, ec)) {
             std::string ext = lower(e.path().extension().string());
-            if (e.is_regular_file(ec) && (ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".webp"))
+            // the extension picks candidates; the first bytes decide (an AVIF saved as .jpg would
+            // otherwise show as an empty tile and give a plain-colour desktop when chosen)
+            if (e.is_regular_file(ec) && (ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".webp") &&
+                image::decodable(e.path().string()))
                 files.push_back(fs::weakly_canonical(e.path(), ec));
         }
         std::sort(files.begin(), files.end());

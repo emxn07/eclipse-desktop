@@ -156,18 +156,34 @@ bool ends_with(const std::string& s, const char* suffix) {
 
 double lum(double r, double g, double b) { return 0.2126 * r + 0.7152 * g + 0.0722 * b; }
 
+enum class Kind { none, jpeg, webp, png };
+
+// What the file really is, from its first bytes (a name's extension can lie: an AVIF saved as .jpg).
+Kind sniff(FILE* f) {
+    unsigned char magic[12] = {};
+    size_t        n         = fread(magic, 1, sizeof magic, f);
+    fseek(f, 0, SEEK_SET);
+    if (n >= 3 && magic[0] == 0xFF && magic[1] == 0xD8) return Kind::jpeg;
+    if (n >= 12 && !memcmp(magic, "RIFF", 4) && !memcmp(magic + 8, "WEBP", 4)) return Kind::webp;
+    if (n >= 8 && !memcmp(magic, "\x89PNG\r\n\x1a\n", 8)) return Kind::png;
+    return Kind::none;
+}
+
 } // namespace
+
+bool decodable(const std::string& path) {
+    File file(path);
+    return file.f && sniff(file.f) != Kind::none;
+}
 
 cairo_surface_t* load(const std::string& path, int cover_w, int cover_h) {
     if (ends_with(path, ".svg") || ends_with(path, ".svgz")) return load_svg(path, cover_w, cover_h);
     File file(path);
     if (!file.f) return nullptr;
-    unsigned char magic[12] = {};
-    size_t        n         = fread(magic, 1, sizeof magic, file.f);
-    fseek(file.f, 0, SEEK_SET);
-    if (n >= 3 && magic[0] == 0xFF && magic[1] == 0xD8) return load_jpeg(file.f, cover_w, cover_h);
-    if (n >= 12 && !memcmp(magic, "RIFF", 4) && !memcmp(magic + 8, "WEBP", 4)) return load_webp(file.f);
-    if (n >= 8 && !memcmp(magic, "\x89PNG\r\n\x1a\n", 8)) {
+    const Kind kind = sniff(file.f);
+    if (kind == Kind::jpeg) return load_jpeg(file.f, cover_w, cover_h);
+    if (kind == Kind::webp) return load_webp(file.f);
+    if (kind == Kind::png) {
         cairo_surface_t* s = cairo_image_surface_create_from_png(path.c_str());
         if (cairo_surface_status(s) == CAIRO_STATUS_SUCCESS) return s;
         cairo_surface_destroy(s);

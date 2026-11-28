@@ -123,6 +123,16 @@ check "Bluetooth: its tab shown, and the core" 'has "tab*:Bluetooth" && grep -q 
 panel --media
 check "media: the music card shows the song" 'grep -q "Test Song" "$work/shown.txt"'
 
+# the reworked panels: a dial, hero cards, tiles
+panel --brightness
+check "brightness: the dial ($(grep -m1 '^dial:' "$work/shown.txt"))" 'grep -q "^dial:Brightness" "$work/shown.txt" || grep -q "^row:This screen" "$work/shown.txt"'
+panel --weather
+check "weather: one card with now, the hours and the days ($(grep -m1 '^hero:' "$work/shown.txt"))" 'has "hero:weather 4°"'
+panel --system
+check "system: the rings card, and the graphs under it" 'has "hero:system" && has "row:Network"'
+panel --battery
+check "battery: its card, or no battery ($(grep -m1 '^hero:\|^row:No battery' "$work/shown.txt"))" 'has "hero:battery" || has "row:No battery"'
+
 # the notification history: cards grouped by app (two from Chat, one from Mail)
 mkdir -p "$work/data/eclipse"; now=$(date +%s)
 printf '%s\tChat\tSam\tsee you at 2\n%s\tChat\tAlex\tsent a photo\n%s\tMail\tInvoice\tyour invoice is ready\n' \

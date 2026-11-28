@@ -31,6 +31,7 @@
 #include "calendar.hpp"
 #include "config.hpp"
 #include "draw.hpp"
+#include "faces.hpp"
 #include "icons.hpp"
 #include "icontheme.hpp"
 #include "image.hpp"
@@ -139,10 +140,13 @@ int list_max(Mode m) {
     if (m == Mode::DeskMenu) return 48 + 6 * ROW_H; // its icons, and up to six rows
     if (net_mode(m) && g_net_orbit) return NET_H - INPUT_H - 2 * PAD;
     if (m == Mode::Dashboard) return (int)std::round(DASH_H * g_dash_k) - 2 * PAD;
+    if (m == Mode::Audio || m == Mode::Brightness || m == Mode::Battery || m == Mode::System || m == Mode::Weather) return 640; // (their dials and hero cards)
     return m == Mode::Control ? 17 * ROW_H : carousel_mode(m) ? CAR_H : MAX_LIST_H;
 }
 int surf_h(Mode m) { return (m == Mode::Dashboard || m == Mode::DeskMenu ? 0 : INPUT_H) + PAD + list_max(m) + PAD + 2 * EDGE; } // (no top line)
 int row_h(const Item& it) {
+    if (it.kind == Kind::Hero) return faces::hero_h(it);
+    if (it.kind == Kind::Slider && it.dial) return faces::DIAL_H;
     return it.kind == Kind::Header ? HEAD_H : it.kind == Kind::Cover ? COVER_H : it.kind == Kind::Player ? PLAYER_H : ROW_H;
 }
 double mono_s() {
@@ -706,6 +710,8 @@ int main(int argc, char** argv) {
     // ---------------------------------------------------------------- the music card
     struct Box { double x = 0, y = 0, w = 0, h = 0; bool in(double px, double py) const { return px >= x && px < x + w && py >= y && py < y + h; } };
     Box    player_rect, player_prev, player_play, player_next, player_bar;
+    struct Dial { double cx = 0, cy = 0, r = 0; };
+    std::map<int, Dial> dials; // the dials drawn this frame, by row: where the pointer turns them
     int    player_row  = -1;   // which row it is
     double disc_angle  = 0, disc_last = 0;
     double seek_drag   = -1;   // 0..1 while the progress line is being dragged
@@ -1694,6 +1700,7 @@ int main(int argc, char** argv) {
         cairo_rectangle(cr, L.x, L.list_y, L.w, list_max(p.mode));
         cairo_clip(cr);
         player_row = -1, player_rect = {}; // (set again if this frame draws the music card)
+        dials.clear();
         double y = L.list_y, line_y = y;
         for (int i = scroll; i < (int)rows.size() && (tcol[i] > 0 || y < L.list_y + list_max(p.mode)); i++) {
             if (paged() && i > scroll && rows[i].page) break; // the next page has its own place in the sidebar
@@ -1705,6 +1712,21 @@ int main(int argc, char** argv) {
             const double cy = y + h / 2.0;
             if (it.kind == Kind::Player) {
                 draw_player(cr, it, i, y);
+                y += h;
+                continue;
+            }
+            if (it.kind == Kind::Hero) {
+                static const char* kinds[] = {"", "battery", "system", "weather"};
+                drew(std::string("hero:") + kinds[std::clamp(it.hero ? it.hero->kind : 0, 0, 3)] + " " + it.title);
+                faces::draw_hero(cr, it, L.x + 8, y, L.w - 16, h);
+                y += h;
+                continue;
+            }
+            if (it.kind == Kind::Slider && it.dial) {
+                Dial d;
+                faces::draw_dial(cr, it, L.x, y, L.w, h, i == selected, d.cx, d.cy, d.r);
+                dials[i] = d;
+                drew("dial:" + it.title + " " + std::to_string(it.value));
                 y += h;
                 continue;
             }
@@ -2143,8 +2165,12 @@ int main(int argc, char** argv) {
             full_redraw();
             return;
         }
-        if (dragging >= 0) { // follow the pointer along the slider
+        if (dragging >= 0) { // follow the pointer along the slider (or round the dial)
             int v = value_at(x);
+            if (rows[dragging].dial && dials.count(dragging)) {
+                const Dial& d = dials[dragging];
+                v = std::max(0, faces::dial_value(d.cx, d.cy, d.r, x, y));
+            }
             if (v != rows[dragging].value) {
                 rows[dragging].value = v;
                 apply_drag(false);
@@ -2231,6 +2257,21 @@ int main(int argc, char** argv) {
             return;
         }
         selected = i;
+        if (rows[i].kind == Kind::Slider && rows[i].dial && dials.count(i)) { // round the dial; its middle: its tap
+            const Dial& d = dials[i];
+            const int   v = faces::dial_value(d.cx, d.cy, d.r, x, y);
+            if (v < 0) {
+                if (rows[i].tap) rows[i].tap();
+                after_change();
+                full_redraw();
+                return;
+            }
+            dragging      = i;
+            rows[i].value = v;
+            apply_drag(true);
+            full_redraw();
+            return;
+        }
         if (rows[i].kind == Kind::Slider) { // click anywhere on the row and drag
             dragging       = i;
             rows[i].value  = value_at(x);

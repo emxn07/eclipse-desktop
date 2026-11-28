@@ -127,7 +127,8 @@ endif()
 # eclipse-launch: the launcher and every panel; runs only while one is open
 add_executable(eclipse-launch
   src/launch/main.cpp
-  src/launch/modes.cpp)
+  src/launch/modes.cpp
+  src/launch/faces.cpp)
 target_link_libraries(eclipse-launch PRIVATE eclipse_core nlohmann_json::nlohmann_json)
 
 # eclipse-lock: the lock screen; runs only while the session is locked

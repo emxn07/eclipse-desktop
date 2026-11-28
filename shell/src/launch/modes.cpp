@@ -74,6 +74,7 @@ Item slider(const std::string& t, const char* ic, int v, std::function<void(int)
     Item i; i.kind = Kind::Slider; i.title = t; i.icon = ic; i.icon_color = theme::lavender;
     i.value = std::clamp(v, 0, 100); i.set = std::move(f); return i;
 }
+Item tile(const std::string& t, const std::string& state, const char* ic, theme::Color c, bool on);
 
 // Ask eclipsed to do something that takes a while and report how it went in a notification.
 // The arguments travel as one tab-separated line (they may contain spaces). False if eclipsed
@@ -824,19 +825,34 @@ std::vector<Item> audio_items(Panel& p) {
     }
     const auto out = p.audio.output(), in = p.audio.input();
 
-    if (out.ok) {
-        items.push_back(slider("Volume", out.muted ? icon::vol_mute : icon::vol_hi, out.percent,
-                               [&p](int v) { p.audio.set_volume(K::Output, v); }));
-        if (!out.muted) items.back().done = play_volume_sound; // hear the new level
-        items.push_back(toggle("Mute", "", icon::vol_mute, out.muted, [&p](bool v) { p.audio.set_mute(K::Output, v); }));
+    if (out.ok) { // the volume as a big dial: drag round it or scroll on it; its middle mutes
+        Item d = slider("Volume", out.muted ? icon::vol_mute : icon::vol_hi, out.percent, [&p](int v) { p.audio.set_volume(K::Output, v); });
+        d.dial = true, d.icon_color = theme::teal, d.color2 = theme::lavender, d.faded = out.muted;
+        d.tap  = [&p, muted = out.muted] { p.audio.set_mute(K::Output, !muted); p.rebuild(); };
+        if (!out.muted) d.done = play_volume_sound; // hear the new level
+        items.push_back(std::move(d));
     } else {
         items.push_back(info("No sound output found", "", icon::vol_mute));
     }
-    if (in.ok) {
+    { // quick switches, as tiles
+        auto add = [&](Item t) { t.tile_cols = 3; items.push_back(std::move(t)); };
+        if (out.ok) {
+            Item m = tile("Mute", "", out.muted ? icon::vol_mute : icon::vol_hi, out.muted ? theme::red : theme::teal, out.muted);
+            m.toggle = [&p](bool v) { p.audio.set_mute(K::Output, v); p.rebuild(); };
+            add(std::move(m));
+        }
+        if (in.ok) {
+            Item m = tile(in.muted ? "Mic off" : "Mic on", "", in.muted ? icon::mic_off : icon::mic, in.muted ? theme::red : theme::mauve, in.muted);
+            m.toggle = [&p](bool v) { p.audio.set_mute(K::Input, v); p.rebuild(); };
+            add(std::move(m));
+        }
+        Item mixer = tile("Mixer", "", icon::tune, theme::blue, false);
+        mixer.command = config().audio;
+        add(std::move(mixer));
+    }
+    if (in.ok)
         items.push_back(slider("Microphone", in.muted ? icon::mic_off : icon::mic, in.percent,
                                [&p](int v) { p.audio.set_volume(K::Input, v); }));
-        items.push_back(toggle("Mute microphone", "", icon::mic_off, in.muted, [&p](bool v) { p.audio.set_mute(K::Input, v); }));
-    }
 
     // Each app that is playing, with its own volume (the same scale as the main one)
     auto playing = p.audio.streams();
@@ -875,17 +891,18 @@ std::vector<Item> audio_items(Panel& p) {
                             : low.find("bluez") != std::string::npos || low.find("headphone") != std::string::npos ? icon::headphones
                             : icon::speaker;
             std::string name = d.name;
-            items.push_back(action(d.description, d.is_default ? "in use" : "", d.is_default ? icon::check_circle : ic,
-                                   d.is_default ? theme::green : theme::blue, [&p, kind, name] {
-                                       p.audio.set_default(kind, name);
-                                       p.rebuild();
-                                       return true;
-                                   }));
+            Item t = tile(d.description, d.is_default ? "in use" : "switch to it", ic, kind == K::Input ? theme::mauve : theme::teal, d.is_default);
+            t.tile_cols = 2;
+            t.run = [&p, kind, name] {
+                p.audio.set_default(kind, name);
+                p.rebuild();
+                return true;
+            };
+            items.push_back(std::move(t));
         }
     };
     list(K::Output, "Play sound through");
     list(K::Input, "Record from");
-    items.push_back(command("Advanced mixer", "Per-app volume and devices", icon::tune, theme::subtext, config().audio));
     return items;
 }
 
@@ -948,21 +965,26 @@ std::vector<Item> brightness_items(Panel& p) {
     std::vector<Item> items;
     const auto        now = backlight::read();
     if (!now.ok) items.push_back(info("This screen's brightness can't be changed here", "Use the buttons on the monitor", icon::sun));
-    else
-        items.push_back(slider("Brightness", icon::sun, now.percent, [&p](int v) {
+    else { // a big dial, sunrise colours
+        Item d = slider("Brightness", icon::sun, now.percent, [&p](int v) {
             backlight::set(p.status.system_bus(), std::max(v, 1)); // never all the way to black
             tell_eclipsed("refresh");
-        }));
+        });
+        d.dial = true, d.icon_color = theme::peach, d.color2 = theme::yellow;
+        items.push_back(std::move(d));
+    }
     if (const auto kb = backlight::keyboard(); kb.ok) {
-        if (kb.max <= 3) { // a few steps: Enter goes to the next one
+        if (kb.max <= 3) { // a few steps: a tile, each press the next one
             static const char* names[4][4] = {{"off"}, {"off", "on"}, {"off", "low", "high"}, {"off", "low", "medium", "high"}};
             const int          next = kb.level >= kb.max ? 0 : kb.level + 1;
-            items.push_back(action("Keyboard light", std::string(names[kb.max][kb.level]) + " · Enter: " + names[kb.max][next], icon::keyboard,
-                                   kb.level ? theme::yellow : theme::overlay0, [&p, next] {
-                                       backlight::set_keyboard(p.status.system_bus(), next);
-                                       p.rebuild();
-                                       return true;
-                                   }));
+            Item t = tile("Keyboard", names[kb.max][kb.level], icon::keyboard, theme::yellow, kb.level > 0);
+            t.tile_cols = 2;
+            t.run = [&p, next] {
+                backlight::set_keyboard(p.status.system_bus(), next);
+                p.rebuild();
+                return true;
+            };
+            items.push_back(std::move(t));
         } else {
             items.push_back(slider("Keyboard light", icon::keyboard, kb.level * 100 / kb.max, [&p, max = kb.max](int v) {
                 backlight::set_keyboard(p.status.system_bus(), (int)std::lround(v * max / 100.0));
@@ -971,13 +993,18 @@ std::vector<Item> brightness_items(Panel& p) {
     }
     external_brightness(p, items);
     if (util::on_path("hyprsunset")) {
-        items.push_back(toggle("Night light", "Warmer colours, easier on the eyes at night", icon::night, util::pid_of("hyprsunset") > 0,
-                               [&p](bool v) {
-                                   if (v) util::spawn("hyprsunset -t 4000");
-                                   else if (int pid = util::pid_of("hyprsunset")) kill(pid, SIGTERM);
-                                   p.recheck_ms = 150; // let it start or stop before we look again
-                                   p.rebuild();
-                               }));
+        const bool on = util::pid_of("hyprsunset") > 0;
+        Item       t  = tile("Night light", on ? "warm · 4000 K" : "off", icon::night, theme::peach, on);
+        t.tile_cols   = 2;
+        t.toggle      = [&p](bool v) {
+            if (v) util::spawn("hyprsunset -t 4000");
+            else if (int pid = util::pid_of("hyprsunset")) kill(pid, SIGTERM);
+            p.recheck_ms = 150; // let it start or stop before we look again
+            p.rebuild();
+        };
+        // with the keyboard light (if it is a tile), side by side: the night light first
+        auto at = std::find_if(items.begin(), items.end(), [](const Item& i) { return i.kind == Kind::Tile; });
+        items.insert(at, std::move(t));
     }
     return items;
 }
@@ -994,17 +1021,32 @@ std::vector<Item> battery_items(Panel& p) {
         return m >= 60 ? std::to_string(m / 60) + " h " + std::to_string(m % 60) + " min" : std::to_string(m) + " min";
     };
     if (auto u = p.status.battery(); u.ok) { // UPower already has it all, and answers at once
-        std::string sub;
-        if (u.charging) sub = u.seconds > 0 ? "charging · full in about " + hm(u.seconds / 3600.0) : "charging";
-        else if (u.plugged) sub = u.percent >= 99 ? "plugged in · full" : "plugged in · held here to look after the battery";
-        else sub = u.seconds > 0 ? "on battery · about " + hm(u.seconds / 3600.0) + " left" : "on battery";
+        Item h;
+        h.kind  = Kind::Hero;
+        h.hero  = std::make_shared<HeroData>();
+        h.hero->kind = HERO_BATTERY, h.hero->charging = u.charging, h.hero->plugged = u.plugged;
+        h.value = u.percent, h.icon_color = theme::lavender;
+        h.title = u.charging ? "Charging" : u.plugged ? (u.percent >= 99 ? "Full" : "Plugged in") : "On battery";
+        if (u.charging) h.subtitle = u.seconds > 0 ? "Full in about " + hm(u.seconds / 3600.0) : "";
+        else if (u.plugged) h.subtitle = u.percent >= 99 ? "" : "Held here to look after the battery";
+        else h.subtitle = u.seconds > 0 ? "About " + hm(u.seconds / 3600.0) + " left" : "";
         if (u.watts >= 0.5) {
             char w[32];
-            snprintf(w, sizeof w, " · %.1f W", u.watts);
-            sub += w;
+            snprintf(w, sizeof w, "%.1f W %s", u.watts, u.charging ? "in" : "out");
+            h.hero->chips.push_back(w);
         }
-        items.push_back(info(std::to_string(u.percent) + "%", sub, u.plugged ? icon::plug : icon::bat_full,
-                             u.percent <= 15 && !u.plugged ? theme::red : theme::green));
+        for (auto& d : p.status.power_devices()) { // how worn it is: chips along the card's foot
+            if (!d.laptop || d.health <= 0) continue;
+            h.hero->chips.push_back("Health " + std::to_string((int)std::lround(std::min(d.health, 100.0))) + "%");
+            if (d.full_wh > 0) {
+                char wh[48];
+                snprintf(wh, sizeof wh, "%.0f of %.0f Wh", d.full_wh, d.design_wh);
+                h.hero->chips.push_back(wh);
+            }
+            if (d.cycles >= 0) h.hero->chips.push_back(std::to_string(d.cycles) + " cycles");
+            break;
+        }
+        items.push_back(std::move(h));
     } else if (bat.empty()) {
         items.push_back(info("No battery", "This computer runs on mains power", icon::plug));
     } else { // no UPower: the kernel's own files (slower: the first read waits on the embedded controller)
@@ -1027,7 +1069,7 @@ std::vector<Item> battery_items(Panel& p) {
     // How worn this computer's battery is, and the batteries of mice, headsets and the like
     const auto devices = p.status.power_devices();
     for (auto& d : devices) {
-        if (!d.laptop || d.health <= 0) continue;
+        if (!d.laptop || d.health <= 0 || (!items.empty() && items[0].kind == Kind::Hero)) continue; // (on the card already)
         std::string sub;
         if (d.full_wh > 0 && d.design_wh > 0) {
             char wh[64];
@@ -1060,19 +1102,20 @@ std::vector<Item> battery_items(Panel& p) {
     const auto profiles = p.status.power_profiles();
     if (profiles.ok) {
         items.push_back(header("Power mode"));
-        struct P { const char* id; const char* name; const char* sub; const char* ic; };
-        for (P m : {P{"power-saver", "Power saver", "Longest battery life", icon::leaf},
-                    P{"balanced", "Balanced", "The usual", icon::balance},
-                    P{"performance", "Performance", "Fastest, uses more power", icon::rocket}}) {
+        struct P { const char* id; const char* name; const char* ic; theme::Color c; };
+        for (P m : {P{"power-saver", "Saver", icon::leaf, theme::green},
+                    P{"balanced", "Balanced", icon::balance, theme::blue},
+                    P{"performance", "Performance", icon::rocket, theme::peach}}) {
             if (std::find(profiles.available.begin(), profiles.available.end(), m.id) == profiles.available.end()) continue;
-            const bool        on = profiles.active == m.id;
             const std::string id = m.id;
-            items.push_back(action(m.name, on ? std::string("on · ") + m.sub : m.sub, on ? icon::check_circle : m.ic,
-                                   on ? theme::green : theme::blue, [&p, id] {
-                                       p.status.set_power_profile(id);
-                                       p.rebuild();
-                                       return true;
-                                   }));
+            Item t = tile(m.name, "", m.ic, m.c, profiles.active == m.id);
+            t.tile_cols = 3;
+            t.run = [&p, id] {
+                p.status.set_power_profile(id);
+                p.rebuild();
+                return true;
+            };
+            items.push_back(std::move(t));
         }
     }
     return items;
@@ -1175,6 +1218,31 @@ std::vector<Item> system_items(Panel& p) {
     std::vector<Item> items;
     char              buf[96];
     const std::string load = util::trim(util::read_file("/proc/loadavg").value_or("")).substr(0, 14);
+    { // the rings: processor, memory, temperature, disk
+        Item h;
+        h.kind = Kind::Hero;
+        h.hero = std::make_shared<HeroData>();
+        h.hero->kind = HERO_SYSTEM;
+        auto ring = [&](double level, const std::string& name, const std::string& value) {
+            h.hero->a.push_back((float)std::clamp(level, 0.0, 1.0));
+            h.hero->labels.push_back(name);
+            h.hero->values.push_back(value);
+        };
+        ring(s.cpu >= 0 ? s.cpu / 100 : 0, "Processor", s.cpu >= 0 ? std::to_string((int)std::lround(s.cpu)) + "%" : "–");
+        snprintf(buf, sizeof buf, "%.1f GB", s.mem_used);
+        ring(s.mem_total > 0 ? s.mem_used / s.mem_total : 0, "Memory", buf);
+        if (s.temp >= 0) ring((s.temp - 30) / 70, "Temperature", std::to_string((int)std::lround(s.temp)) + "°");
+        struct statvfs v{};
+        if (statvfs("/", &v) == 0 && v.f_blocks) {
+            const double used = 1.0 - (double)v.f_bavail / v.f_blocks;
+            ring(used, "Disk", std::to_string((int)std::lround(used * 100)) + "%");
+        }
+        h.hero->chips.push_back(std::to_string(std::thread::hardware_concurrency()) + " threads · load " + load.substr(0, load.find(' ')));
+        const double up = std::atof(util::read_file("/proc/uptime").value_or("0").c_str());
+        const int    dd = (int)(up / 86400), hr = (int)(up / 3600) % 24, mi = (int)(up / 60) % 60;
+        h.hero->chips.push_back("up " + (dd ? std::to_string(dd) + " d " : "") + std::to_string(hr) + " h " + std::to_string(mi) + " min");
+        items.push_back(std::move(h));
+    }
     items.push_back(graph(s.cpu >= 0 ? "Processor " + std::to_string((int)std::lround(s.cpu)) + "%" : "Processor",
                           std::to_string(std::thread::hardware_concurrency()) + " threads · load " + load.substr(0, load.find(' ')),
                           icon::gauge, theme::peach, h.cpu));
@@ -1190,16 +1258,16 @@ std::vector<Item> system_items(Panel& p) {
     // disks: / and home if it is somewhere else
     std::set<std::pair<unsigned long, unsigned long>> seen; // size and free space: btrfs subvolumes share them, not their ids
     for (std::string where : {std::string("/"), util::home()}) {
+        if (where == "/") { // (its ring is on the card: just remember it, so home is shown only if it is elsewhere)
+            struct statvfs r{};
+            if (statvfs("/", &r) == 0) seen.insert({r.f_blocks * r.f_frsize, r.f_bavail * r.f_frsize});
+            continue;
+        }
         struct statvfs v{};
         if (statvfs(where.c_str(), &v) != 0 || !seen.insert({v.f_blocks * v.f_frsize, v.f_bavail * v.f_frsize}).second) continue;
         const double total = (double)v.f_blocks * v.f_frsize / 1e9, free = (double)v.f_bavail * v.f_frsize / 1e9;
         snprintf(buf, sizeof buf, "%.0f of %.0f GB used", total - free, total);
         items.push_back(info(where == "/" ? "Disk" : "Home", buf, "\U000F02CA", (total - free) / total > 0.9 ? theme::red : theme::blue));
-    }
-    {
-        const double up = std::atof(util::read_file("/proc/uptime").value_or("0").c_str());
-        const int    d = (int)(up / 86400), hr = (int)(up / 3600) % 24, mi = (int)(up / 60) % 60;
-        items.push_back(info("Up", (d ? std::to_string(d) + " d " : "") + std::to_string(hr) + " h " + std::to_string(mi) + " min", icon::clock));
     }
     items.push_back(command("Open the system monitor", "every process (" + config().system_mon.substr(config().system_mon.rfind(' ') + 1) + ")",
                             icon::tune, theme::blue, config().system_mon));
@@ -1210,7 +1278,7 @@ std::vector<Item> system_items(Panel& p) {
 // What eclipsed last fetched for the bar's `weather` widget (core/weather).
 std::vector<Item> weather_items() {
     std::vector<Item> items;
-    const auto        w = weather::read();
+    const auto        w = weather::read(true); // (with the hours: the card's curve)
     const auto        k = util::read_file(weather::dir() + "/key").value_or("");
     if (!w.ok || k != weather::cache_key()) {
         items.push_back(info(config().weather_location.empty() ? "Where are you?" : "No weather yet",
@@ -1219,29 +1287,56 @@ std::vector<Item> weather_items() {
                              weather::icon(3, true)));
         return items;
     }
-    items.push_back(info(std::to_string(w.temp) + w.unit + "  " + weather::describe(w.code),
-                         (w.feels != w.temp ? "feels like " + std::to_string(w.feels) + "° · " : std::string()) + w.place,
-                         weather::icon(w.code, w.day), theme::yellow));
-    items.push_back(header("Next days"));
-    for (size_t i = 0; i < w.days.size(); i++) {
-        const auto& d = w.days[i];
-        std::string name = i == 0 ? "Today" : i == 1 ? "Tomorrow" : d.date;
-        tm          t{};
-        if (i > 1 && strptime(d.date.c_str(), "%Y-%m-%d", &t)) {
-            char buf[32];
-            strftime(buf, sizeof buf, "%A", &t);
-            name = buf;
-        }
-        std::string sub = std::to_string(d.hi) + "° / " + std::to_string(d.lo) + "° · " + weather::describe(d.code);
-        if (d.rain >= 0) sub += " · rain " + std::to_string(d.rain) + "%";
-        items.push_back(info(name, sub, weather::icon(d.code, true), d.rain >= 50 ? theme::blue : theme::yellow));
-    }
-    char      when[16];
-    time_t    f = w.fetched;
-    tm        lt;
+    // one card: now, the next twelve hours as a curve, the next days in columns
+    Item h;
+    h.kind       = Kind::Hero;
+    h.hero       = std::make_shared<HeroData>();
+    h.hero->kind = HERO_WEATHER;
+    h.icon       = weather::icon(w.code, w.day);
+    h.icon_color = w.code >= 51 ? theme::blue : w.code >= 2 ? theme::lavender : theme::yellow; // rain, cloud, sun
+    h.title      = std::to_string(w.temp) + "°";
+    h.subtitle   = weather::describe(w.code);
+    char   when[16];
+    time_t f = w.fetched;
+    tm     lt;
     localtime_r(&f, &lt);
     strftime(when, sizeof when, "%H:%M", &lt);
-    items.push_back(info("Open-Meteo", std::string("updated at ") + when, icon::info));
+    h.note = w.place + " · " + when;
+    if (w.feels != w.temp) h.hero->chips.push_back("Feels like " + std::to_string(w.feels) + "°");
+    if (w.humidity >= 0) h.hero->chips.push_back("Humidity " + std::to_string(w.humidity) + "%");
+    if (w.wind >= 0) h.hero->chips.push_back("Wind " + std::to_string(w.wind) + " " + w.wind_unit);
+    { // from this hour on
+        time_t now = time(nullptr);
+        tm     nt;
+        localtime_r(&now, &nt);
+        char here[20];
+        strftime(here, sizeof here, "%Y-%m-%dT%H:00", &nt);
+        size_t i = 0;
+        while (i < w.hours.size() && w.hours[i].time < here) i++;
+        for (size_t n = 0; i < w.hours.size() && n < 13; i++, n++) {
+            const auto& hr = w.hours[i];
+            h.hero->a.push_back((float)hr.temp);
+            h.hero->icons.push_back(weather::icon(hr.code, hr.day));
+            h.hero->labels.push_back(n == 0 ? "Now" : hr.time.substr(11, 5));
+        }
+    }
+    for (size_t i = 0; i < w.days.size() && i < 6; i++) {
+        const auto& d    = w.days[i];
+        std::string name = i == 0 ? "Today" : d.date;
+        tm          t{};
+        if (i > 0 && strptime(d.date.c_str(), "%Y-%m-%d", &t)) {
+            char buf[16];
+            strftime(buf, sizeof buf, "%a", &t);
+            name = buf;
+        }
+        h.hero->day_names.push_back(name);
+        h.hero->day_icons.push_back(weather::icon(d.code, true));
+        h.hero->day_hi.push_back(d.hi);
+        h.hero->day_lo.push_back(d.lo);
+        h.hero->day_rain.push_back(d.rain);
+    }
+    items.push_back(std::move(h));
+    items.push_back(info("Open-Meteo", std::string("updated at ") + when + " · every 30 minutes", icon::info));
     return items;
 }
 

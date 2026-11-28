@@ -8,6 +8,22 @@ and versions follow [semantic versioning](https://semver.org/). Every number und
 
 ### Added
 
+- **The sound, brightness, battery, system and weather panels reworked** (after Serpantinum's
+  popups), still the same rows underneath, so the keyboard works as before (`launch/faces.cpp`):
+  - Sound: the volume as a big **dial** (drag round it, scroll on it, arrow keys; its middle
+    mutes), the level running teal to lavender with ticks round it; Mute, Mic and Mixer as tiles;
+    the output and input devices as tiles, the one in use lit.
+  - Brightness: the same dial in sunrise colours; night light and the keyboard light as tiles.
+  - Battery: a card with a big battery filling up (a bolt while plugged in), the charge, the
+    state, the time left, and its watts, health, capacity and cycles as chips; power modes as
+    three tiles.
+  - System: processor, memory, temperature and disk as live rings, threads, load and uptime as
+    chips; the last minute's graphs under them.
+  - Weather: one card: the sky's icon, the temperature, feels like, humidity and wind; the next
+    twelve hours as a temperature curve with their icons; the next six days in columns with a
+    rain bar each.
+  Drawn only when the panel draws; nothing animates on its own. `panels-test.sh` checks they're
+  drawn.
 - **Eye candy, all of it free at rest** (drawn once, or animating only for the moment something
   changes):
   - `desk_clock_color = gradient`: the desktop clock's digits run from their colour into the

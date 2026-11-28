@@ -27,10 +27,24 @@ enum class Kind {
     Graph,   // a reading with the last minute drawn beside it (the system panel)
     Player,  // the media panel's large card: a spinning disc of the album art, a wavy progress
              // line (click or drag to seek), previous / play-pause / next; Left / Right: 5 % of the track
+    Hero,    // a big card at the top of a panel (faces.cpp): the battery, the system's rings, the weather
     Tile,    // a square button; tiles in a row of the list sit `tile_cols` to a line (the control centre);
              // with no subtitle, a smaller one: its icon over its name.
              // With `toggle` it switches (lit while `on`); with `run` it acts. Ctrl + Enter: `run_ctrl`.
 };
+
+// What a hero card (Kind::Hero) or a dial shows besides its title and value
+struct HeroData {
+    int                      kind = 0;         // HERO_BATTERY, HERO_SYSTEM, HERO_WEATHER
+    std::vector<float>       a;                // levels 0..1 (rings), or temperatures (the hours)
+    std::vector<std::string> labels, icons;    // per ring or hour: its name / hour, and its icon
+    std::vector<std::string> values;           // per ring: what it reads ("12%")
+    std::vector<std::string> chips;            // small facts along its foot ("12.4 W", "Health 92%")
+    std::vector<std::string> day_names, day_icons;
+    std::vector<int>         day_hi, day_lo, day_rain;
+    bool                     charging = false, plugged = false, battery = true;
+};
+constexpr int HERO_BATTERY = 1, HERO_SYSTEM = 2, HERO_WEATHER = 3;
 
 struct Item {
     Kind         kind = Kind::Action;
@@ -69,6 +83,10 @@ struct Item {
     int  tile_cols = 3;                   // Tile: how many to a line (a change of count starts a new set of tiles)
     int  meter     = -1;                  // Tile: 0-100 draws a level bar along its foot (CPU, memory...)
     int  hue       = -1;                  // picture rows: its colour group (wall_hue_names), -1 not known
+    bool dial      = false;               // Slider: drawn as a big dial (faces.cpp), the level running from icon_color to color2
+    theme::Color color2 = theme::lavender;
+    std::function<void()> tap;            // a dial's middle clicked (the volume: mute)
+    std::shared_ptr<HeroData> hero;       // Hero (and a dial's extras): what it shows
     // Player: where the track is (at `at`, monotonic seconds) and what the buttons do
     int64_t pos_us = -1, len_us = 0;
     double  at      = 0;
@@ -76,7 +94,7 @@ struct Item {
     std::function<void()>       prev, next;
     std::function<void(double)> seek_to; // 0..1 of the track
 
-    bool selectable() const { return kind != Kind::Header && kind != Kind::Info && kind != Kind::Graph; }
+    bool selectable() const { return kind != Kind::Header && kind != Kind::Info && kind != Kind::Graph && kind != Kind::Hero; }
 };
 
 struct ModeInfo {

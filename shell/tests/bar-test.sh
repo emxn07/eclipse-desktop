@@ -210,6 +210,18 @@ check "dragged 10 right, it stays there ($moved; on screen $(layer_xy eclipse-de
 pd drag 100 40 $((100 + screen_w / 2 - 6 - 200)) 40; sleep 0.5
 moved="$(sed -n 's/^desk_usage_position *= *//p' "$conf" | tail -1)"
 check "  6 px off the screen's middle, it snaps to it ($moved)" '[ "$moved" = "$(((screen_w - 300) / 2)),20" ]'
+# its bottom-right corner dragged 60 px right: 1.2 times the size (300 -> 360 wide), kept as desk_scale.usage
+layer_w() { hyprctl -i "$sig" -j layers | python3 -c '
+import json, sys
+for mon in json.load(sys.stdin).values():
+    for level in mon["levels"].values():
+        for l in level:
+            if l["namespace"] == sys.argv[1]: print(l["w"])' "$1"; }
+cx0="$(((screen_w - 300) / 2))"
+pd drag $((cx0 + 300 - 6)) $((20 + 128 - 6)) $((cx0 + 300 - 6 + 60)) $((20 + 128 - 6)); sleep 0.8
+check "dragging a card's corner resizes it (desk_scale.usage = $(val desk_scale.usage); $(layer_w eclipse-desk-usage) wide)" \
+      '[ "$(val desk_scale.usage)" = 1.20 ] && wait_for "[ \"\$(layer_w eclipse-desk-usage)\" = 360 ]"'
+printf 'desk_scale.usage = 1\n' >> "$conf"; msg reload > /dev/null; sleep 0.6
 # right-click on a card: the desktop menu there (the panels eclipsed opens write ECLIPSE_DRAWLOG), Remove first
 cardx="$(((screen_w - 300) / 2))"
 launcher_up() { hyprctl -i "$sig" -j layers | grep -q '"eclipse-launcher"'; }

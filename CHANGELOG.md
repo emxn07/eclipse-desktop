@@ -13,6 +13,10 @@ and versions follow [semantic versioning](https://semver.org/). Every number und
   by its name) in a raised box, the title, when, the message on up to two lines; a × on the
   card under the pointer (or Delete) takes just that one away (`notifications-forget`, new in
   eclipsed). Click still copies it, Ctrl+Enter still silences its app.
+- **Desktop cards resize**: drag a card's bottom-right corner (60 % to 200 %; `desk_scale.NAME`,
+  e.g. `desk_scale.weather = 1.4`). Each is drawn at its own size and scaled, so text stays
+  sharp; clicks on its buttons are scaled back. While the corner is dragged its surface is as big
+  as the card can get, so the pointer stays on it. Tested in `bar-test.sh`.
 - **Three more wallpaper transitions** (`wallpaper_transition`; Settings → Look → Wallpaper
   change): `blinds` (fourteen slats opening downwards), `pixels` (32 px blocks in a scattered
   order) and `slide` (the new picture in from the right), drawn like circle and wipe: frames

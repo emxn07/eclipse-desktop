@@ -152,6 +152,10 @@ void Config::load() {
         } else if (key.rfind("calendar.", 0) == 0 && key.size() > 9) {
             if (val.empty()) calendars.erase(key.substr(9));
             else calendars[key.substr(9)] = val;
+        } else if (key.rfind("desk_scale.", 0) == 0 && key.size() > 11) {
+            const double k = atof(val.c_str());
+            if (k > 0) desk_scale[key.substr(11)] = std::clamp(k, 0.6, 2.0);
+            else desk_scale.erase(key.substr(11));
         } else if (key.rfind("notify_app.", 0) == 0 && key.size() > 11) {
             std::string app = key.substr(11);
             for (auto& c : app) c = (char)std::tolower((unsigned char)c);

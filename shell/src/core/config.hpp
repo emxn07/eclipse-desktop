@@ -133,6 +133,8 @@ struct Config {
     // `notify_app.Discord = silent`: per app (its name or desktop file, any case): silent (history
     // only, no popup), ignore (not even history), a number (how long its popups stay, ms), on
     std::map<std::string, std::string> notify_app; // keys in lower case
+    // `desk_scale.weather = 1.4`: a desktop card's size (0.6 to 2; dragging its bottom-right corner sets it)
+    std::map<std::string, double> desk_scale;
     std::string notify_rule(const std::string& app, const std::string& desktop_entry = "") const {
         for (auto* k : {&app, &desktop_entry}) {
             std::string l;

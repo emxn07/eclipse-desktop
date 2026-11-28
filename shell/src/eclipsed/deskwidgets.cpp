@@ -6,6 +6,7 @@
 #include <sys/statvfs.h>
 
 #include <algorithm>
+#include <map>
 #include <cmath>
 #include <ctime>
 
@@ -69,10 +70,25 @@ std::string position_of(const std::string& key) {
     return "";
 }
 
+// A card's size (desk_scale.NAME; NAME from its _position key: desk_weather_position -> weather).
+// While its corner is being dragged, the size it has so far.
+std::map<std::string, double> g_live_scale;
+std::string scale_name(const std::string& key) {
+    std::string n = key.rfind("desk_", 0) == 0 ? key.substr(5) : key;
+    if (n.size() > 9 && n.compare(n.size() - 9, 9, "_position") == 0) n.resize(n.size() - 9);
+    return n;
+}
+double scale_of(const std::string& key) {
+    if (auto it = g_live_scale.find(key); it != g_live_scale.end()) return it->second;
+    auto it = config().desk_scale.find(scale_name(key));
+    return it != config().desk_scale.end() ? it->second : 1.0;
+}
+
 // Every card that can be dragged, so a dragged one can line up with the others. Each entry lives
 // as long as its surface (the surface's callbacks hold it); the list keeps only weak references.
 struct Drag {
-    bool          down = false, moving = false;
+    bool          down = false, moving = false, resizing = false; // resizing: pressed on its bottom-right corner
+    double        k0 = 1, w0 = 0, h0 = 0;                         // (the size when the resize began)
     double        px = 0, py = 0;
     int           x = 0, y = 0, sw = 0, sh = 0;
     LayerSurface* s = nullptr;
@@ -126,13 +142,28 @@ void make_draggable(LayerSurface& s, Output* o, const std::string& key, std::fun
             return;
         }
         if (b != BTN_LEFT) {
-            if (click) click(b, x, y);
+            const double k = scale_of(st->key);
+            if (click) click(b, x / k, y / k);
             return;
         }
         st->down = true, st->moving = false, st->px = x, st->py = y;
+        // the bottom-right corner: resize (Serpantinum's widgets resize from theirs)
+        st->resizing = x > st->s->width() - 18 && y > st->s->height() - 18;
+        st->k0 = scale_of(st->key), st->w0 = st->s->width(), st->h0 = st->s->height();
     };
     s.on_motion = [st, &s, o, key](double x, double y) {
         if (!st->down) return;
+        if (st->resizing) { // the size follows the pointer (the top-left corner stays put)
+            const double k = std::clamp(st->k0 * (st->w0 + (x - st->px)) / st->w0, 0.6, 2.0);
+            if (std::abs(k - scale_of(key)) < 0.01) return;
+            if (!st->moving) // the surface as big as the card can get, for the drag: past its old edge the
+                             // pointer would no longer be on it, and its moves would be lost
+                s.set_size((int)std::lround(st->w0 / st->k0 * 2.0), (int)std::lround(st->h0 / st->k0 * 2.0));
+            g_live_scale[key] = k;
+            s.request_redraw();
+            st->moving = true;
+            return;
+        }
         if (!st->moving) {
             if (std::hypot(x - st->px, y - st->py) < 5) return; // not yet: it may be a click
             if (!desk::screen_size || !o || !desk::screen_size(o->name, st->sw, st->sh)) return;
@@ -152,10 +183,19 @@ void make_draggable(LayerSurface& s, Output* o, const std::string& key, std::fun
     s.on_release = [st, click, key](uint32_t, double, double) {
         if (!st->down) return;
         st->down = false;
+        if (st->resizing && st->moving) { // keep the size (eclipsed remakes the card at it)
+            char v[16];
+            snprintf(v, sizeof v, "%.2f", scale_of(key));
+            st->s->set_size((int)std::lround(st->w0 / st->k0 * scale_of(key)), (int)std::lround(st->h0 / st->k0 * scale_of(key)));
+            g_live_scale.erase(key);
+            if (desk::save_position) desk::save_position("desk_scale." + scale_name(key), v);
+            return;
+        }
         if (st->moving) {
             if (desk::save_position) desk::save_position(key, std::to_string(st->x) + "," + std::to_string(st->y));
         } else if (click) {
-            click(BTN_LEFT, st->px, st->py);
+            const double k = scale_of(key);
+            click(BTN_LEFT, st->px / k, st->py / k);
         }
     };
 }
@@ -227,13 +267,17 @@ void DeskMedia::show(const Status::Media& m) {
     if (!m_surface) {
         LayerSurface::Config cfg;
         place(cfg, config().desk_media_position);
-        cfg.width  = MW;
-        cfg.height = MH;
+        cfg.width  = (int)std::lround(MW * scale_of("desk_media_position"));
+        cfg.height = (int)std::lround(MH * scale_of("desk_media_position"));
         cfg.ns     = "eclipse-desk-media";
         cfg.paced  = true; // under a window: no frames at all
         cfg.output = m_output;
         m_surface  = std::make_unique<LayerSurface>(m_client, cfg);
-        m_surface->on_draw  = [this](cairo_t* cr, int w, int h) { draw(cr, w, h); };
+        m_surface->on_draw  = [this](cairo_t* cr, int w, int h) { // drawn at its own size, scaled to the card's (desk_scale)
+            const double k = scale_of("desk_media_position");
+            cairo_scale(cr, k, k);
+            draw(cr, MW, MH); // (its own size: while its corner is dragged the surface is bigger than it)
+        };
         make_draggable(*m_surface, m_output, "desk_media_position", [this](uint32_t b, double, double) {
             if (b == BTN_LEFT && m_status) m_status->media_command(m_media.player, "PlayPause");
             else if (b == BTN_MIDDLE && m_status) m_status->media_command(m_media.player, "Next"); // (right: the menu)
@@ -305,12 +349,16 @@ constexpr int CW = 268, CELL_W = 34, CELL_H = 28, CH = 58 + 6 * CELL_H + 10;
 DeskCalendar::DeskCalendar(Client& c, Output* o) : m_output(o) {
     LayerSurface::Config cfg;
     place(cfg, config().desk_calendar_position);
-    cfg.width          = CW;
-    cfg.height         = CH;
+    cfg.width          = (int)std::lround(CW * scale_of("desk_calendar_position"));
+    cfg.height         = (int)std::lround(CH * scale_of("desk_calendar_position"));
     cfg.ns             = "eclipse-desk-calendar";
     cfg.output         = o;
     m_surface          = std::make_unique<LayerSurface>(c, cfg);
-    m_surface->on_draw = [this](cairo_t* cr, int w, int h) { draw(cr, w, h); };
+    m_surface->on_draw = [this](cairo_t* cr, int w, int h) { // drawn at its own size, scaled to the card's (desk_scale)
+        const double k = scale_of("desk_calendar_position");
+        cairo_scale(cr, k, k);
+        draw(cr, CW, CH); // (its own size: while its corner is dragged the surface is bigger than it)
+    };
     make_draggable(*m_surface, o, "desk_calendar_position", nullptr);
     tick();
 }
@@ -368,12 +416,16 @@ constexpr int ANALOG = 200; // px across
 DeskAnalog::DeskAnalog(Client& c, Output* o) : m_output(o) {
     LayerSurface::Config cfg;
     place(cfg, config().desk_analog_position);
-    cfg.width          = ANALOG;
-    cfg.height         = ANALOG;
+    cfg.width          = (int)std::lround(ANALOG * scale_of("desk_analog_position"));
+    cfg.height         = (int)std::lround(ANALOG * scale_of("desk_analog_position"));
     cfg.ns             = "eclipse-desk-analog";
     cfg.output         = o;
     m_surface          = std::make_unique<LayerSurface>(c, cfg);
-    m_surface->on_draw = [this](cairo_t* cr, int w, int h) { draw(cr, w, h); };
+    m_surface->on_draw = [this](cairo_t* cr, int w, int h) { // drawn at its own size, scaled to the card's (desk_scale)
+        const double k = scale_of("desk_analog_position");
+        cairo_scale(cr, k, k);
+        draw(cr, ANALOG, ANALOG); // (its own size: while its corner is dragged the surface is bigger than it)
+    };
     make_draggable(*m_surface, o, "desk_analog_position", nullptr);
     tick();
 }
@@ -444,12 +496,16 @@ int disk_percent() {
 DeskUsage::DeskUsage(Client& c, Output* o) : m_output(o) {
     LayerSurface::Config cfg;
     place(cfg, config().desk_usage_position);
-    cfg.width          = USAGE_W;
-    cfg.height         = USAGE_H;
+    cfg.width          = (int)std::lround(USAGE_W * scale_of("desk_usage_position"));
+    cfg.height         = (int)std::lround(USAGE_H * scale_of("desk_usage_position"));
     cfg.ns             = "eclipse-desk-usage";
     cfg.output         = o;
     m_surface          = std::make_unique<LayerSurface>(c, cfg);
-    m_surface->on_draw = [this](cairo_t* cr, int w, int h) { draw(cr, w, h); };
+    m_surface->on_draw = [this](cairo_t* cr, int w, int h) { // drawn at its own size, scaled to the card's (desk_scale)
+        const double k = scale_of("desk_usage_position");
+        cairo_scale(cr, k, k);
+        draw(cr, USAGE_W, USAGE_H); // (its own size: while its corner is dragged the surface is bigger than it)
+    };
     make_draggable(*m_surface, o, "desk_usage_position", nullptr);
 }
 
@@ -497,12 +553,16 @@ constexpr int TIMER_W = 290, TIMER_H = 200;
 DeskTimer::DeskTimer(Client& c, Output* o, Timer& t) : m_output(o), m_timer(t) {
     LayerSurface::Config cfg;
     place(cfg, config().desk_timer_position);
-    cfg.width          = TIMER_W;
-    cfg.height         = TIMER_H;
+    cfg.width          = (int)std::lround(TIMER_W * scale_of("desk_timer_position"));
+    cfg.height         = (int)std::lround(TIMER_H * scale_of("desk_timer_position"));
     cfg.ns             = "eclipse-desk-timer";
     cfg.output         = o;
     m_surface          = std::make_unique<LayerSurface>(c, cfg); // (not click-through: it is played with)
-    m_surface->on_draw = [this](cairo_t* cr, int w, int h) { draw(cr, w, h); };
+    m_surface->on_draw = [this](cairo_t* cr, int w, int h) { // drawn at its own size, scaled to the card's (desk_scale)
+        const double k = scale_of("desk_timer_position");
+        cairo_scale(cr, k, k);
+        draw(cr, TIMER_W, TIMER_H); // (its own size: while its corner is dragged the surface is bigger than it)
+    };
     make_draggable(*m_surface, o, "desk_timer_position", [this](uint32_t button, double x, double y) {
         if (button != BTN_LEFT) return;
         static const Timer::Mode modes[3] = {Timer::Mode::Timer, Timer::Mode::Stopwatch, Timer::Mode::Pomodoro};
@@ -572,13 +632,17 @@ constexpr int WW = 250, WH = 120;
 DeskWeather::DeskWeather(Client& c, Output* o) : m_output(o) {
     LayerSurface::Config cfg;
     place(cfg, config().desk_weather_position);
-    cfg.width          = WW;
-    cfg.height         = WH;
+    cfg.width          = (int)std::lround(WW * scale_of("desk_weather_position"));
+    cfg.height         = (int)std::lround(WH * scale_of("desk_weather_position"));
     cfg.ns             = "eclipse-desk-weather";
     cfg.output         = o;
     cfg.paced          = true;
     m_surface          = std::make_unique<LayerSurface>(c, cfg);
-    m_surface->on_draw = [this](cairo_t* cr, int w, int h) { draw(cr, w, h); };
+    m_surface->on_draw = [this](cairo_t* cr, int w, int h) { // drawn at its own size, scaled to the card's (desk_scale)
+        const double k = scale_of("desk_weather_position");
+        cairo_scale(cr, k, k);
+        draw(cr, WW, WH); // (its own size: while its corner is dragged the surface is bigger than it)
+    };
     make_draggable(*m_surface, o, "desk_weather_position", nullptr);
 }
 

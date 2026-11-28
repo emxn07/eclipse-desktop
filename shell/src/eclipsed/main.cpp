@@ -822,6 +822,7 @@ int main(int argc, char** argv) {
             moved("desk_usage_position", now.desk_usage_position, old.desk_usage_position) || now.desk_timer != old.desk_timer ||
             moved("desk_timer_position", now.desk_timer_position, old.desk_timer_position) ||
             now.desk_weather != old.desk_weather || moved("desk_weather_position", now.desk_weather_position, old.desk_weather_position) ||
+            now.desk_scale != old.desk_scale || // (also after a card's corner is dragged: made again at that size)
             now.dock != old.dock || now.dock_apps != old.dock_apps ||
             // a new look: they are drawn in the theme's colours and font
             now.theme != old.theme || now.theme_mode != old.theme_mode || now.accent != old.accent || now.opacity != old.opacity ||

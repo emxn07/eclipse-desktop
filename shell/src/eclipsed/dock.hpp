@@ -17,7 +17,8 @@
 // one under the pointer a fifth larger, a dot under each running app and a bar under the focused
 // one. "smart" (the default) keeps it out of the way: shown while the workspace is empty, and
 // otherwise tucked into a strip along the bottom edge until the pointer touches it.
-// Click: the app's window (again: the next one), or start it; middle-click: another window.
+// Click: the app's window (again: the next one), or start it; middle-click: another window;
+// right-click: its menu (a new window, take it off the dock, the dock's settings).
 class Dock {
   public:
     Dock(Client& c, Output* o, Hypr& hypr);
@@ -26,11 +27,15 @@ class Dock {
     void    update(); // windows or workspaces changed: the dots, and (smart) whether it shows
     void    tuck();   // a moment after the pointer left: back to the edge, if it should be
     std::function<void()> autohide_soon; // ask for tuck() in a moment
+    // right-click on an app: its menu. Its name as written in dock_apps, and where its icon's middle
+    // is, from the dock's left end, with the dock's width (the dock sits in the middle of the screen)
+    std::function<void(const std::string& name, int x, int dock_w)> menu;
 
   private:
     struct Entry {
         App         app;
-        std::string key; // lower-case id without ".desktop", to match windows
+        std::string key;  // lower-case id without ".desktop", to match windows
+        std::string name; // as written in dock_apps (taking it off the dock removes just that)
     };
     void  load();
     void  apply();      // shown / tucked: the surface's size and place

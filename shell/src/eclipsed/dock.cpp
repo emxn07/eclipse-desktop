@@ -75,8 +75,9 @@ void Dock::load() {
     for (std::string key; in >> key;)
         if (const App* a = find_app(all, key)) {
             Entry e;
-            e.app = *a;
-            e.key = lower(a->id);
+            e.app  = *a;
+            e.name = key;
+            e.key  = lower(a->id);
             if (e.key.size() > 8 && e.key.compare(e.key.size() - 8, 8, ".desktop") == 0) e.key.resize(e.key.size() - 8);
             m_entries.push_back(std::move(e));
         }
@@ -187,6 +188,10 @@ void Dock::click(uint32_t button, double x) {
     const auto& e    = m_entries[i];
     const auto  wins = windows_of(e);
     auto launch = [&] { util::spawn(e.app.terminal ? config().terminal + " " + e.app.exec : e.app.exec); };
+    if (button == BTN_RIGHT) {
+        if (menu) menu(e.name, PAD + i * CELL + CELL / 2, width());
+        return;
+    }
     if (button == BTN_MIDDLE || wins.empty()) return launch();
     if (button != BTN_LEFT) return;
     size_t& next = m_cycle[e.key]; // focused already: on to its next window

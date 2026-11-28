@@ -8,6 +8,8 @@ and versions follow [semantic versioning](https://semver.org/). Every number und
 
 ### Added
 
+- **Right-click on an app in the dock**: its menu over its icon: New window, Remove from dock
+  (takes just that name out of `dock_apps`), Dock settings. Tested in `bar-test.sh`.
 - **The sound, brightness, battery, system and weather panels reworked** (after Serpantinum's
   popups), still the same rows underneath, so the keyboard works as before (`launch/faces.cpp`):
   - Sound: the volume as a big **dial** (drag round it, scroll on it, arrow keys; its middle
@@ -88,6 +90,7 @@ and versions follow [semantic versioning](https://semver.org/). Every number und
 
 ### Fixed
 
+- Any click on a dock app with no window open started it, a right-click included.
 - **The memory leak check passes again.** What grew was cairo's cache of glyph images for the
   desktop clock's big digits (20-30 KB each): every new minute, theme change or reload made
   another set, kept in a cache of up to 512 pages of glyphs, so ~2 KB a round in the soak test and

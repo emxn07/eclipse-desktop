@@ -267,6 +267,22 @@ pointer $((screen_w / 2)) $((screen_h / 3)); sleep 1
 check "  away from it, it goes again" 'wait_for "[ \"\$(dock_h)\" = 2 ]"'
 kill $win 2>/dev/null; wait $win 2>/dev/null
 check "  the window gone, it is back" 'wait_for "[ \"\$(dock_h)\" = 76 ]"'
+# right-click on an app in the dock: its menu (the desktop menu's panel, with the app's own rows);
+# "Remove from dock" takes just that one out of dock_apps
+printf 'dock_apps = foot kitty\n' >> "$conf"; msg reload > /dev/null; sleep 1
+read -r dx dy dw dh < <(hyprctl -i "$sig" -j layers | python3 -c '
+import json, sys
+for mon in json.load(sys.stdin).values():
+    for level in mon["levels"].values():
+        for l in level:
+            if l["namespace"] == "eclipse-dock": print(l["x"], l["y"], l["w"], l["h"])')
+rm -f "$work/drawn.txt"
+pd rclick $((dx + 10 + 29)) $((dy + dh - 34)) # the first icon (foot)
+check "right-click on a dock app: its menu ($(grep -m1 '^header:' "$work/drawn.txt"))" \
+      'wait_for launcher_up && sleep 0.5 && grep -q "^row:Remove from dock" "$work/drawn.txt" && grep -q "^row:New window" "$work/drawn.txt"'
+WAYLAND_DISPLAY="$real_runtime/$sock" "$build/tests/typekeys" up up up down enter; sleep 0.8 # (New window, then Remove from dock)
+check "  Remove from dock takes just that app away (dock_apps = $(val dock_apps))" '[ "$(val dock_apps)" = kitty ]'
+wait_for "! launcher_up"
 
 # rearranging the bar with the pointer: the power button dragged from the right end to the left
 # end goes into bar_left, in front of the logo

@@ -2337,6 +2337,34 @@ std::string uptime_text() {
 // (a terminal, a screenshot, night light, reload Eclipse), then where to go.
 std::vector<Item> desk_menu_items(Panel& p) {
     std::vector<Item> items;
+    if (p.widget.rfind("dock:", 0) == 0) { // right-click on an app in the dock
+        const std::string name = p.widget.substr(5);
+        const auto        all  = load_apps();
+        const App*        app  = find_app(all, name);
+        const std::string label = app ? app->name : name;
+        items.push_back(header(label));
+        if (app) {
+            const std::string cmd = app->terminal ? config().terminal + " " + app->exec : app->exec;
+            items.push_back(action("New window", "", icon::app, theme::lavender, [cmd] { util::spawn(cmd); return false; }));
+        }
+        items.push_back(action("Remove from dock", "Settings → More → Its apps puts it back", icon::trash, theme::red, [name] {
+            std::istringstream in(config().dock_apps);
+            std::string        kept;
+            bool               gone = false;
+            for (std::string w; in >> w;) {
+                if (!gone && w == name) { gone = true; continue; } // (just the one, if it's there twice)
+                kept += (kept.empty() ? "" : " ") + w;
+            }
+            config_set("dock_apps", kept); // eclipsed sees the file change and redraws the dock
+            return false;
+        }));
+        items.push_back(action("Dock settings", "", icon::cog, theme::lavender, [&p] {
+            p.switch_to(Mode::Settings);
+            p.open_page = "More";
+            return true;
+        }));
+        return items;
+    }
     if (p.widget.size() > 9 && p.widget.compare(p.widget.size() - 9, 9, "_position") == 0) { // on a card: Remove first
         const std::string key = p.widget.substr(0, p.widget.size() - 9); // desk_weather_position -> desk_weather
         items.push_back(action("Remove this widget", "Settings → On the desktop brings it back", icon::trash, theme::red, [key] {

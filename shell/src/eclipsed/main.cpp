@@ -341,6 +341,12 @@ int main(int argc, char** argv) {
         if (config().dock != "off") {
             docks.push_back(std::make_unique<Dock>(client, o, hypr));
             docks.back()->autohide_soon = state.autohide_soon;
+            docks.back()->menu = [&, o](const std::string& name, int x, int dock_w) { // its menu, over its icon
+                int sw = 0, sh = 0;
+                if (!state.launch || !desk::screen_size(o->name, sw, sh)) return;
+                const int at = (sw - dock_w) / 2 + x;
+                state.launch({"--desktop-menu", "--at", std::to_string(at - 110), "--at-y", std::to_string(sh - 90), "--output", o->name, "--widget", "dock:" + name});
+            };
         }
         if (config().desk_usage == "on") {
             usages.push_back(std::make_unique<DeskUsage>(client, o));

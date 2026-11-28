@@ -2258,6 +2258,17 @@ apps.begin(), apps.end(), [&](const std::string& a, const std::string& b) {
                                    a.prompt = "Apps for the dock, e.g. foot firefox spotify";
                                    a.hint   = "In this order; ones not installed are left out";
                                    a.icon   = icon::app;
+                                   a.check  = [](const std::string& v, bool& warn) { // which names find no app
+                                       static const auto all = load_apps(); // (once, on the first letter typed)
+                                       std::istringstream in(v);
+                                       std::string        missing;
+                                       int                n = 0;
+                                       for (std::string w; in >> w; n++)
+                                           if (!find_app(all, w)) missing += (missing.empty() ? "" : ", ") + w;
+                                       warn = !missing.empty();
+                                       if (warn) return "Not installed (left out): " + missing;
+                                       return n == 1 ? std::string("Found it") : "All " + std::to_string(n) + " found";
+                                   };
                                    a.done   = [&p](const std::string& v) {
                                        config_set("dock_apps", v);
                                        config().load();
@@ -2957,8 +2968,11 @@ std::vector<Item> filter_items(Panel& p) {
                          : empty                       ? "Enter leaves it empty · Esc goes back"
                                                        : "Enter to save · Esc goes back";
         if (p.ask.secret && !empty) sub = "Enter to connect · Esc goes back";
-        Item it = action(p.ask.hint.empty() ? p.ask.prompt : p.ask.hint, sub, p.ask.icon ? p.ask.icon : icon::pencil,
-                         theme::lavender, [&p] {
+        std::string title = p.ask.hint.empty() ? p.ask.prompt : p.ask.hint;
+        bool        warn  = false;
+        if (p.ask.check && !empty) title = p.ask.check(util::trim(p.query), warn);
+        Item it = action(title, sub, warn ? icon::alert : p.ask.icon ? p.ask.icon : icon::pencil,
+                         warn ? theme::red : theme::lavender, [&p] {
                              if (p.query.empty() && !p.ask.allow_empty) return true;
                              auto done = std::move(p.ask.done); // may start another question
                              // a password is taken as typed, spaces and all; anything else is trimmed

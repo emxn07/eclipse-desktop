@@ -70,6 +70,7 @@ inline constexpr const char* clock       = "\U000F0150";
 inline constexpr const char* left        = "\U000F0141";
 inline constexpr const char* right       = "\U000F0142";
 inline constexpr const char* info        = "\U000F02FD";
+inline constexpr const char* alert       = "\U000F0028"; // md-alert_circle
 inline constexpr const char* help        = "\U000F0625";
 inline constexpr const char* dock_top    = "\U000F1513";
 inline constexpr const char* palette     = "\U000F03D8";

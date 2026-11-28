@@ -263,5 +263,17 @@ check "a click on Clock in the sidebar, then Enter: its first row ($(val clock_f
 big material enter
 check "typing searches every page: \"material\", then Enter, switches the material clock on ($(val bar_clock))" '[ "$(val bar_clock)" = material ]'
 
+# The dock's apps, typed in: names that find no installed app are named while typing (foot is
+# installed for the tests; nosuchapp isn't)
+: > "$conf"
+rm -f "$work/drawn.txt"
+ECLIPSE_DRAWLOG="$work/drawn.txt" L --settings --output BIG > /dev/null 2>&1 & lp=$!
+keys "its apps" enter ctrl+u "foot nosuchapp" # (the box starts with the list as it is)
+sleep 0.8
+check "the dock's apps, typed: the one not installed is named ($(grep -m1 'Not installed\|found' "$work/drawn.txt" | cut -c1-60))" \
+      'grep -q "Not installed (left out): nosuchapp" "$work/drawn.txt"'
+keys escape escape; sleep 0.5
+pf="$real_runtime/ecl-st/eclipse-launch.pid"; [ -f "$pf" ] && kill "$(cut -d' ' -f1 "$pf")" 2>/dev/null; wait $lp 2>/dev/null; rm -f "$pf"
+
 [ "$fails" -eq 0 ] && echo "all passed" || echo "$fails failed"
 exit "$fails"

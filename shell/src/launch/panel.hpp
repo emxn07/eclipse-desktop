@@ -120,6 +120,9 @@ struct Ask {
     bool        secret = false;  // draw dots, never the text (passwords)
     bool        allow_empty = false; // Enter with nothing typed is an answer (clears a setting)
     std::function<bool(const std::string&)> done; // return true to keep the panel open
+    // as it is typed: a word on it for the row's second line (the dock's apps: which aren't
+    // installed), and whether that is a warning (drawn in red)
+    std::function<std::string(const std::string&, bool& warn)> check;
     bool active() const { return (bool)done; }
 };
 

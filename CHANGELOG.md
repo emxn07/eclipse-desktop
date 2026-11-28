@@ -8,6 +8,8 @@ and versions follow [semantic versioning](https://semver.org/). Every number und
 
 ### Added
 
+- Typing the dock's apps in Settings says, as you type, which names find no installed app ("Not
+  installed (left out): …", in red), or that all were found. Tested in `settings-test.sh`.
 - **Into the dock from the launcher**: right-click an app (or Ctrl + D on it) to add it to the end
   of the dock, again to take it off; its row says "In the dock". Tested in `launch-test.sh`.
 - **Right-click on an app in the dock**: its menu over its icon: New window, Remove from dock

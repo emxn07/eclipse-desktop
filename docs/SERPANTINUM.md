@@ -76,7 +76,7 @@ for detail on a piece before building it.
 
 | Serpantinum | Eclipse | Notes |
 | --- | --- | --- |
-| Lock clock, lock dashboard, power controls, fingerprint | 🟡 | stacked clock, avatar, pill box, restart/off; no dashboard |
+| Lock clock, lock dashboard, power controls, fingerprint | 🟡 | stacked clock, avatar, pill box, restart/off; the dashboard (2026-11-28, `lock_dashboard`; events in place of notifications); no fingerprint |
 | Video lock screen | ❓ | constant cost |
 | Idle | ✅ | |
 | Greeter (SDDM theme) | ⬜ | separate project |

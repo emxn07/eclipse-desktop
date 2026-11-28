@@ -190,6 +190,15 @@ and versions follow [semantic versioning](https://semver.org/). Every number und
   `settings-test.sh` (a big headless screen for the sidebar). Opens in 15.5 ms (median of 5,
   `bench/results/2026-11-28-eclipse-settings-window.json`); while open, its surface is larger than the old list's.
 
+- **The lock screen dashboard** (`lock_dashboard = on`; Settings → When you're away), translated
+  from Serpantinum's `lock/Lock.qml`: typing on the lock screen opens it, a 440 wide middle (your
+  picture, the time, the date, the password box) growing out, then two 390 wide wings, with
+  Serpantinum's out-back timings (0.18 and 0.22 s). Left: the weather (icon, temperature, feels
+  like, place, sky) over memory, disk, battery and how long the computer has been on; right:
+  what's playing (art already on disk only: the lock screen fetches nothing; previous / play /
+  next work) over the next two days' calendar events (Serpantinum has the notifications there:
+  those are eclipsed's, and the lock screen asks nothing of other programs). Escape, or 30 s
+  without a key, folds it away. Passwords work as before: `lock-test.sh` passes with it on.
 - **Desktop cards snap into line** when dragged (Serpantinum's `WidgetRedactor.qml`): within 12 px,
   a card's left edge, middle or right edge goes to the screen's middle or to another card's edge
   or middle, and the same up and down; pulled further, it lets go. Tested in `bar-test.sh`.

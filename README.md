@@ -348,6 +348,7 @@ ones:
 | `desk_clock_color` | `auto` | or `#rrggbb` |
 | `desk_clock_style` | `line` | `stacked`: the hours over the minutes, on the desktop and the lock screen; `digital`: a card |
 | `desk_weather` | `off` | `on`: the weather on a card (`desk_weather_position`) |
+| `lock_dashboard` | `off` | `on`: typing on the lock screen opens Serpantinum's dashboard round the password box |
 | `desk_media`, `desk_media_position` | `on`, `bottom-left` | now-playing card, shown while something plays |
 | `visualizer` | `on` | music bars (cava) on the `visualizer` widget and the card |
 | `desk_calendar`, `desk_calendar_position` | `off`, `top-right` | this month |

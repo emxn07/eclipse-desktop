@@ -1,5 +1,7 @@
 #include "image.hpp"
 
+#include "util.hpp"
+
 #include <cstddef>
 #include <cstdio>
 // jpeglib.h needs FILE and size_t declared before it
@@ -332,6 +334,16 @@ theme::Color readable(const theme::Color& a, const Stats& under) {
         c.r += (k - c.r) * 0.2, c.g += (k - c.g) * 0.2, c.b += (k - c.b) * 0.2;
     }
     return c;
+}
+
+std::string art_path(const std::string& url) {
+    if (url.rfind("file://", 0) == 0) return url.substr(7);
+    if (url.rfind("https://", 0) != 0 && url.rfind("http://", 0) != 0) return "";
+    uint64_t h = 1469598103934665603ull; // FNV-1a: the name the file is kept under
+    for (unsigned char c : url) h = (h ^ c) * 1099511628211ull;
+    char name[32];
+    snprintf(name, sizeof name, "/%016llx", (unsigned long long)h);
+    return util::env_or("XDG_CACHE_HOME", util::home() + "/.cache") + "/eclipse/art" + name;
 }
 
 } // namespace image

@@ -18,6 +18,9 @@ namespace image {
 // decoded at the smallest built-in scale that still covers it (faster, and far less memory
 // for a large photo). 0 decodes at full size. SVGs are drawn to fit that box (48 if unset).
 cairo_surface_t* load(const std::string& path, int cover_w = 0, int cover_h = 0);
+// A player's album art as a file: a file:// address as it is; a web address as the file it is
+// (or would be) kept in, ~/.cache/eclipse/art/<hash>. Nothing is fetched here (eclipsed does that).
+std::string art_path(const std::string& url);
 
 // Whether load() can read this raster file, judged by its first bytes, not its name.
 bool decodable(const std::string& path);

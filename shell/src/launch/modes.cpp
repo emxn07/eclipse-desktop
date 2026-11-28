@@ -1744,6 +1744,8 @@ apps.begin(), apps.end(), [&](const std::string& a, const std::string& b) {
                                (c.lock_grace <= 0 ? std::string("never") : "for " + std::to_string(c.lock_grace) + " s"),
                            "After an automatic lock, a key in this time unlocks · Enter changes", icon::lock, theme::blue,
                            [cycle, &c] { return cycle("lock_grace", {"0", "5", "10", "30"}, std::to_string(c.lock_grace)); }));
+    items.push_back(toggle("Lock screen dashboard", "Typing opens it: the weather, the system, music, what's coming up", icon::lock,
+                           c.lock_dashboard == "on", [save](bool v) { save("lock_dashboard", v ? "on" : "off"); }));
 
     items.push_back(page("On the desktop", icon::monitor));
     const std::vector<std::string> places{"top-left", "top", "top-right", "right", "bottom-right", "bottom", "bottom-left", "left", "center"};

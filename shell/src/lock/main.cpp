@@ -18,6 +18,7 @@
 #include <sys/file.h>
 #include <sys/mman.h>
 #include <sys/prctl.h>
+#include <sys/statvfs.h>
 #include <sys/timerfd.h>
 #include <termios.h>
 #include <unistd.h>
@@ -27,10 +28,12 @@
 #include <cstdio>
 #include <cstring>
 #include <ctime>
+#include <functional>
 #include <map>
 #include <memory>
 
 #include "auth.hpp"
+#include "calendar.hpp"
 #include "client.hpp"
 #include "config.hpp"
 #include "draw.hpp"
@@ -272,6 +275,62 @@ int main(int argc, char** argv) {
         info_text = t;
     };
     read_info();
+
+    // ---- lock_dashboard = on: Serpantinum's lock dashboard (lock/Lock.qml, AGPL-3.0-or-later,
+    // Copyright (C) 2026 Illia Miroshnichenko). Typing opens it: a 440 wide middle (you, the time,
+    // the password box) grows out, then two 390 wide wings: the weather and the system on the
+    // left, what's playing and what's coming up on the right. Escape, or 30 s without a key,
+    // closes it. (Serpantinum's right wing has the notifications; those are eclipsed's, and the
+    // lock screen asks nothing of other programs.)
+    const bool dash_on   = config().lock_dashboard == "on";
+    bool       dash_open = false;
+    double     dash_at = -10, last_key = 0; // when it opened or closed; the last key (boot clock)
+    struct Facts {
+        int memory = -1, disk = -1, battery = -1; // %
+        bool charging = false;
+        std::string uptime;
+        Status::Media media;
+        cairo_surface_t* art = nullptr;
+        std::string art_file;
+        std::vector<calendar::Event> coming;
+        weather::Report weather;
+    } facts;
+    auto read_facts = [&] { // each minute, and when the music changes
+        if (!dash_on) return;
+        if (auto mi = util::read_file("/proc/meminfo")) {
+            long total = 0, avail = 0;
+            if (const char* a = strstr(mi->c_str(), "MemTotal:")) total = atol(a + 9);
+            if (const char* a = strstr(mi->c_str(), "MemAvailable:")) avail = atol(a + 13);
+            if (total > 0) facts.memory = (int)std::lround(100.0 * (total - avail) / total);
+        }
+        if (struct statvfs v{}; statvfs(util::home().c_str(), &v) == 0 && v.f_blocks > 0)
+            facts.disk = (int)std::lround(100.0 * (v.f_blocks - v.f_bavail) / v.f_blocks);
+        facts.battery = -1;
+        for (const char* b : {"/sys/class/power_supply/BAT0", "/sys/class/power_supply/BAT1"})
+            if (auto c = util::read_file(std::string(b) + "/capacity")) {
+                facts.battery  = atoi(c->c_str());
+                facts.charging = util::read_file(std::string(b) + "/status").value_or("").rfind("Charging", 0) == 0;
+                break;
+            }
+        if (auto u = util::read_file("/proc/uptime")) {
+            const long m = (long)atof(u->c_str()) / 60;
+            facts.uptime = m >= 1440 ? std::to_string(m / 1440) + " d " + std::to_string(m / 60 % 24) + " h"
+                         : m >= 60   ? std::to_string(m / 60) + " h " + std::to_string(m % 60) + " min"
+                                     : std::to_string(m) + " min";
+        }
+        facts.media = extras ? status.media() : Status::Media{};
+        const std::string art = facts.media.ok ? image::art_path(facts.media.art) : "";
+        if (art != facts.art_file) { // only art already on disk: the lock screen fetches nothing
+            if (facts.art) cairo_surface_destroy(facts.art);
+            facts.art      = !art.empty() && access(art.c_str(), R_OK) == 0 ? image::load(art, 176, 176) : nullptr;
+            facts.art_file = art;
+        }
+        const time_t t0 = time(nullptr);
+        facts.coming    = calendar::between(t0, t0 + 2 * 86400);
+        if (facts.coming.size() > 4) facts.coming.resize(4);
+        facts.weather = weather::read();
+    };
+    read_facts();
     auto layout_name = [&]() -> std::string {
         if (!client.xkb_state_) return "";
         xkb_keymap* map = xkb_state_get_keymap(client.xkb_state_);
@@ -285,6 +344,9 @@ int main(int argc, char** argv) {
         theme::Color                  ink  = theme::text;
         int                           w = 0, h = 0;   // last drawn size, for clicks
         bool                          full = true;    // next frame repaints everything
+        double                        fx = 0, fy = 0; // where the password box was drawn
+        double                        mbx[3] = {}, mby[3] = {}; // the dashboard's music buttons (0 previous, 1 play, 2 next)
+        bool                          moving = false; // the dashboard is opening or closing
     };
     std::map<Output*, Screen> screens;
 
@@ -300,15 +362,16 @@ int main(int argc, char** argv) {
         y = std::round(h * 0.60);
     };
 
-    // Where the clickable things are: the eye in the password box, and the session buttons
-    auto eye_at = [](int w, int h, double& x, double& y) {
-        double fx = std::round((w - FIELD_W) / 2), fy = std::round(h * 0.60);
-        x = fx + FIELD_W - 34, y = fy + FIELD_H / 2;
-    };
+    // Where the clickable things are: the eye in the password box (wherever this frame put it),
+    // and the session buttons
+    auto eye_at = [](const Screen& s, double& x, double& y) { x = s.fx + FIELD_W - 34, y = s.fy + FIELD_H / 2; };
     auto button_at = [](int w, int h, int i, double& x, double& y) { // 0: shut down, 1: restart
         x = w - 48 - i * 60.0, y = h - 48;
     };
 
+    std::function<void(cairo_t*, int, double, double)>              draw_field;     // the password box and the lines under it
+    std::function<void(cairo_t*, int, int)>                          draw_buttons;   // shut down, restart
+    std::function<void(Screen&, cairo_t*, int, int, double, double)> draw_dashboard; // lock_dashboard
     auto draw = [&](Screen& s, cairo_t* cr, int w, int h) {
         s.w = w, s.h = h;
         if (!s.back && w > 0 && h > 0) {
@@ -324,6 +387,22 @@ int main(int argc, char** argv) {
         }
         cairo_paint(cr);
 
+        // the dashboard's reveal: the middle (0.18 s), then the wings (0.22 s), Serpantinum's out-back
+        // curves; closing, the other way round and quicker
+        const double since = boot_seconds() - dash_at;
+        auto out_back = [](double x, double k) { x = std::clamp(x, 0.0, 1.0) - 1; return 1 + (k + 1) * x * x * x + k * x * x; };
+        double mid = 0, wings = 0;
+        if (dash_on) {
+            if (dash_open) mid = out_back(since / 0.18, 1.2), wings = out_back((since - 0.18) / 0.22, 1.12);
+            else if (since < 0.22) mid = 1 - std::clamp(since / 0.22, 0.0, 1.0), wings = 1 - std::clamp(since / 0.12, 0.0, 1.0);
+        }
+        s.moving = dash_on && since < 0.45;
+        if (s.moving) s.surface->another_frame();
+
+        // the plain lock screen, fading as the dashboard comes
+        const double plain = std::clamp(1 - mid * 1.6, 0.0, 1.0);
+        if (plain > 0.001) {
+        if (plain < 0.999) cairo_push_group(cr);
         // time and date
         draw::TextOpts tf{font.c_str(), s.ink};
         const auto     nl      = time_text.find('\n');
@@ -356,6 +435,7 @@ int main(int argc, char** argv) {
         // who, and the password box
         double fx, fy;
         field_rect(w, h, fx, fy);
+        if (mid < 0.5) s.fx = fx, s.fy = fy;
         int uw, uh;
         draw::measure(user, {theme::font_bold, theme::subtext}, uw, uh);
         draw::text(cr, std::round((w - uw) / 2.0), fy - uh - 12, user, {theme::font_bold, theme::subtext});
@@ -386,6 +466,26 @@ int main(int argc, char** argv) {
             cairo_stroke(cr);
         }
 
+        draw_field(cr, w, fx, fy);
+        // what's playing and the weather, low down
+        if (!info_text.empty()) {
+            draw::TextOpts io{theme::font, s.ink, (int)std::min(w - 80.0, 900.0), 1};
+            io.color.a = 0.8;
+            int iw, ih;
+            draw::measure(info_text, io, iw, ih);
+            draw::text(cr, std::round((w - iw) / 2.0), h - 64 - ih, info_text, io);
+        }
+        if (plain < 0.999) {
+            cairo_pop_group_to_source(cr);
+            cairo_paint_with_alpha(cr, plain);
+        }
+        } // (the plain lock screen)
+        if (mid > 0.001) draw_dashboard(s, cr, w, h, mid, wings);
+        draw_buttons(cr, w, h);
+    };
+
+    // the password box and what goes under it (a note; the keyboard layout), at fx, fy
+    draw_field = [&](cairo_t* cr, int w, double fx, double fy) {
         const theme::Color edge = failed ? theme::red : auth.busy() ? theme::teal : theme::lavender;
         draw::fill_rounded(cr, fx, fy, FIELD_W, FIELD_H, FIELD_H / 2, theme::fade(theme::base, 0.9)); // a pill
         draw::rounded_rect(cr, fx + 1, fy + 1, FIELD_W - 2, FIELD_H - 2, FIELD_H / 2 - 1);
@@ -412,8 +512,7 @@ int main(int argc, char** argv) {
             }
         }
 
-        double ex, ey;
-        eye_at(w, h, ex, ey);
+        const double ex = fx + FIELD_W - 34, ey = fy + FIELD_H / 2;
         draw::text_vcenter(cr, ex - 9, ey, reveal ? "\U000F0209" : "\U000F0208", {theme::font_big, reveal ? theme::lavender : theme::overlay0});
 
         // one line underneath: what went wrong, or a warning that Caps Lock is on
@@ -437,23 +536,17 @@ int main(int argc, char** argv) {
             draw::measure(t, {theme::font, theme::overlay0}, lw, lh);
             draw::text(cr, std::round((w - lw) / 2.0), fy + FIELD_H + 44, t, {theme::font, theme::overlay0});
         }
+    };
 
-        // what's playing and the weather, low down
-        if (!info_text.empty()) {
-            draw::TextOpts io{theme::font, s.ink, (int)std::min(w - 80.0, 900.0), 1};
-            io.color.a = 0.8;
-            int iw, ih;
-            draw::measure(info_text, io, iw, ih);
-            draw::text(cr, std::round((w - iw) / 2.0), h - 64 - ih, info_text, io);
-        }
-
-        // shut down and restart, bottom right; a first click arms one, a second does it
+    // shut down and restart, bottom right; a first click arms one, a second does it
+    draw_buttons = [&](cairo_t* cr, int w, int h) {
         const char*  glyphs[2] = {icon::power, icon::restart};
         const char*  names[2]  = {"poweroff", "reboot"};
         for (int i = 0; i < 2; i++) {
             double bx, by;
             button_at(w, h, i, bx, by);
             const bool on = armed == names[i];
+            cairo_new_path(cr);
             cairo_arc(cr, bx, by, 22, 0, 2 * M_PI);
             draw::color(cr, on ? theme::fade(theme::red, 0.9) : theme::fade(theme::base, 0.7));
             cairo_fill(cr);
@@ -467,6 +560,189 @@ int main(int argc, char** argv) {
             draw::measure(t, {theme::font, theme::red}, aw, ah);
             draw::text(cr, w - 26 - aw, h - 48 - 22 - 12 - ah, t, {theme::font, theme::red});
         }
+    };
+
+    // the dashboard: mid (0..1) how far the middle has come, wings (0..1) the sides
+    draw_dashboard = [&](Screen& s, cairo_t* cr, int w, int h, double mid, double wings) {
+        const double CW = 440, WING = 390 * std::clamp(wings, 0.0, 1.2);
+        const double W = std::min(w - 48.0, CW + 2 * WING), H = std::min(580.0, h - 140.0);
+        const double x = std::round((w - W) / 2), y = std::round((h - H) / 2), r = 21;
+        const double side = (W - CW) / 2; // each wing, as far as it has opened
+        cairo_save(cr);
+        const double k = 0.92 + 0.08 * std::min(mid, 1.0); // it grows in a little
+        cairo_translate(cr, w / 2.0, h / 2.0);
+        cairo_scale(cr, k, k);
+        cairo_translate(cr, -w / 2.0, -h / 2.0);
+        cairo_push_group(cr);
+        draw::fill_rounded(cr, x, y + 1.5, W, H, r, theme::Color{0, 0, 0, 0.14});
+        draw::fill_rounded(cr, x, y, W, H, r, theme::surface0);
+        draw::rounded_rect(cr, x + 0.75, y + 0.75, W - 1.5, H - 1.5, r);
+        draw::color(cr, theme::surface1);
+        cairo_set_line_width(cr, 1.5);
+        cairo_stroke(cr);
+        auto px = [](double size, theme::Color c, bool bold = false, int maxw = -1) {
+            draw::TextOpts o{bold ? theme::font_bold : theme::font, c, maxw};
+            o.px = size;
+            return o;
+        };
+        auto centred = [&](double cx, double ty, const std::string& t, const draw::TextOpts& o) {
+            int tw, th;
+            draw::measure(t.empty() ? " " : t, o, tw, th);
+            draw::text(cr, std::round(cx - tw / 2.0), ty, t, o);
+            return th;
+        };
+        // ---- the middle: you, the time, the password box
+        {
+            const double cx = w / 2.0;
+            double       ty = y + 34;
+            const double ar = 46;
+            cairo_new_path(cr);
+            cairo_arc(cr, cx, ty + ar, ar, 0, 2 * M_PI);
+            cairo_save(cr);
+            if (face) {
+                cairo_clip(cr);
+                cairo_translate(cr, cx - ar, ty);
+                image::paint_cover(cr, face, 2 * ar, 2 * ar);
+            } else {
+                draw::color(cr, theme::fade(theme::lavender, 0.25));
+                cairo_fill(cr);
+                const std::string initial(1, (char)std::toupper((unsigned char)(user.empty() ? '?' : user[0])));
+                centred(cx, ty + ar - 24, initial, px(40, theme::lavender, true));
+            }
+            cairo_restore(cr);
+            cairo_new_path(cr);
+            cairo_arc(cr, cx, ty + ar, ar + 1.5, 0, 2 * M_PI);
+            draw::color(cr, theme::fade(theme::lavender, 0.8));
+            cairo_set_line_width(cr, 2);
+            cairo_stroke(cr);
+            ty += 2 * ar + 14;
+            ty += centred(cx, ty, user, px(16, theme::text, true)) + 18;
+            std::string t = time_text;
+            if (auto nl = t.find('\n'); nl != std::string::npos) t = t.substr(0, nl) + ":" + t.substr(nl + 1);
+            ty += centred(cx, ty, t, px(64, theme::text, true)) - 6;
+            ty += centred(cx, ty, date_text, px(15, theme::subtext)) + 26;
+            s.fx = std::round(cx - FIELD_W / 2), s.fy = std::round(ty);
+            draw_field(cr, w, s.fx, s.fy);
+        }
+        // ---- the wings, once they have room
+        if (side > 60) {
+            const double a = std::clamp((wings - 0.35) / 0.65, 0.0, 1.0);
+            cairo_push_group(cr);
+            auto box = [&](double bx, double by, double bw, double bh) {
+                draw::fill_rounded(cr, bx, by + 1.5, bw, bh, 16, theme::Color{0, 0, 0, 0.14});
+                draw::fill_rounded(cr, bx, by, bw, bh, 16, theme::fade(theme::surface1, 0.55));
+                draw::rounded_rect(cr, bx + 0.5, by + 0.5, bw - 1, bh - 1, 16);
+                draw::color(cr, theme::fade(theme::text, 0.06));
+                cairo_set_line_width(cr, 1);
+                cairo_stroke(cr);
+            };
+            const double m = 14, gap = 8, bw = 390 - 2 * m;
+            // left: the weather over the system
+            const double lx = x + side - 390 + m, ty = y + m, th = H - 2 * m;
+            const double wh = std::round(th * 0.42);
+            box(lx, ty, bw, wh);
+            const auto& wr = facts.weather;
+            if (wr.ok) {
+                draw::TextOpts io{theme::font_big, theme::lavender};
+                io.px = 58;
+                int iw, ih;
+                const char* glyph = weather::icon(wr.code, wr.day);
+                draw::measure(glyph, io, iw, ih);
+                const double mid_y = ty + (wh - 52) / 2; // the icon and the temperature side by side, above the place
+                draw::text_vcenter(cr, lx + 22, mid_y, glyph, io);
+                const double tx = lx + 22 + iw + 22;
+                draw::text_vcenter(cr, tx, mid_y - 10, std::to_string(wr.temp) + "°", px(40, theme::text, true));
+                draw::text_vcenter(cr, tx, mid_y + 26, "Feels like " + std::to_string(wr.feels) + "°", px(12, theme::subtext));
+                draw::text(cr, lx + 22, ty + wh - 46, wr.place, px(14, theme::text, true, (int)bw - 40));
+                draw::text(cr, lx + 22, ty + wh - 26, weather::describe(wr.code), px(12, theme::lavender, false, (int)bw - 40));
+            } else {
+                centred(lx + bw / 2, ty + wh / 2 - 8, "No weather yet", px(13, theme::overlay0));
+            }
+            const double sy = ty + wh + gap, sh = th - wh - gap;
+            const double cw = (bw - gap) / 2, ch = (sh - gap) / 2;
+            struct Cell { const char* glyph; std::string value, name; int pct; };
+            const Cell cells[4] = {
+                {icon::memory, facts.memory >= 0 ? std::to_string(facts.memory) + "%" : "--", "Memory", facts.memory},
+                {"\U000F02CA", facts.disk >= 0 ? std::to_string(facts.disk) + "%" : "--", "Disk", facts.disk},
+                {facts.charging ? icon::bat_chg : icon::bat_full, facts.battery >= 0 ? std::to_string(facts.battery) + "%" : "--",
+                 facts.charging ? "Battery, charging" : "Battery", facts.battery},
+                {icon::clock, facts.uptime.empty() ? "--" : facts.uptime, "Up for", -1},
+            };
+            for (int i = 0; i < 4; i++) {
+                const double cx0 = lx + (i % 2) * (cw + gap), cy0 = sy + (i / 2) * (ch + gap);
+                box(cx0, cy0, cw, ch);
+                draw::text_vcenter(cr, cx0 + 16, cy0 + 26, cells[i].glyph, {theme::font_big, theme::lavender});
+                draw::text(cr, cx0 + 16, cy0 + ch - 58, cells[i].value, px(20, theme::text, true, (int)cw - 24));
+                draw::text(cr, cx0 + 16, cy0 + ch - 32, cells[i].name, px(11, theme::subtext, false, (int)cw - 24));
+                if (cells[i].pct >= 0) {
+                    draw::fill_rounded(cr, cx0 + 16, cy0 + ch - 14, cw - 32, 4, 2, theme::fade(theme::overlay0, 0.35));
+                    draw::fill_rounded(cr, cx0 + 16, cy0 + ch - 14, std::max(4.0, (cw - 32) * std::clamp(cells[i].pct, 0, 100) / 100.0), 4, 2,
+                                       cells[i].pct >= 90 ? theme::red : theme::lavender);
+                }
+            }
+            // right: what's playing over what's coming up
+            const double rx = x + W - side + m;
+            const double mh = std::round(th * 0.5);
+            box(rx, ty, bw, mh);
+            for (int i = 0; i < 3; i++) s.mbx[i] = s.mby[i] = -1000;
+            if (facts.media.ok) {
+                const double ax = rx + 18, ay = ty + 18, as = 88;
+                cairo_save(cr);
+                draw::rounded_rect(cr, ax, ay, as, as, 14);
+                cairo_clip(cr);
+                if (facts.art) {
+                    cairo_translate(cr, ax, ay);
+                    image::paint_cover(cr, facts.art, as, as);
+                } else {
+                    draw::color(cr, theme::surface1);
+                    cairo_paint(cr);
+                }
+                cairo_restore(cr);
+                if (!facts.art) centred(ax + as / 2, ay + as / 2 - 12, icon::music, {theme::font_big, theme::subtext});
+                const int tw = (int)(bw - as - 54);
+                draw::text(cr, ax + as + 16, ay + 14, facts.media.title.empty() ? "Unknown" : facts.media.title, px(16, theme::text, true, tw));
+                draw::text(cr, ax + as + 16, ay + 40, facts.media.artist, px(12, theme::subtext, false, tw));
+                draw::text(cr, ax + as + 16, ay + 62, facts.media.name, px(11, theme::lavender, false, tw));
+                const double by = ty + mh - 40, bcx = rx + bw / 2;
+                const char*  glyphs[3] = {icon::prev, facts.media.playing ? icon::pause : icon::play, icon::next};
+                for (int i = 0; i < 3; i++) {
+                    const double bx = bcx + (i - 1) * 64, br = i == 1 ? 24 : 18;
+                    cairo_new_path(cr);
+                    cairo_arc(cr, bx, by, br, 0, 2 * M_PI);
+                    draw::color(cr, i == 1 ? theme::lavender : theme::fade(theme::surface1, 0.8));
+                    cairo_fill(cr);
+                    int gw, gh;
+                    draw::measure(glyphs[i], {theme::font_big}, gw, gh);
+                    draw::text_vcenter(cr, std::round(bx - gw / 2.0), by, glyphs[i], {theme::font_big, i == 1 ? theme::crust : theme::text});
+                    s.mbx[i] = bx, s.mby[i] = by;
+                }
+            } else {
+                centred(rx + bw / 2, ty + mh / 2 - 10, "Nothing playing", px(13, theme::overlay0));
+            }
+            const double ey = ty + mh + gap, eh = th - mh - gap;
+            box(rx, ey, bw, eh);
+            draw::text(cr, rx + 18, ey + 16, "Coming up", px(13, theme::text, true));
+            if (facts.coming.empty()) {
+                draw::text(cr, rx + 18, ey + 44, "Nothing in the next two days", px(12, theme::overlay0));
+            } else {
+                double ly = ey + 46;
+                for (auto& e : facts.coming) {
+                    tm lt;
+                    localtime_r(&e.start, &lt);
+                    char when[32];
+                    strftime(when, sizeof when, e.all_day ? "%a" : "%a %H:%M", &lt);
+                    draw::text(cr, rx + 18, ly, when, px(12, theme::lavender, true));
+                    draw::text(cr, rx + 108, ly, e.title, px(12, theme::text, false, (int)bw - 126));
+                    ly += 24;
+                    if (ly > ey + eh - 24) break;
+                }
+            }
+            cairo_pop_group_to_source(cr);
+            cairo_paint_with_alpha(cr, a);
+        }
+        cairo_pop_group_to_source(cr);
+        cairo_paint_with_alpha(cr, std::clamp(mid, 0.0, 1.0));
+        cairo_restore(cr);
     };
 
     // The only two ways out: PAM accepted the password, or the grace period after an
@@ -495,9 +771,9 @@ int main(int argc, char** argv) {
         };
         // Typing only changes the password box and the line under it: repaint just that.
         s.surface->damage_hint = [&, o](int w, int h, double& x, double& y, double& dw, double& dh) {
-            if (screens[o].full) return false;
-            double fx, fy;
-            field_rect(w, h, fx, fy);
+            if (screens[o].full || screens[o].moving) return false;
+            const double fy = screens[o].fy; // (where this frame put it: the dashboard moves it)
+            (void)h;
             x  = std::max(0.0, (w - 760.0) / 2);
             dw = std::min((double)w, 760.0);
             y  = fy - 4;
@@ -508,8 +784,15 @@ int main(int argc, char** argv) {
             if (in_grace()) { unlock(); return; }
             Screen& sc = screens[o];
             double  ex, ey;
-            eye_at(sc.w, sc.h, ex, ey);
+            eye_at(sc, ex, ey);
             if (std::hypot(x - ex, y - ey) < 20) { reveal = !reveal; redraw(false); return; }
+            if (dash_open && facts.media.ok) // the dashboard's music buttons
+                for (int i = 0; i < 3; i++)
+                    if (std::hypot(x - sc.mbx[i], y - sc.mby[i]) < 24) {
+                        status.media_command(facts.media.player, i == 0 ? "Previous" : i == 2 ? "Next" : "PlayPause");
+                        last_key = boot_seconds();
+                        return; // (the player announces its change; the dashboard follows that)
+                    }
             for (int i = 0; i < 2; i++) {
                 double bx, by;
                 button_at(sc.w, sc.h, i, bx, by);
@@ -539,6 +822,15 @@ int main(int argc, char** argv) {
             const bool had_note = failed || !message.empty();
             failed = false;
             message.clear();
+            if (dash_on) {
+                last_key = boot_seconds();
+                if (sym == XKB_KEY_Escape) {
+                    if (dash_open) dash_open = false, dash_at = last_key;
+                } else if (!dash_open && (!utf8.empty() || sym == XKB_KEY_Return || sym == XKB_KEY_BackSpace)) {
+                    dash_open = true, dash_at = last_key;
+                }
+                redraw(true);
+            }
             switch (sym) {
                 case XKB_KEY_Return:
                 case XKB_KEY_KP_Enter:
@@ -589,11 +881,20 @@ int main(int argc, char** argv) {
         }
         if (unlocked) break; // the grace period let you back in
         if (lock.locked && locked_at == 0) locked_at = boot_seconds();
-        if (status.process() & Status::MediaChanged) { read_info(); redraw(true); }
+        if (status.process() & Status::MediaChanged) { read_info(); read_facts(); redraw(true); }
+        // the dashboard closes after 30 s without a key (and nothing typed)
+        if (dash_open && secret.len == 0 && !auth.busy() && boot_seconds() - last_key > 30) {
+            dash_open = false, dash_at = boot_seconds();
+            redraw(true);
+        }
         pollfd fds[6] = {{client.fd(), POLLIN, 0}, {client.repeat_fd(), POLLIN, 0}, {clock_fd, POLLIN, 0}, {auth.fd(), POLLIN, 0},
                          {status.user_fd(), status.user_events(), 0}, {status.system_fd(), status.system_events(), 0}};
         // An armed session button disarms itself after 4 s
-        const int wait_ms = armed.empty() ? -1 : std::max(0, (int)((armed_at + 4 - boot_seconds()) * 1000));
+        int wait_ms = armed.empty() ? -1 : std::max(0, (int)((armed_at + 4 - boot_seconds()) * 1000));
+        if (dash_open) { // wake up to close it
+            const int close_ms = std::max(0, (int)((last_key + 30.5 - boot_seconds()) * 1000));
+            wait_ms = wait_ms < 0 ? close_ms : std::min(wait_ms, close_ms);
+        }
         if (poll(fds, 6, wait_ms) < 0 && errno != EINTR) { exit_status = 1; break; }
         if (!armed.empty() && boot_seconds() - armed_at >= 4) { armed.clear(); redraw(true); }
         client.after_poll(fds[0].revents & POLLIN);
@@ -606,6 +907,7 @@ int main(int argc, char** argv) {
             time_text = lock_time();
             date_text = now("%A, %d %B");
             read_info(); // the weather file may have been renewed
+            read_facts();
             arm_minute(clock_fd);
             redraw(true);
         }
@@ -632,6 +934,7 @@ int main(int argc, char** argv) {
         if (s.back) cairo_surface_destroy(s.back);
     screens.clear();
     if (face) cairo_surface_destroy(face);
+    if (facts.art) cairo_surface_destroy(facts.art);
     close(clock_fd);
     return exit_status;
 }

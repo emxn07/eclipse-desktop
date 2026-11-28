@@ -169,14 +169,9 @@ namespace desk {
 // The same cache the media panel fills: art given as a web address is fetched once
 std::string art_file(const std::string& url, bool& waiting) {
     waiting = false;
-    if (url.rfind("file://", 0) == 0) return url.substr(7);
-    if (url.rfind("https://", 0) != 0 && url.rfind("http://", 0) != 0) return "";
-    const std::string dir = util::env_or("XDG_CACHE_HOME", util::home() + "/.cache") + "/eclipse/art";
-    uint64_t h = 1469598103934665603ull;
-    for (unsigned char c : url) h = (h ^ c) * 1099511628211ull;
-    char name[32];
-    snprintf(name, sizeof name, "/%016llx", (unsigned long long)h);
-    const std::string file = dir + name;
+    const std::string file = image::art_path(url);
+    if (file.empty() || url.rfind("file://", 0) == 0) return file;
+    const std::string dir = file.substr(0, file.rfind('/'));
     if (access(file.c_str(), R_OK) == 0) return file;
     waiting = true;
     if (access((file + ".part").c_str(), F_OK) != 0) {

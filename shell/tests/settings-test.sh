@@ -59,9 +59,9 @@ BAR_HEIGHT=10
 NOTIFY_ANOTHER=20   # Notifications: "Another app…" (no apps yet)
 CLOCK_STACKED=22    # Desktop clock: Clock face (line, then stacked, digital)
 LOCK_GRACE=31       # When you're away: unlock without a password
-DESK_ANALOG=35      # On the desktop: An analog clock (then Processor, memory and disk)
-TOWN=40             # Weather: Town
-CAL_ADD=42          # Calendars: Add a calendar (none yet)
+DESK_ANALOG=36      # On the desktop: An analog clock (then Processor, memory and disk)
+TOWN=41             # Weather: Town
+CAL_ADD=43          # Calendars: Add a calendar (none yet)
 # From the bottom (Down past the end stays on the last row): Edit keybinds, Edit the settings
 # file, Keyboard shortcuts, then Apps: Claude starts in, System monitor, Text editor, Terminal
 END=200

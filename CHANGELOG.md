@@ -190,6 +190,10 @@ and versions follow [semantic versioning](https://semver.org/). Every number und
   `settings-test.sh` (a big headless screen for the sidebar). Opens in 15.5 ms (median of 5,
   `bench/results/2026-11-28-eclipse-settings-window.json`); while open, its surface is larger than the old list's.
 
+- **`panels-test.sh`** (new): the control centre, Settings, the dashboard, Wi-Fi, Bluetooth and
+  the media panel opened on a full-size test screen, checked for what they draw: eclipse-launch
+  writes each frame's drawn rows, tiles, cards and parts to the file named by `ECLIPSE_DRAWLOG`
+  (unset: nothing). With today's tile bug put back it fails, naming the seven missing tiles.
 - **Settings search**: start typing in Settings and a search box at the top of its sidebar
   fills in; the right side lists the matching settings from every page (page names match too),
   each naming its page. Escape ends the search, a click on a page goes there. Space still

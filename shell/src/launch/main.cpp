@@ -222,6 +222,16 @@ class Thumbs {
     std::vector<std::string>                m_todo;
 };
 
+// ECLIPSE_DRAWLOG=file: after each frame, the file lists what that frame drew, a line each (the
+// rows' titles, tiles, cards, sidebar pages, the dashboard's parts). For the tests: they check
+// things are on screen, not just in the list (2026-11-28: the control centre's tiles were there
+// to the keyboard but not drawn). Unset, it costs a branch.
+const char*              g_drawlog = getenv("ECLIPSE_DRAWLOG");
+std::vector<std::string> g_drawn;
+void drew(const std::string& s) {
+    if (g_drawlog) g_drawn.push_back(s);
+}
+
 // a place on the panel that answers a click (the dashboard's arrows, the Settings sidebar, the network popup)
 struct DashHit {
     double x = 0, y = 0, w = 0, h = 0;
@@ -1076,6 +1086,7 @@ int main(int argc, char** argv) {
             arrow_button(ix, y, icon::left, dash_cal_prev);
             arrow_button(ix + iw - 28, y, icon::right, dash_cal_next);
             centred(ix + iw / 2, y + 14, up, txt(14, theme::text));
+            drew("month:" + up);
             y += 28 + 14;
             const double cw = (iw - 6 * 3) / 7.0;
             const char*  wd[] = {"MO", "TU", "WE", "TH", "FR", "SA", "SU"};
@@ -1138,6 +1149,7 @@ int main(int argc, char** argv) {
             arrow_button(X, y, icon::left, dash_wx_prev);
             arrow_button(X + W - 28, y, icon::right, dash_wx_next);
             centred(cx, y + 14, day, txt(14, theme::text));
+            drew("day:" + day);
             y += 28 + 26;
             if (!has_wx) {
                 centred(cx, y + 40, "No weather yet", txt(14, theme::overlay0));
@@ -1165,6 +1177,7 @@ int main(int argc, char** argv) {
                     draw::fill_rounded(cr, tx, ty, 118, 42, 9, theme::fade(theme::surface0, 0.8));
                     draw::text_vcenter(cr, tx + 10, ty + 21, glyphs[i], {theme::font_big, accent});
                     draw::text(cr, tx + 36, ty + 6, vals[i], txt(12, theme::text));
+                    drew(std::string("weather-tile:") + names[i] + " " + vals[i]);
                     draw::text(cr, tx + 36, ty + 22, names[i], txt(10, theme::overlay0, false));
                 }
             }
@@ -1243,6 +1256,7 @@ int main(int argc, char** argv) {
                 const double rad = c.ang * M_PI / 180, df = (std::sin(rad) + 1) / 2;
                 const double s = c.hi ? 0.80 + 0.55 * df : 0.68 + 0.42 * df, op = c.hi ? 0.75 + 0.25 * df : 0.55 + 0.45 * df;
                 cairo_surface_t* img = dash_cards[&c - cards.data()]->s;
+                drew(std::string(c.hi ? "hour*:" : "hour:") + c.h->time.substr(11, 5) + " " + std::to_string(c.h->temp) + "°");
                 cairo_save(cr);
                 cairo_translate(cr, cx + std::cos(rad) * rx, cy + std::sin(rad) * ry);
                 cairo_scale(cr, s / F, s / F);
@@ -1262,6 +1276,7 @@ int main(int argc, char** argv) {
             size_of(date, txt(14, theme::subtext), dw, dh);
             const double top = cy - (chh + dh) / 2.0;
             centred(cx, top + chh / 2.0, clock, txt(84, theme::text));
+            drew("clock:" + clock);
             centred(cx, top + chh + dh / 2.0, date, txt(14, theme::fade(theme::subtext, 0.9)));
             for (auto& c : cards) // in front of it (the bottom half)
                 if (std::sin(c.ang * M_PI / 180) >= 0) draw_card(c);
@@ -1333,6 +1348,7 @@ int main(int argc, char** argv) {
             const bool   sel = i == selected;
             net_hits.push_back({DashHit{x0, y0, w, h}, i});
             if (e <= 0) continue; // not out yet (the first frame: just the core, quick)
+            drew(std::string(it.current ? "card*:" : "card:") + it.title);
             cairo_push_group(cr);
             draw::fill_rounded(cr, x0, y0, w, h, h / 2, it.current ? acc : sel ? theme::surface1 : theme::surface0);
             if (sel) {
@@ -1363,6 +1379,7 @@ int main(int argc, char** argv) {
                 if (rows[i].current) { state = rows[i].title; break; }
             if (toggle_row < 0 && !rows.empty()) state = rows[0].title; // (no adapter: what the panel says)
             const draw::TextOpts big{theme::font_big, power ? acc : theme::overlay0, -1, 1, false, 30};
+            drew("core:" + state);
             centred(cx, cy - 12, wifi ? icon::wifi[power ? 3 : 0] : icon::bt, big);
             centred(cx, cy + 22, state, {theme::font_bold, power ? theme::text : theme::subtext, (int)(2 * r - 20)});
             if (toggle_row >= 0) net_hits.push_back({DashHit{cx - r, cy - r, 2 * r, 2 * r}, toggle_row});
@@ -1388,6 +1405,7 @@ int main(int argc, char** argv) {
                 if (rows[i].icon) draw::text_vcenter(cr, x + 14, y + 16, rows[i].icon, {theme::font, rows[i].icon_color});
                 draw::text_vcenter(cr, x + 34, y + 16, rows[i].title, {theme::font, rows[i].selectable() ? theme::text : theme::subtext, (int)ws[k] - 44});
                 if (rows[i].selectable()) net_hits.push_back({DashHit{x, y, ws[k], 32}, i});
+                drew("pill:" + rows[i].title);
                 x += ws[k] + 8;
             }
         }
@@ -1407,6 +1425,7 @@ int main(int argc, char** argv) {
                 draw::text_vcenter(cr, cx0, ty + th / 2, glyph[k], {theme::font_big, on ? theme::crust : theme::subtext});
                 draw::text_vcenter(cr, cx0 + gw + 8, ty + th / 2, names[k], {theme::font_bold, on ? theme::crust : theme::text});
                 net_hits.push_back({DashHit{x, ty, tw, th}, -1 - k});
+                drew(std::string(on ? "tab*:" : "tab:") + names[k]);
             }
         }
         if (T < 0.5 + 0.04 * 16) surf.another_frame();
@@ -1463,6 +1482,7 @@ int main(int argc, char** argv) {
             draw::text_vcenter(cr, sx + 22, ecy, pages[k].second ? pages[k].second : icon::cog, {theme::font_big, on ? theme::crust : theme::subtext});
             draw::text_vcenter(cr, sx + 50, ecy, pages[k].first, {on ? theme::font_bold : theme::font, on ? theme::crust : theme::text, (int)sw - 64});
             side_hits.push_back({DashHit{sx + 10, ey, sw - 20, eh}, (int)k});
+            drew(std::string(on ? "page*:" : "page:") + pages[k].first);
         }
     };
 
@@ -1478,6 +1498,19 @@ int main(int argc, char** argv) {
     };
 
     surf.on_draw = [&](cairo_t* cr, int sw, int sh) {
+        struct FlushLog {
+            ~FlushLog() {
+                if (!g_drawlog) return;
+                const std::string tmp = std::string(g_drawlog) + ".part";
+                if (FILE* f = fopen(tmp.c_str(), "w")) {
+                    for (auto& s : g_drawn) fprintf(f, "%s\n", s.c_str());
+                    fclose(f);
+                    rename(tmp.c_str(), g_drawlog);
+                }
+                g_drawn.clear();
+            }
+        } flush_log;
+        drew("mode:" + std::string(mode_info(p.mode).flag));
         static bool first = true;
         if (first) mark("first draw starts");
         layout(sw, sh);
@@ -1550,6 +1583,7 @@ int main(int argc, char** argv) {
                 draw::text_vcenter(cr, L.x + L.w - 64, icy, icon::left, {theme::font_big, theme::subtext});
                 draw::text_vcenter(cr, L.x + L.w - 34, icy, icon::right, {theme::font_big, theme::subtext});
             }
+            drew("title:" + title);
             draw::text_vcenter(cr, L.x + 18, icy, title_icon, {theme::font_big, theme::lavender});
             draw::text_vcenter(cr, L.x + 46, icy, title, {theme::font_bold, theme::text});
         }
@@ -1622,6 +1656,7 @@ int main(int argc, char** argv) {
             const int   h   = rh(i);
             if (h == 0 && tcol[i] < 0) continue; // a Settings page's own header (its name is the title line). Not a tile: the 2nd and 3rd
                                                  // tiles of a line take no height of their own, and must still be drawn
+            drew((it.kind == Kind::Tile ? "tile:" : it.kind == Kind::Header ? "header:" : "row:") + it.title + (it.subtitle.empty() ? "" : " | " + it.subtitle));
             const double cy = y + h / 2.0;
             if (it.kind == Kind::Player) {
                 draw_player(cr, it, i, y);

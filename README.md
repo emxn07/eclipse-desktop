@@ -237,6 +237,7 @@ shell/tests/tray-test.sh shell/build     # needs python-dbus and python-gobject
 shell/tests/theme-test.sh shell/build
 shell/tests/bar-test.sh shell/build
 shell/tests/bar-look-test.sh shell/build     # pills, media card buttons, focus; own D-Bus session
+shell/tests/panels-test.sh shell/build       # what the main panels draw (ECLIPSE_DRAWLOG); own D-Bus session
 shell/tests/open-test.sh shell/build
 shell/tests/privacy-test.sh shell/build
 shell/tests/notify-test.sh shell/build

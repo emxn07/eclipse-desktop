@@ -530,9 +530,9 @@ bench/bench.py startup eclipsed -- eclipsed      # with eclipsed stopped
 
 ## Roadmap
 
-0.3.0 (2026-11-28) brought Serpantinum's look: what of it is done and what is left is in
-`docs/SERPANTINUM.md` (resize and a gallery for desktop widgets, more widget faces, lyrics, the
-notification history as cards). The rest, in rough order of value:
+0.3.0 brought Serpantinum's look and 0.4.0 (both 2026-11-28) its panels, side bar, widget faces
+and transitions: what of it is done and what is left is in `docs/SERPANTINUM.md` (a gallery for
+desktop widgets, more widget faces, lyrics). The rest, in rough order of value:
 
 1. ~~**Settings for everything.**~~ Done after 0.2.0: weather, calendars, notification
    rules and position, lock screen, a bar and widgets per screen, your own widgets, the order

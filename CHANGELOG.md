@@ -6,6 +6,17 @@ and versions follow [semantic versioning](https://semver.org/). Every number und
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-11-28
+
+Richer panels and more movement, still nothing running at rest: the sound and brightness panels
+as dials, battery, system and weather panels as cards; a side bar (`bar_position = left` /
+`right`); desktop widgets that resize, a usage graph and a battery widget; a gradient clock, a
+music card tinted by its album art, a countdown on notifications; a login animation and an
+unlock transition; hot edges and corners; more workspace styles and wallpaper transitions;
+right-click menus for the dock, and adding apps to it from the launcher. The memory leak check
+passes again (the desktop clock's big digits are drawn as outlines), and `bar-test.sh` runs on a
+fixed screen. First published on GitHub.
+
 ### Added
 
 - **Unlocking has a transition too**: when the password is right, the lock screen dissolves into

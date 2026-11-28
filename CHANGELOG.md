@@ -244,6 +244,13 @@ and versions follow [semantic versioning](https://semver.org/). Every number und
 
 ### Fixed
 
+- The control centre showed only the first tile of each line (Wi-Fi, Stay awake, Screenshot):
+  the Settings window's change to skip rows of no height also skipped the 2nd and 3rd tiles of
+  a line, which take none of their own. Broken from the Settings window until this fix, the same day.
+- The control centre's weather tile and the weather panel said "not fetched yet" / "No weather
+  yet" since the weather cache gained the hourly forecast: they compared the cache's label in
+  the old format. It is now spelt out in one place, `weather::cache_key()`.
+
 - The music card's disc turned in jumps (once a second) with a player that doesn't say how
   long the song is (seen with Spotify): it only kept animating when it knew the length. It now
   turns smoothly whenever something plays (checked with a stand-in player sending no length:

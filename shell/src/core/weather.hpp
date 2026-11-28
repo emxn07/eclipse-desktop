@@ -37,6 +37,9 @@ struct Report {
 };
 
 std::string dir();          // ~/.cache/eclipse/weather
+// What the cache was fetched for (the place, the units, the format), kept in dir()/key: a cache
+// for anything else is stale. The one place it is spelt out: eclipsed writes it, the panels check it.
+std::string cache_key();
 Report      read(bool hourly = false); // what was last fetched; ok = false if nothing yet. hourly: the
                                        // hour by hour forecast too (the dashboard; the bar doesn't keep it)
 const char* icon(int code, bool day);

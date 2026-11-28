@@ -42,7 +42,7 @@ bool coords(const std::string& s, double& lat, double& lon) {
 } // namespace
 
 std::string Forecast::key() const {
-    return util::trim(config().weather_location) + "|" + config().weather_units + "|2"; // 2: with hourly, wind, humidity
+    return weather::cache_key();
 }
 
 void Forecast::configure(bool wanted) {

@@ -1620,7 +1620,8 @@ int main(int argc, char** argv) {
             if (paged() && i > scroll && rows[i].page) break; // the next page has its own place in the sidebar
             const Item& it  = rows[i];
             const int   h   = rh(i);
-            if (h == 0) continue;
+            if (h == 0 && tcol[i] < 0) continue; // a Settings page's own header (its name is the title line). Not a tile: the 2nd and 3rd
+                                                 // tiles of a line take no height of their own, and must still be drawn
             const double cy = y + h / 2.0;
             if (it.kind == Kind::Player) {
                 draw_player(cr, it, i, y);

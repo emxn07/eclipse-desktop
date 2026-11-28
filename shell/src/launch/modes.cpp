@@ -1190,7 +1190,7 @@ std::vector<Item> weather_items() {
     std::vector<Item> items;
     const auto        w = weather::read();
     const auto        k = util::read_file(weather::dir() + "/key").value_or("");
-    if (!w.ok || k != util::trim(config().weather_location) + "|" + config().weather_units) {
+    if (!w.ok || k != weather::cache_key()) {
         items.push_back(info(config().weather_location.empty() ? "Where are you?" : "No weather yet",
                              config().weather_location.empty() ? "Set weather_location = your town in ~/.config/eclipse/eclipse.conf"
                                                                : "Put the weather widget on the bar; it fetches every 30 minutes",
@@ -2286,7 +2286,7 @@ std::vector<Item> control_items(Panel& p) {
     {
         const auto w   = weather::read();
         const auto key = util::read_file(weather::dir() + "/key").value_or("");
-        Item       t   = w.ok && key == util::trim(c.weather_location) + "|" + c.weather_units
+        Item       t   = w.ok && key == weather::cache_key()
                              ? tile(std::to_string(w.temp) + w.unit, weather::describe(w.code), weather::icon(w.code, w.day), theme::yellow, true)
                              : tile("Weather", c.weather_location.empty() ? "set a town" : "not fetched yet", weather::icon(3, true), theme::yellow, false);
         t.run = [&p] { p.switch_to(Mode::Weather); return true; };

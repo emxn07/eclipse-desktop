@@ -1,5 +1,7 @@
 #include "weather.hpp"
 
+#include "config.hpp"
+
 #include <sys/stat.h>
 
 #include <cmath>
@@ -10,6 +12,10 @@
 namespace weather {
 
 std::string dir() { return util::env_or("XDG_CACHE_HOME", util::home() + "/.cache") + "/eclipse/weather"; }
+
+std::string cache_key() {
+    return util::trim(config().weather_location) + "|" + config().weather_units + "|2"; // 2: with hourly, wind, humidity
+}
 
 Report read(bool hourly) {
     Report r;

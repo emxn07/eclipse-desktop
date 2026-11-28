@@ -58,9 +58,11 @@ struct Item {
     bool                  after_close = false; // run `run` only once our panel is gone (focusing a window: Hyprland
                                                // gives focus back to the old window when an exclusive panel closes)
     std::string           cover;           // Cover rows: the picture (a local file once fetched)
-    std::string           note;            // Cover rows: a third, smaller line
+    std::string           note;            // Cover rows: a third, smaller line (a notification card: when)
+    std::string           group;           // a notification card: its app (they are grouped by it)
     bool faded = false;                   // Info: drawn dim (a menu entry that is switched off)
     bool page  = false;                   // Header: starts a page of Settings (its sidebar entry, with `icon`)
+    bool notecard = false;                // a past notification, drawn as a card (the notification history)
     bool compact = false;                 // Tile: just its icon, in a short square (the desktop menu's top row)
     bool card  = false;                   // a network or device: a card round the Wi-Fi / Bluetooth popup's core (current: connected)
     std::vector<float> graph;             // Graph: the last readings, oldest first, 0..1

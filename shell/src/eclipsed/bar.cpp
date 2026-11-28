@@ -3,6 +3,7 @@
 #include <linux/input-event-codes.h>
 
 #include <algorithm>
+#include <map>
 #include <cmath>
 #include <cstdio>
 #include <ctime>
@@ -114,6 +115,7 @@ std::string battery_icon(const SysInfo::Battery& b) {
 } // namespace
 
 Bar::Bar(Client& c, Output* o, BarState& st) : m_client(c), m_output(o), m_state(st) {
+    m_born = mono();
     LayerSurface::Config cfg;
     cfg.layer        = ZWLR_LAYER_SHELL_V1_LAYER_TOP;
     const auto g     = bar_geometry();
@@ -1005,6 +1007,39 @@ void Bar::draw(cairo_t* cr, int w, int h) {
         if (p.w > 0) x += p.w + gap_after(left, i);
     }
 
+    // A new bar's widgets rise into place one after another, left to right (Serpantinum's start:
+    // 15 px up over 0.65 s, out-quint; fading in over 0.45 s; each 50 ms after the one before,
+    // from 0.1 s). Only then: after that, no groups and no extra frames.
+    std::map<const Piece*, int> order; // which widget a piece belongs to, counted left to right
+    {
+        int n = -1;
+        for (auto* v : {&left, &center, &right})
+            for (size_t i = 0; i < v->size(); i++)
+                order[&(*v)[i]] = (i > 0 && same_widget((*v)[i - 1], (*v)[i])) ? n : ++n;
+    }
+    const double since = mono() - m_born;
+    const bool   intro = since < 0.1 + 0.05 * (int)order.size() + 0.65;
+    if (intro) m_surface->another_frame();
+    auto rise = [&](const Piece* p, double& alpha) { // how far this widget has come: its drop now, and how faded
+        const double t0 = since - 0.1 - 0.05 * order[p];
+        alpha           = std::clamp(t0 / 0.45, 0.0, 1.0);
+        alpha           = 1 - std::pow(1 - alpha, 3);
+        return 15 * (1 - (1 - std::pow(1 - std::clamp(t0 / 0.65, 0.0, 1.0), 5)));
+    };
+    auto begin_rise = [&](const Piece* p) {
+        if (!intro) return 1.0;
+        double a;
+        const double dy = rise(p, a);
+        cairo_push_group(cr);
+        cairo_translate(cr, 0, dy);
+        return a;
+    };
+    auto end_rise = [&](double a) {
+        if (!intro) return;
+        cairo_pop_group_to_source(cr);
+        cairo_paint_with_alpha(cr, a);
+    };
+
     if (islands) // a pill behind each widget, drawn first
         for (auto* v : {&left, &center, &right})
             for (size_t i = 0; i < v->size(); i++) {
@@ -1012,21 +1047,33 @@ void Bar::draw(cairo_t* cr, int w, int h) {
                 size_t j = i; // the last piece of this widget
                 while (j + 1 < v->size() && same_widget((*v)[j], (*v)[j + 1])) j++;
                 const double x0 = (*v)[i].x - ISLAND_PAD, x1 = (*v)[j].x + (*v)[j].w + ISLAND_PAD, ph = h - 4;
+                const double a  = begin_rise(&(*v)[i]);
                 draw::fill_rounded(cr, x0, 2, x1 - x0, ph, ph / 2, theme::panel());
                 draw::rounded_rect(cr, x0 + 0.5, 2.5, x1 - x0 - 1, ph - 1, ph / 2);
                 draw::color(cr, theme::fade(theme::surface0, 0.9));
                 cairo_set_line_width(cr, 1);
                 cairo_stroke(cr);
+                end_rise(a);
                 i = j;
             }
     m_pieces.clear();
     for (auto* v : {&left, &center, &right})
         for (auto& p : *v)
             if (p.w > 0) {
+                const double a = begin_rise(&p);
                 paint(cr, p, cy);
+                end_rise(a);
                 m_pieces.push_back(p);
             }
-    if (cfg.bar_workspaces == "pills") pill_highlight(cr, cy);
+    if (cfg.bar_workspaces == "pills") { // (rising with its workspaces at the start)
+        const Piece* ws = nullptr;
+        for (auto* v : {&left, &center, &right})
+            for (auto& p : *v)
+                if (p.hit == Hit::Workspace && p.ws_active) ws = &p;
+        const double a = ws ? begin_rise(ws) : 1.0;
+        pill_highlight(cr, cy);
+        if (ws) end_rise(a);
+    }
 
     if (m_drag) { // rearranging: where it would go
         struct W { std::string name; double x0, x1; };

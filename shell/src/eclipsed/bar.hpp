@@ -144,4 +144,5 @@ class Bar {
     int                           m_drop_index = -1;
     std::string                   m_drop_before, m_drop_after; // the shown widgets it lands between (some may be hidden just now)
     void                          drop();
+    double                        m_born = 0; // when this bar was made: its widgets rise in one after another (Serpantinum's start)
 };

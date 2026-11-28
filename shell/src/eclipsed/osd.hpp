@@ -24,6 +24,7 @@ class Osd {
     std::unique_ptr<LayerSurface> m_surface, m_dead;
     const char*                   m_icon    = "";
     int                           m_percent = 0;
+    double                        m_shown = -1, m_from = 0, m_since = 0; // the bar glides to m_percent (from m_from, since then)
     bool                          m_dimmed  = false;
     std::string                   m_text;   // set: show this instead of the level
 };

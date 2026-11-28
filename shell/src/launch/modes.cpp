@@ -600,10 +600,22 @@ std::vector<Item> notification_items(Panel& p) {
         std::string app = unescape(col[1]), summary = unescape(col[2]), body = unescape(col[3]);
         std::string flat = body;
         std::replace(flat.begin(), flat.end(), '\n', ' ');
-        notes.push_back(command(summary.empty() ? app : summary,
-                                (app.empty() ? "" : app + " · ") + when + (flat.empty() ? "" : " · " + flat), icon::bell,
-                                theme::peach,
-                                "printf '%s' " + shell_quote(summary + (body.empty() ? "" : "\n" + body)) + " | wl-copy"));
+        Item n = command(summary.empty() ? app : summary, flat, icon::bell, theme::lavender,
+                         "printf '%s' " + shell_quote(summary + (body.empty() ? "" : "\n" + body)) + " | wl-copy");
+        n.notecard = true;
+        n.note     = when;
+        n.app_icon = lower(app); // the app's icon from the icon theme, by its name (Firefox -> firefox)
+        std::replace(n.app_icon.begin(), n.app_icon.end(), ' ', '-');
+        n.subtitle = flat;
+        n.title    = summary.empty() ? app : summary;
+        n.tile_cols = 0;
+        n.remove = [&p, stamp = col[0], summary] { // Delete, or the card's ×: just this one
+            hand_to_eclipsed({"notifications-forget", stamp, summary});
+            usleep(80000); // let eclipsed write the history again before it is read back
+            p.rebuild();
+        };
+        n.group = app.empty() ? "Other" : app;
+        notes.push_back(std::move(n));
         if (!app.empty() && config().notify_rule(app) != "silent")
             notes.back().run_ctrl = [&p, app] { // no more popups from this app; still kept here
                 config_set("notify_app." + app, "silent");
@@ -621,8 +633,18 @@ std::vector<Item> notification_items(Panel& p) {
             p.rebuild();
             return true;
         }));
-        items.push_back(header("Recent · click to copy · Ctrl+Enter silences that app"));
-        items.insert(items.end(), notes.begin(), notes.end());
+        // grouped by app (after Serpantinum's notification box), the apps in the order of their newest
+        std::vector<std::string> apps;
+        for (auto& n : notes)
+            if (std::find(apps.begin(), apps.end(), n.group) == apps.end()) apps.push_back(n.group);
+        for (auto& a : apps) {
+            int count = 0;
+            for (auto& n : notes) count += n.group == a;
+            items.push_back(header(a + (count > 1 ? "  ·  " + std::to_string(count) : "")));
+            for (auto& n : notes)
+                if (n.group == a) items.push_back(n);
+        }
+        items.push_back(info("Click: copy  ·  Delete or ×: remove  ·  Ctrl+Enter: no more popups from that app", "", nullptr, theme::overlay0));
     }
     // Apps with rules of their own (notify_app.NAME in eclipse.conf)
     bool first = true;

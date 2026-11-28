@@ -123,5 +123,13 @@ check "Bluetooth: its tab shown, and the core" 'has "tab*:Bluetooth" && grep -q 
 panel --media
 check "media: the music card shows the song" 'grep -q "Test Song" "$work/shown.txt"'
 
+# the notification history: cards grouped by app (two from Chat, one from Mail)
+mkdir -p "$work/data/eclipse"; now=$(date +%s)
+printf '%s\tChat\tSam\tsee you at 2\n%s\tChat\tAlex\tsent a photo\n%s\tMail\tInvoice\tyour invoice is ready\n' \
+    $((now - 60)) $((now - 120)) $((now - 600)) > "$work/data/eclipse/notifications"
+panel --notifications
+check "notifications: grouped by app, a card each ($(grep -c '^row:' "$work/shown.txt") rows)" \
+      'has "header:Chat  ·  2" && has "header:Mail" && has "row:Sam | see you at 2" && has "row:Invoice | your invoice is ready"'
+
 [ "$fails" -eq 0 ] && echo "all passed" || echo "$fails failed"
 exit "$fails"

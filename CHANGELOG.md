@@ -6,6 +6,22 @@ and versions follow [semantic versioning](https://semver.org/). Every number und
 
 ## [Unreleased]
 
+### Added
+
+- **The notification history as cards** (after Serpantinum's notification box): grouped by app
+  under its name and count, each one a card like the popups: the app's icon (from the icon theme,
+  by its name) in a raised box, the title, when, the message on up to two lines; a × on the
+  card under the pointer (or Delete) takes just that one away (`notifications-forget`, new in
+  eclipsed). Click still copies it, Ctrl+Enter still silences its app.
+- **The bar rises in when it starts** (Serpantinum's start): each widget comes up 15 px and fades
+  in, 50 ms after the one before (0.65 s, out-quint). About a second of frames, once.
+
+### Changed
+
+- **The volume and brightness popup in Serpantinum's shape** (`popouts/Osd.qml`): 296 x 58,
+  rounded corners rather than a pill, the icon and the number each in a 58 wide cell, an 18 high
+  bar between them that glides to a new level (0.12 s) instead of jumping.
+
 ## [0.3.0] - 2026-11-28
 
 Serpantinum's look, in Eclipse's code: its bar faces (pill workspaces, the material clock, the

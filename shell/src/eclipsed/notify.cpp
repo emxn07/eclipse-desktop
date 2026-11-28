@@ -418,6 +418,14 @@ void Notifier::clear_history() {
     changed();
 }
 
+void Notifier::forget(long when, const std::string& summary) {
+    auto it = std::find_if(m_history.begin(), m_history.end(), [&](const Past& p) { return p.when == when && p.summary == summary; });
+    if (it == m_history.end()) return;
+    m_history.erase(it);
+    save_history();
+    changed();
+}
+
 void Notifier::dismiss_all() {
     std::vector<uint32_t> ids;
     for (auto& n : m_notes) ids.push_back(n.id);

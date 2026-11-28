@@ -506,6 +506,7 @@ int main(int argc, char** argv) {
     auto rh = [&](int i) {
         if (rows[i].page && paged()) return 0; // its name is the window's title line instead
         if (p.mode == Mode::Settings && set_side() > 0 && rows[i].kind != Kind::Header) return 58; // a card: the title over what it does
+        if (rows[i].notecard) return rows[i].subtitle.empty() ? 66 : 84; // a notification card
         if (rows[i].kind != Kind::Tile) return row_h(rows[i]);
         return tcol[i] == 0 ? (rows[i].compact ? 48 : rows[i].subtitle.empty() ? TILE_SMALL_H : TILE_H) : 0;
     };
@@ -1769,6 +1770,55 @@ int main(int argc, char** argv) {
                 y += h;
                 continue;
             }
+            if (it.notecard) { // a past notification as a card, like the popups: the app's icon in a raised box,
+                               // the title and when, the message under it; the × to take it away
+                const double cx = L.x + 8, cw = L.w - 16, cyy = y + 3, ch = h - 6;
+                draw::fill_rounded(cr, cx, cyy + 1.5, cw, ch, 14, theme::Color{0, 0, 0, 0.12});
+                draw::fill_rounded(cr, cx, cyy, cw, ch, 14, sel ? theme::surface0 : theme::fade(theme::surface0, 0.55));
+                const double bx = cx + 12, by = std::round(cyy + (ch - 40) / 2);
+                draw::fill_rounded(cr, bx, by + 1.5, 40, 40, 10, theme::Color{0, 0, 0, 0.12});
+                draw::fill_rounded(cr, bx, by, 40, 40, 10, theme::surface1);
+                cairo_surface_t* pic = it.app_icon.empty() ? nullptr : icons.get(it.app_icon);
+                if (pic) {
+                    cairo_save(cr);
+                    cairo_translate(cr, bx + 6, by + 6);
+                    cairo_scale(cr, 28.0 / icons.px(), 28.0 / icons.px());
+                    cairo_set_source_surface(cr, pic, 0, 0);
+                    cairo_paint(cr);
+                    cairo_restore(cr);
+                } else {
+                    int gw, gh;
+                    draw::measure(icon::bell, {theme::font_big}, gw, gh);
+                    draw::text_vcenter(cr, bx + (40 - gw) / 2.0, by + 20, icon::bell, {theme::font_big, theme::lavender});
+                }
+                const double tx = bx + 40 + 12, right = sel ? 44 : 16;
+                int ww, wh;
+                draw::TextOpts wo{theme::font, theme::overlay0};
+                wo.px = 11;
+                draw::measure(it.note, wo, ww, wh);
+                const int tw = (int)(cx + cw - right - tx - ww - 10);
+                draw::TextOpts to{theme::font_bold, theme::text, tw};
+                to.px = 13;
+                const double ty = it.subtitle.empty() ? cyy + ch / 2 - 9 : cyy + 12;
+                draw::text(cr, tx, ty, it.title, to);
+                draw::text(cr, cx + cw - right - ww, ty + 2, it.note, wo);
+                if (!it.subtitle.empty()) {
+                    draw::TextOpts bo{theme::font, theme::subtext, (int)(cx + cw - 16 - tx), 2};
+                    bo.px = 12;
+                    draw::text(cr, tx, ty + 20, it.subtitle, bo);
+                }
+                if (sel) { // the ×
+                    cairo_new_path(cr);
+                    cairo_arc(cr, cx + cw - 22, cyy + 20, 11, 0, 2 * M_PI);
+                    draw::color(cr, theme::surface1);
+                    cairo_fill(cr);
+                    int gw, gh;
+                    draw::measure("\U000F0156", {theme::font}, gw, gh);
+                    draw::text_vcenter(cr, cx + cw - 22 - gw / 2.0, cyy + 20, "\U000F0156", {theme::font, theme::text});
+                }
+                y += h;
+                continue;
+            }
             double x = L.x + 20;
             if (p.mode == Mode::Apps || p.mode == Mode::Windows) { // the app's own icon, or a plain glyph when it has none
                 cairo_surface_t* pic = it.app_icon.empty() ? nullptr : icons.get(it.app_icon);
@@ -2143,6 +2193,12 @@ int main(int argc, char** argv) {
         }
         int i = grid() ? tile_at(x, y) : row_at(x, y);
         if (i < 0 || !rows[i].selectable()) return;
+        if (rows[i].notecard && rows[i].remove && x >= L.x + L.w - 46) { // the card's ×
+            rows[i].remove();
+            after_change();
+            full_redraw();
+            return;
+        }
         selected = i;
         if (rows[i].kind == Kind::Slider) { // click anywhere on the row and drag
             dragging       = i;

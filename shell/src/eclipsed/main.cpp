@@ -873,6 +873,10 @@ int main(int argc, char** argv) {
             say("Couldn't connect to " + w[1], "It isn't in range any more.");
             return "error not in range";
         }
+        if (w[0] == "notifications-forget" && w.size() >= 3) { // the history panel's ×: when, title
+            notifier.forget(std::atol(w[1].c_str()), w[2]);
+            return "ok";
+        }
         if ((w[0] == "bluetooth-connect" || w[0] == "bluetooth-disconnect") && w.size() >= 2) {
             const bool        connect = w[0] == "bluetooth-connect";
             const std::string name    = w.size() > 2 ? w[2] : "the device";

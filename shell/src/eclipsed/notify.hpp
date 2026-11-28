@@ -38,6 +38,7 @@ class Notifier {
     int  unread() const { return m_unread; }
     void mark_read();              // the history was opened
     void clear_history();
+    void forget(long when, const std::string& summary); // one from the history (the panel's ×)
     // Show a notification from eclipsed itself (timeout_ms 0: stays until clicked)
     void post(const std::string& app, const std::string& summary, const std::string& body, int timeout_ms);
     // Into the history too (the shell's own popups otherwise aren't): calendar reminders

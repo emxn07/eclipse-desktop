@@ -79,13 +79,26 @@ void measure(const std::string& s, const TextOpts& o, int& w, int& h) {
     g_object_unref(l);
 }
 
+// Big text (a clock's digits) is filled as outlines rather than drawn from glyph images: at this
+// size each image is 20-30 KB, and cairo keeps them in a global cache of up to 512 pages of glyphs,
+// so a fresh font after every theme change or reload left another set behind (the soak test's
+// growth, 2026-11-28). Outlines look the same this big and cost a fraction of that.
+static void show(cairo_t* cr, PangoLayout* l, int h, const TextOpts& o) {
+    if (h >= 56 && !o.markup) {
+        pango_cairo_layout_path(cr, l);
+        cairo_fill(cr);
+    } else {
+        pango_cairo_show_layout(cr, l);
+    }
+}
+
 int text(cairo_t* cr, double x, double y, const std::string& s, const TextOpts& o) {
     PangoLayout* l = layout_for(cr, s, o);
     int          w, h;
     pango_layout_get_pixel_size(l, &w, &h);
     color(cr, o.color);
     cairo_move_to(cr, x, y);
-    pango_cairo_show_layout(cr, l);
+    show(cr, l, h, o);
     g_object_unref(l);
     return w;
 }
@@ -96,7 +109,7 @@ int text_vcenter(cairo_t* cr, double x, double cy, const std::string& s, const T
     pango_layout_get_pixel_size(l, &w, &h);
     color(cr, o.color);
     cairo_move_to(cr, x, std::round(cy - h / 2.0));
-    pango_cairo_show_layout(cr, l);
+    show(cr, l, h, o);
     g_object_unref(l);
     return w;
 }

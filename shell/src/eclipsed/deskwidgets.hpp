@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "status.hpp"
+#include "sysinfo.hpp"
 #include "timer.hpp"
 #include "weather.hpp"
 #include "surface.hpp"
@@ -92,9 +93,31 @@ class DeskUsage {
 
   private:
     void draw(cairo_t* cr, int w, int h);
+    void draw_graph(cairo_t* cr, int w, int h); // desk_usage_style = graph
     Output*                       m_output;
     std::unique_ptr<LayerSurface> m_surface;
     int                           m_pct[3] = {-1, -1, -1}; // processor, memory, disk
+    // the graph: the last readings of the processor and memory (a reading every 2 or 10 s),
+    // oldest first; a byte each, so the history costs 120 bytes
+    static constexpr int          HISTORY = 60;
+    uint8_t                       m_hist[2][HISTORY] = {};
+    int                           m_count = 0; // readings so far, up to HISTORY
+};
+
+// The battery on a card (eclipse.conf: desk_battery): a big battery filling up to the charge, in
+// green while charging, red when low; the charge large beside it and the time left under that.
+// Redrawn only when UPower says something changed.
+class DeskBattery {
+  public:
+    DeskBattery(Client& c, Output* o);
+    Output* output() const { return m_output; }
+    void    update(const SysInfo::Battery& b);
+
+  private:
+    void draw(cairo_t* cr, int w, int h);
+    Output*                       m_output;
+    std::unique_ptr<LayerSurface> m_surface;
+    SysInfo::Battery              m_bat;
 };
 
 // The weather now (eclipse.conf: desk_weather), after Serpantinum's compact weather face: the

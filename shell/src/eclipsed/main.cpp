@@ -242,6 +242,7 @@ int main(int argc, char** argv) {
     std::vector<std::unique_ptr<DeskCalendar>> calendars;
     std::vector<std::unique_ptr<DeskAnalog>>   analogs;
     std::vector<std::unique_ptr<DeskWeather>>  weather_cards;
+    std::vector<std::unique_ptr<DeskBattery>>  battery_cards;
     std::vector<std::unique_ptr<DeskUsage>>    usages;
     std::vector<std::unique_ptr<DeskTimer>>    timer_cards;
     std::vector<std::unique_ptr<Dock>>         docks;
@@ -333,6 +334,10 @@ int main(int argc, char** argv) {
             weather_cards.back()->update(state.weather);
         }
         if (config().desk_timer == "on") timer_cards.push_back(std::make_unique<DeskTimer>(client, o, timer));
+        if (config().desk_battery == "on") {
+            battery_cards.push_back(std::make_unique<DeskBattery>(client, o));
+            battery_cards.back()->update(state.bat);
+        }
         if (config().dock != "off") {
             docks.push_back(std::make_unique<Dock>(client, o, hypr));
             docks.back()->autohide_soon = state.autohide_soon;
@@ -434,6 +439,7 @@ int main(int argc, char** argv) {
         calendars.clear();
         analogs.clear();
         weather_cards.clear();
+        battery_cards.clear();
         usages.clear();
         timer_cards.clear();
         docks.clear();
@@ -454,6 +460,7 @@ int main(int argc, char** argv) {
         std::erase_if(calendars, [o](auto& c) { return c->output() == o; });
         std::erase_if(analogs, [o](auto& c) { return c->output() == o; });
         std::erase_if(weather_cards, [o](auto& c) { return c->output() == o; });
+        std::erase_if(battery_cards, [o](auto& c) { return c->output() == o; });
         std::erase_if(usages, [o](auto& c) { return c->output() == o; });
         std::erase_if(timer_cards, [o](auto& c) { return c->output() == o; });
         std::erase_if(docks, [o](auto& d) { return d->output() == o; });
@@ -716,6 +723,7 @@ int main(int argc, char** argv) {
         }
         bool changed = !(bat == state.bat);
         state.bat    = bat;
+        for (auto& c : battery_cards) c->update(bat);
         return changed;
     };
     // D-Bus told us something moved: fetch just those readings again.
@@ -821,7 +829,8 @@ int main(int argc, char** argv) {
             moved("desk_analog_position", now.desk_analog_position, old.desk_analog_position) || now.desk_usage != old.desk_usage ||
             moved("desk_usage_position", now.desk_usage_position, old.desk_usage_position) || now.desk_timer != old.desk_timer ||
             moved("desk_timer_position", now.desk_timer_position, old.desk_timer_position) ||
-            now.desk_weather != old.desk_weather || moved("desk_weather_position", now.desk_weather_position, old.desk_weather_position) ||
+            now.desk_weather != old.desk_weather || now.desk_battery != old.desk_battery || now.desk_usage_style != old.desk_usage_style ||
+            moved("desk_battery_position", now.desk_battery_position, old.desk_battery_position) || moved("desk_weather_position", now.desk_weather_position, old.desk_weather_position) ||
             now.desk_scale != old.desk_scale || // (also after a card's corner is dragged: made again at that size)
             now.dock != old.dock || now.dock_apps != old.dock_apps ||
             // a new look: they are drawn in the theme's colours and font

@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <map>
 #include <cmath>
+#include <cstring>
 #include <ctime>
 
 #include "config.hpp"
@@ -71,7 +72,8 @@ std::string position_of(const std::string& key) {
     for (auto& [k, v] : std::initializer_list<std::pair<const char*, const std::string*>>{
              {"desk_media_position", &config().desk_media_position}, {"desk_calendar_position", &config().desk_calendar_position},
              {"desk_analog_position", &config().desk_analog_position}, {"desk_usage_position", &config().desk_usage_position},
-             {"desk_timer_position", &config().desk_timer_position}, {"desk_weather_position", &config().desk_weather_position}})
+             {"desk_timer_position", &config().desk_timer_position}, {"desk_weather_position", &config().desk_weather_position},
+             {"desk_battery_position", &config().desk_battery_position}})
         if (key == k) return *v;
     return "";
 }
@@ -517,12 +519,100 @@ DeskUsage::DeskUsage(Client& c, Output* o) : m_output(o) {
 
 void DeskUsage::update(int cpu, double mem_used, double mem_total) {
     const int now[3] = {std::clamp(cpu, 0, 100), mem_total > 0 ? (int)std::lround(100 * mem_used / mem_total) : 0, disk_percent()};
-    if (std::equal(now, now + 3, m_pct)) return;
+    if (config().desk_usage_style == "graph") { // every reading moves the graph along
+        for (int k = 0; k < 2; k++) {
+            std::memmove(m_hist[k], m_hist[k] + 1, HISTORY - 1);
+            m_hist[k][HISTORY - 1] = (uint8_t)std::clamp(now[k], 0, 100);
+        }
+        m_count = std::min(m_count + 1, HISTORY);
+    } else if (std::equal(now, now + 3, m_pct)) {
+        return;
+    }
     std::copy(now, now + 3, m_pct);
     m_surface->request_redraw();
 }
 
+// desk_usage_style = graph: the processor and the memory over the last readings, two soft curves
+// filled down to the floor, the newest at the right; what they are now in the line above them
+void DeskUsage::draw_graph(cairo_t* cr, int w, int h) {
+    card(cr, w, h);
+    const theme::Color colours[2] = {theme::peach, theme::mauve};
+    static const char* names[2] = {"CPU", "Memory"};
+    const double px = 16, pw = w - 32, top = 42, bottom = h - 16, ph = bottom - top;
+    // the heading: a dot, the name and the level, for each; the disk at the right
+    double x = px;
+    for (int k = 0; k < 2; k++) {
+        cairo_new_path(cr);
+        cairo_arc(cr, x + 4, 22, 4, 0, 2 * M_PI);
+        draw::color(cr, colours[k]);
+        cairo_fill(cr);
+        x += 13;
+        x += draw::text_vcenter(cr, x, 22, names[k], {theme::font, theme::subtext}) + 6;
+        x += draw::text_vcenter(cr, x, 22, m_pct[k] < 0 ? "–" : std::to_string(m_pct[k]) + "%", {theme::font_bold, theme::text}) + 16;
+    }
+    if (m_pct[2] >= 0) {
+        const std::string d = "Disk " + std::to_string(m_pct[2]) + "%";
+        int dw, dh;
+        draw::measure(d, {theme::font, theme::overlay0}, dw, dh);
+        draw::text_vcenter(cr, w - px - dw, 22, d, {theme::font, theme::overlay0});
+    }
+    for (int g = 1; g <= 3; g++) { // faint lines at a quarter, half and three quarters
+        const double y = std::round(bottom - ph * g / 4.0) + 0.5;
+        cairo_move_to(cr, px, y);
+        cairo_line_to(cr, px + pw, y);
+    }
+    draw::color(cr, theme::fade(theme::surface1, 0.55));
+    cairo_set_line_width(cr, 1);
+    cairo_stroke(cr);
+    if (m_count < 2) return;
+    const double dx = pw / (HISTORY - 1);
+    for (int k = 1; k >= 0; k--) { // memory behind, the processor in front
+        auto pt = [&](int i, double& qx, double& qy) {
+            qx = px + pw - (m_count - 1 - i) * dx;
+            qy = bottom - ph * m_hist[k][HISTORY - m_count + i] / 100.0;
+        };
+        auto curve = [&] { // through every reading, each bend eased (the control points level with its ends)
+            double x0, y0;
+            pt(0, x0, y0);
+            cairo_move_to(cr, x0, y0);
+            for (int i = 1; i < m_count; i++) {
+                double x1, y1;
+                pt(i, x1, y1);
+                const double mx = (x0 + x1) / 2;
+                cairo_curve_to(cr, mx, y0, mx, y1, x1, y1);
+                x0 = x1, y0 = y1;
+            }
+        };
+        double first_x, first_y;
+        pt(0, first_x, first_y);
+        cairo_new_path(cr);
+        curve();
+        cairo_line_to(cr, px + pw, bottom);
+        cairo_line_to(cr, first_x, bottom);
+        cairo_close_path(cr);
+        cairo_pattern_t* fill = cairo_pattern_create_linear(0, top, 0, bottom);
+        const theme::Color c  = colours[k];
+        cairo_pattern_add_color_stop_rgba(fill, 0, c.r, c.g, c.b, 0.38);
+        cairo_pattern_add_color_stop_rgba(fill, 1, c.r, c.g, c.b, 0.02);
+        cairo_set_source(cr, fill);
+        cairo_fill(cr);
+        cairo_pattern_destroy(fill);
+        cairo_new_path(cr);
+        curve();
+        draw::color(cr, c);
+        cairo_set_line_width(cr, 2);
+        cairo_set_line_join(cr, CAIRO_LINE_JOIN_ROUND);
+        cairo_stroke(cr);
+        double lx, ly; // the newest reading: a dot
+        pt(m_count - 1, lx, ly);
+        cairo_new_path(cr);
+        cairo_arc(cr, lx, ly, 3.5, 0, 2 * M_PI);
+        cairo_fill(cr);
+    }
+}
+
 void DeskUsage::draw(cairo_t* cr, int w, int h) {
+    if (config().desk_usage_style == "graph") return draw_graph(cr, w, h);
     card(cr, w, h);
     static const char* names[3] = {"Processor", "Memory", "Disk"};
     const theme::Color colours[3] = {theme::peach, theme::mauve, theme::teal};
@@ -688,4 +778,95 @@ void DeskWeather::draw(cairo_t* cr, int w, int h) {
     const double top = (h - th - sh) / 2.0;
     draw::text(cr, half + (half - m - tw) / 2.0, top, temp, to);
     draw::text(cr, half + std::max(0.0, (half - m - sw) / 2.0), top + th, sky, so);
+}
+
+// ------------------------------------------------------------------ battery
+namespace {
+constexpr int BATW = 280, BATH = 112;
+std::string duration(long minutes) {
+    if (minutes <= 0) return "";
+    if (minutes < 60) return std::to_string(minutes) + " min";
+    return std::to_string(minutes / 60) + " h" + (minutes % 60 ? " " + std::to_string(minutes % 60) + " min" : "");
+}
+}
+
+DeskBattery::DeskBattery(Client& c, Output* o) : m_output(o) {
+    LayerSurface::Config cfg;
+    place(cfg, config().desk_battery_position);
+    cfg.width          = (int)std::lround(BATW * scale_of("desk_battery_position"));
+    cfg.height         = (int)std::lround(BATH * scale_of("desk_battery_position"));
+    cfg.ns             = "eclipse-desk-battery";
+    cfg.output         = o;
+    m_surface          = std::make_unique<LayerSurface>(c, cfg);
+    m_surface->on_draw = [this](cairo_t* cr, int, int) {
+        const double k = scale_of("desk_battery_position");
+        cairo_scale(cr, k, k);
+        draw(cr, BATW, BATH);
+    };
+    make_draggable(*m_surface, o, "desk_battery_position", nullptr);
+}
+
+void DeskBattery::update(const SysInfo::Battery& b) {
+    if (b == m_bat) return;
+    m_bat = b;
+    m_surface->request_redraw();
+}
+
+void DeskBattery::draw(cairo_t* cr, int w, int h) {
+    card(cr, w, h);
+    const auto&  b   = m_bat;
+    const double pct = b.ok ? std::clamp(b.percent, 0, 100) / 100.0 : 0;
+    const theme::Color level = !b.ok ? theme::overlay0 : b.charging ? theme::green : b.percent <= 20 ? theme::red : theme::lavender;
+    // the battery: a rounded body with a nub, the charge filling it from the left
+    const double bx = 20, bw = 100, bh = 56, by = (h - bh) / 2.0, r = 12;
+    draw::rounded_rect(cr, bx + 1.5, by + 1.5, bw - 3, bh - 3, r);
+    draw::color(cr, theme::fade(theme::text, 0.55));
+    cairo_set_line_width(cr, 3);
+    cairo_stroke(cr);
+    draw::fill_rounded(cr, bx + bw + 3, by + bh / 2 - 11, 6, 22, 3, theme::fade(theme::text, 0.55));
+    const double ix = bx + 7, iy = by + 7, iw = bw - 14, ih = bh - 14;
+    draw::fill_rounded(cr, ix, iy, iw, ih, r - 6, theme::fade(theme::surface1, 0.6));
+    if (pct > 0) {
+        cairo_save(cr);
+        cairo_rectangle(cr, ix, iy, std::max(2.0 * (r - 6), iw * pct), ih);
+        cairo_clip(cr);
+        cairo_pattern_t* g = cairo_pattern_create_linear(0, iy, 0, iy + ih); // a little light on top
+        cairo_pattern_add_color_stop_rgba(g, 0, std::min(1.0, level.r + 0.08), std::min(1.0, level.g + 0.08), std::min(1.0, level.b + 0.08), 1);
+        cairo_pattern_add_color_stop_rgba(g, 1, level.r * 0.85, level.g * 0.85, level.b * 0.85, 1);
+        draw::rounded_rect(cr, ix, iy, iw, ih, r - 6);
+        cairo_set_source(cr, g);
+        cairo_fill(cr);
+        cairo_pattern_destroy(g);
+        cairo_restore(cr);
+    }
+    if (b.ok && (b.charging || b.plugged)) { // a lightning bolt across it
+        const double cx = bx + bw / 2, cy = by + bh / 2;
+        cairo_new_path(cr);
+        cairo_move_to(cr, cx + 4, cy - 17);
+        cairo_line_to(cr, cx - 9, cy + 3);
+        cairo_line_to(cr, cx - 1, cy + 3);
+        cairo_line_to(cr, cx - 4, cy + 17);
+        cairo_line_to(cr, cx + 9, cy - 3);
+        cairo_line_to(cr, cx + 1, cy - 3);
+        cairo_close_path(cr);
+        draw::color(cr, theme::crust);
+        cairo_set_line_width(cr, 3);
+        cairo_set_line_join(cr, CAIRO_LINE_JOIN_ROUND);
+        cairo_stroke_preserve(cr);
+        draw::color(cr, theme::text);
+        cairo_fill(cr);
+    }
+    // the charge, large, and what it is doing under it
+    const double tx = bx + bw + 24;
+    draw::TextOpts big{theme::font_bold, theme::text};
+    big.px = 34;
+    const std::string v = b.ok ? std::to_string(b.percent) + "%" : "–";
+    int vw, vh;
+    draw::measure(v, big, vw, vh);
+    const double ty = std::round(h / 2.0 - vh + 6);
+    draw::text(cr, tx, ty, v, big);
+    std::string what = !b.ok ? "No battery" : b.charging ? "Charging" : b.plugged ? (b.percent >= 99 ? "Full" : "Plugged in") : "On battery";
+    const std::string t = b.ok ? duration(b.minutes) : "";
+    draw::text(cr, tx, ty + vh + 2, what, {theme::font_bold, level});
+    if (!t.empty()) draw::text(cr, tx, ty + vh + 20, t + (b.charging ? " to full" : " left"), {theme::font, theme::subtext});
 }

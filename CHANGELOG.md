@@ -8,6 +8,12 @@ and versions follow [semantic versioning](https://semver.org/). Every number und
 
 ### Added
 
+- **Two more desktop widget looks**: `desk_usage_style = graph` draws the processor and memory as
+  soft filled curves over the last readings (60 kept, a byte each), the newest at the right; and a
+  **battery widget** (`desk_battery`): a big battery filling up to the charge, green while
+  charging and red when low, a bolt while plugged in, the charge large and the time left under
+  it. Both resize, snap and come off with a right-click like the others; Settings → On the
+  desktop has them.
 - **A side bar** (after Serpantinum's SideBar): `bar_position = left` or `right`, or Settings →
   Bar → Bar position (now top, bottom, left, right). The same widgets one above another — the
   top, middle and bottom being `bar_left`, `bar_center` and `bar_right` — each its icon, with a
@@ -56,6 +62,13 @@ and versions follow [semantic versioning](https://semver.org/). Every number und
 
 ### Fixed
 
+- **The memory leak check passes again.** What grew was cairo's cache of glyph images for the
+  desktop clock's big digits (20-30 KB each): every new minute, theme change or reload made
+  another set, kept in a cache of up to 512 pages of glyphs, so ~2 KB a round in the soak test and
+  megabytes over a day. Text 56 px or taller is now filled as outlines (`draw::text`), which looks
+  the same at that size and caches nothing big: with the clock on, the heap stays flat (5028 ->
+  5030 kB over 300 idle rounds, was 6059 -> 6356) and starts ~1 MB smaller. `soak-test.sh` takes
+  `SOAK_CONF` (extra settings) to test such things.
 - The side drawer (and a hot edge's panel) stayed open when the pointer touched the screen edge
   above or below the panel and then moved away without going over it: only the panel itself
   checked how far the pointer had gone. The screen behind it now checks too.

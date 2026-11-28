@@ -358,6 +358,8 @@ ones:
 | `desk_calendar`, `desk_calendar_position` | `off`, `top-right` | this month |
 | `desk_analog`, `desk_analog_position` | `off`, `right` | an analog clock with a wavy edge |
 | `desk_usage`, `desk_usage_position` | `off`, `bottom-right` | processor, memory and disk as rings |
+| `desk_usage_style` | `rings` | `graph`: processor and memory as curves over time |
+| `desk_battery`, `desk_battery_position` | `off`, `right` | the battery: a big battery filling up, the charge, the time left |
 | `desk_..._position` | | a named place (`top-right`...) or `X,Y`: where you dragged the card to |
 | `desk_timer`, `desk_timer_position` | `off`, `left` | timer, stopwatch and pomodoro, clicked and scrolled on directly |
 | `idle_lock`, `idle_screen_off` | `5`, `5.5` | minutes idle; `0` for never |
@@ -551,14 +553,10 @@ notification history as cards). The rest, in rough order of value:
 
 ## Known issues
 
-- **The leak check fails since 2026-11-27**: over 600 mixed rounds `eclipsed`'s heap grew
-  2.75 MB, steadily (0.73 MB, levelling off, on 2026-11-15). Each kind of event alone is
-  flat; a trace puts all of it in cairo's and pixman's glyph images (shapes of characters,
-  sizes that fit the desktop clock's large digits), not in allocations of Eclipse's own.
-  Mostly the libraries: 0.2.0, which passed on 2026-11-15, fails the same test today (1.5 MB,
-  heap +1.9 MB; `bench/results/2026-11-27-eclipse-0.2.0-soak.txt`) since fontconfig (11-20) and
-  harfbuzz (11-27) were updated. Today's build grew 2.75 MB (heap +2.5 MB), within run-to-run
-  variation of that, but not shown to be equal.
+- ~~The leak check failed from 2026-11-27~~ **fixed 2026-11-28**: the desktop clock's big digits
+  left a new set of cached glyph images (20-30 KB each) with every new minute, theme change and
+  reload. Big text is now drawn as outlines; 600 mixed rounds: +817 kB, heap +98 kB (was +2.75 MB,
+  heap +2.5 MB).
 
 - Many things can only be tried by a person at the computer; run `eclipse-checklist` to go
   through them (about 10 minutes) and keep the answers.

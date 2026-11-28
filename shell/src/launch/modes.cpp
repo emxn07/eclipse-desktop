@@ -1802,14 +1802,17 @@ apps.begin(), apps.end(), [&](const std::string& a, const std::string& b) {
     if (c.desk_analog == "on")
         items.push_back(action("  Where: " + c.desk_analog_position, "Enter moves it", icon::tune, theme::blue,
                                [cycle, places, &c] { return cycle("desk_analog_position", places, c.desk_analog_position); }));
-    items.push_back(toggle("Processor, memory and disk", "As three rings", icon::gauge, c.desk_usage == "on", [&p](bool v) {
+    items.push_back(toggle("Processor, memory and disk", c.desk_usage_style == "graph" ? "As a graph over time" : "As three rings", icon::gauge, c.desk_usage == "on", [&p](bool v) {
         config_set("desk_usage", v ? "on" : "off");
         config().load();
         p.rebuild();
     }));
-    if (c.desk_usage == "on")
+    if (c.desk_usage == "on") {
         items.push_back(action("  Where: " + c.desk_usage_position, "Enter moves it", icon::tune, theme::blue,
                                [cycle, places, &c] { return cycle("desk_usage_position", places, c.desk_usage_position); }));
+        items.push_back(action("  Look: " + c.desk_usage_style, "Enter: rings, or a graph over time", icon::tune, theme::blue,
+                               [cycle, &c] { return cycle("desk_usage_style", {"rings", "graph"}, c.desk_usage_style); }));
+    }
     items.push_back(toggle("Timer, stopwatch and pomodoro", "Click it to start and pause; scroll to set the minutes", icon::clock,
                            c.desk_timer == "on", [&p](bool v) {
                                config_set("desk_timer", v ? "on" : "off");
@@ -1827,6 +1830,14 @@ apps.begin(), apps.end(), [&](const std::string& a, const std::string& b) {
     if (c.desk_weather == "on")
         items.push_back(action("  Where: " + c.desk_weather_position, "Enter moves it", icon::tune, theme::blue,
                                [cycle, places, &c] { return cycle("desk_weather_position", places, c.desk_weather_position); }));
+    items.push_back(toggle("The battery", "A big battery filling up, the charge and the time left", icon::bat_full, c.desk_battery == "on", [&p](bool v) {
+        config_set("desk_battery", v ? "on" : "off");
+        config().load();
+        p.rebuild();
+    }));
+    if (c.desk_battery == "on")
+        items.push_back(action("  Where: " + c.desk_battery_position, "Enter moves it", icon::tune, theme::blue,
+                               [cycle, places, &c] { return cycle("desk_battery_position", places, c.desk_battery_position); }));
 
     items.push_back(page("Sound", icon::vol_hi));
     items.push_back(toggle("Play a sound when the volume changes", "So you can hear the new level", icon::vol_hi,

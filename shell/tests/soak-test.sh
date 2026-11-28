@@ -7,6 +7,7 @@
 #
 #   soak-test.sh <build> [ROUNDS]        (default 300; about two seconds a round)
 #   SOAK_ONLY=notify|panel|osd|theme|reload|bar soak-test.sh ...   one kind of event alone; notify+theme: those together
+#   SOAK_CONF='desk_clock = off\\nbar_left = clock' soak-test.sh ...   extra settings for the run
 set -u
 build="$(cd "${1:?usage: soak-test.sh <build> [ROUNDS]}" && pwd)"
 rounds="${2:-300}"
@@ -49,6 +50,7 @@ idle_lock = 0
 idle_suspend = 0
 theme_desktop = off
 CONF
+[ -n "${SOAK_CONF:-}" ] && printf '%b\n' "$SOAK_CONF" >> "$work/config/eclipse/eclipse.conf" # extra settings: SOAK_CONF='desk_clock = off'
 touch "$work/config/eclipse/.welcomed"
 env PATH="$work/bin:$PATH" XDG_RUNTIME_DIR="$run" XDG_CONFIG_HOME="$work/config" XDG_STATE_HOME="$work/state" XDG_CACHE_HOME="$work/cache" \
     PIPEWIRE_RUNTIME_DIR="$real_runtime" WAYLAND_DISPLAY="$real_runtime/$sock" HYPRLAND_INSTANCE_SIGNATURE="$sig" \

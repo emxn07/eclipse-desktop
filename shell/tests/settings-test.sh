@@ -251,12 +251,16 @@ x1 = max(round(m["x"] + m["width"] / m["scale"]) for m in ms); y1 = max(round(m[
 big = [m for m in ms if m["name"] == "BIG"][0]
 print(x0, y0, x1 - x0, y1 - y0, big["x"])')
 L --settings --output BIG > /dev/null 2>&1 & lp=$!; sleep 1.5
-# the window is 1000 x 640, in the middle of the screen; the sidebar's lines are 36 high, under a
-# 52-high title; Clock is the third
-WAYLAND_DISPLAY="$real_runtime/$sock" "$build/tests/pointerdrag" "$lw" "$lh" click $((bx - lx + 460 + 100)) $((220 + 52 + 6 + 2 * 36 + 18 - ly)) > /dev/null 2>&1
+# the window is 1000 x 640, in the middle of the screen; under its 52-high title, the search box
+# (34 high, 2 below it, 8 above the pages), then the pages: as high as 16 of them fit (at most
+# 36: 536 / 16 = 33.5). Clock is the third
+WAYLAND_DISPLAY="$real_runtime/$sock" "$build/tests/pointerdrag" "$lw" "$lh" click $((bx - lx + 460 + 100)) $((220 + 52 + 2 + 34 + 8 + 2 * 67 / 2 + 67 / 4 - ly)) > /dev/null 2>&1
 keys enter escape; sleep 0.5
 pf="$real_runtime/ecl-st/eclipse-launch.pid"; [ -f "$pf" ] && kill "$(cut -d' ' -f1 "$pf")" 2>/dev/null; wait $lp 2>/dev/null; rm -f "$pf"
 check "a click on Clock in the sidebar, then Enter: its first row ($(val clock_format))" 'val clock_format | grep -q "%I:%M %p"'
+: > "$conf"
+big material enter
+check "typing searches every page: \"material\", then Enter, switches the material clock on ($(val bar_clock))" '[ "$(val bar_clock)" = material ]'
 
 [ "$fails" -eq 0 ] && echo "all passed" || echo "$fails failed"
 exit "$fails"

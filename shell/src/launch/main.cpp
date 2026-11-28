@@ -1265,24 +1265,39 @@ int main(int argc, char** argv) {
         cairo_fill(cr);
         cairo_restore(cr);
         draw::text_vcenter(cr, sx + 22, sy + INPUT_H / 2.0 + 2, "Settings", {theme::font_big, theme::text});
-        std::vector<int> pages;
-        for (int i = 0; i < (int)rows.size(); i++)
-            if (rows[i].page) pages.push_back(i);
-        if (pages.empty()) {
-            draw::text_vcenter(cr, sx + 22, sy + INPUT_H + 30, paged() ? "" : "Searching all pages", {theme::font, theme::overlay0, (int)sw - 30});
-            return;
+        // the search: start typing (Escape ends it)
+        const bool   searching = !p.query.empty() && !p.ask.active();
+        const double qy = sy + INPUT_H + 2, qh = 34;
+        draw::fill_rounded(cr, sx + 10, qy, sw - 20, qh, 10, searching ? theme::surface0 : theme::fade(theme::surface0, 0.5));
+        if (searching) {
+            draw::rounded_rect(cr, sx + 10.75, qy + 0.75, sw - 21.5, qh - 1.5, 10);
+            draw::color(cr, theme::fade(theme::lavender, 0.8));
+            cairo_set_line_width(cr, 1.5);
+            cairo_stroke(cr);
         }
-        const double top = sy + INPUT_H + 6, room = sh - INPUT_H - 14;
-        const double eh  = std::min(36.0, room / pages.size());
+        draw::text_vcenter(cr, sx + 22, qy + qh / 2, icon::search, {theme::font, searching ? theme::lavender : theme::overlay0});
+        if (searching) {
+            draw::TextOpts qo{theme::font, theme::text, (int)sw - 64};
+            qo.keep_end = true;
+            const int tw = draw::text_vcenter(cr, sx + 44, qy + qh / 2, p.query, qo);
+            draw::fill_rounded(cr, sx + 44 + tw + 2, qy + qh / 2 - 8, 2, 16, 1, theme::lavender); // caret
+        } else {
+            draw::text_vcenter(cr, sx + 44, qy + qh / 2, "Type to search", {theme::font, theme::overlay0, (int)sw - 64});
+        }
+        // the pages (from the whole list, also while a search shows only what matches)
+        std::vector<std::pair<std::string, const char*>> pages;
+        for (auto& it : p.items)
+            if (it.page) pages.push_back({it.title, it.icon});
+        const double top = qy + qh + 8, room = sy + sh - 8 - top;
+        const double eh  = pages.empty() ? 36.0 : std::min(36.0, room / pages.size());
         const int    cur = paged() ? page_of(std::max(scroll, 0)) : -1;
         for (size_t k = 0; k < pages.size(); k++) {
-            const int    pg = pages[k];
             const double ey = top + k * eh, ecy = ey + eh / 2;
-            const bool   on = pg == cur;
+            const bool   on = cur >= 0 && rows[cur].title == pages[k].first;
             if (on) draw::fill_rounded(cr, sx + 10, ey + 2, sw - 20, eh - 4, 10, theme::lavender);
-            draw::text_vcenter(cr, sx + 22, ecy, rows[pg].icon ? rows[pg].icon : icon::cog, {theme::font_big, on ? theme::crust : theme::subtext});
-            draw::text_vcenter(cr, sx + 50, ecy, rows[pg].title, {on ? theme::font_bold : theme::font, on ? theme::crust : theme::text, (int)sw - 64});
-            side_hits.push_back({DashHit{sx + 10, ey, sw - 20, eh}, pg});
+            draw::text_vcenter(cr, sx + 22, ecy, pages[k].second ? pages[k].second : icon::cog, {theme::font_big, on ? theme::crust : theme::subtext});
+            draw::text_vcenter(cr, sx + 50, ecy, pages[k].first, {on ? theme::font_bold : theme::font, on ? theme::crust : theme::text, (int)sw - 64});
+            side_hits.push_back({DashHit{sx + 10, ey, sw - 20, eh}, (int)k});
         }
     };
 
@@ -1327,7 +1342,8 @@ int main(int argc, char** argv) {
         // top line: search box, or the panel's title
         const auto& info = mode_info(p.mode);
         const double icy = L.y + L.top_h / 2.0 + 2;
-        if (has_input()) {
+        const bool   set_win = p.mode == Mode::Settings && set_side() > 0;
+        if (has_input() && !(set_win && !p.ask.active())) {
             draw::text_vcenter(cr, L.x + 20, icy, p.ask.active() && p.ask.icon ? p.ask.icon : info.icon, {theme::font_big, theme::lavender});
             if (p.query.empty()) {
                 std::string ph = p.ask.active() ? p.ask.prompt : !p.dmenu_prompt.empty() ? p.dmenu_prompt : info.title;
@@ -1349,6 +1365,10 @@ int main(int argc, char** argv) {
             const char* title_icon = info.icon;
             if (paged()) // the page's own name and icon
                 if (int pg = page_of(std::max(scroll, 0)); pg >= 0) title = rows[pg].title, title_icon = rows[pg].icon ? rows[pg].icon : info.icon;
+            if (set_win && !p.query.empty()) { // searching
+                title      = rows.empty() ? "Nothing matches" : std::to_string(rows.size()) + (rows.size() == 1 ? " setting found" : " settings found");
+                title_icon = icon::search;
+            }
             if (p.mode == Mode::Calendar) {
                 time_t now = time(nullptr);
                 tm     m;
@@ -1703,6 +1723,12 @@ int main(int argc, char** argv) {
                     full_redraw();
                     return;
                 }
+                if (p.mode == Mode::Settings && !p.query.empty()) { // a search: Escape ends it first
+                    p.query.clear();
+                    after_change();
+                    full_redraw();
+                    return;
+                }
                 p.running = false;
                 return;
             case XKB_KEY_Return:
@@ -1754,7 +1780,7 @@ int main(int argc, char** argv) {
                 if (selected < (int)rows.size() && rows[selected].remove) { rows[selected].remove(); after_change(); full_redraw(); }
                 return;
             case XKB_KEY_space:
-                if (!typing) { activate(selected); return; }
+                if (!typing || (p.mode == Mode::Settings && !p.ask.active() && p.query.empty())) { activate(selected); return; } // (Settings: a search starts with a letter)
                 p.query += " ";
                 break;
             case XKB_KEY_BackSpace:
@@ -1827,12 +1853,18 @@ int main(int argc, char** argv) {
     };
     surf.on_click = [&](uint32_t button, double x, double y) {
         if (p.mode == Mode::Settings && x >= Win.x && x < L.x && y >= Win.y && y < Win.y + Win.h) { // the sidebar: go to that page
-            for (auto& [hit, pg] : side_hits)
+            for (auto& [hit, k] : side_hits)
                 if (hit.in(x, y)) {
+                    if (!p.query.empty() && !p.ask.active()) { p.query.clear(); refresh(); } // a search ends there
+                    int n = -1, pg = -1;
+                    for (int i = 0; i < (int)rows.size() && pg < 0; i++)
+                        if (rows[i].page && ++n == k) pg = i;
+                    if (pg < 0) break;
                     scroll = pg;
                     const int s = first_selectable(pg, 1);
                     if (s >= 0 && page_of(s) == pg) selected = s;
                     full_redraw();
+                    break;
                 }
             return;
         }

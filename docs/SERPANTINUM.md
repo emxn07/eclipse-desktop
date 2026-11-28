@@ -52,7 +52,7 @@ for detail on a piece before building it.
 | Dashboard (`calendar/CalendarPopup.qml`: month, clock in an orbit of hourly weather, weather tiles) | ✅ | `dashboard = on`; no ambient glows or sway (constant frames) |
 | Network popup (cards) | 🟡 | Wi-Fi and Bluetooth panels, list style |
 | Volume popup | 🟡 | sound panel |
-| Notification centre and popups (typed: battery, weather...) | 🟡 | |
+| Notification centre and popups (typed: battery, weather...) | 🟡 | popups restyled (2026-11-28); the history panel and typed cards not yet |
 | OSD | ✅ | different look |
 | Side drawer with quick actions (calculator, timer, notes, system usage, draw) | 🟡 | `side_drawer`: volume, light, timer, session; no calculator, notes, draw |
 | Clipboard | ✅ | |
@@ -85,7 +85,7 @@ for detail on a piece before building it.
 
 | Serpantinum | Eclipse | Notes |
 | --- | --- | --- |
-| A settings window with a sidebar (General, Display, Theme, Bar, Dock, Launcher, OSD, Notifications, Screenshot, Wellbeing, Idle, About) and search | 🟡 | the window, sidebar and cards (2026-11-28); no search box yet, no collapsible groups |
+| A settings window with a sidebar (General, Display, Theme, Bar, Dock, Launcher, OSD, Notifications, Screenshot, Wellbeing, Idle, About) and search | 🟡 | the window, sidebar, cards and search (2026-11-28); no collapsible groups |
 | Welcome tour | 🟡 | a welcome notification |
 | Wellbeing (screen time) | ⬜ | |
 

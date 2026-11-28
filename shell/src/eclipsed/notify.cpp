@@ -16,6 +16,7 @@
 
 #include "config.hpp"
 #include "draw.hpp"
+#include "icons.hpp"
 #include "image.hpp"
 #include "util.hpp"
 
@@ -423,6 +424,12 @@ void Notifier::dismiss_all() {
     for (auto id : ids) remove(id, 2);
 }
 
+namespace {
+// the card's text (Serpantinum: the title 13 px bold, the message 12 px, up to four lines)
+draw::TextOpts card_title(int w) { draw::TextOpts o{theme::font_bold, theme::text, w, 2}; o.px = 13; return o; }
+draw::TextOpts card_body(int w) { draw::TextOpts o{theme::font, theme::subtext, w, 4}; o.px = 12; return o; }
+} // namespace
+
 void Notifier::layout() {
     if (m_notes.empty()) {
         // No popups: drop the surface, but only after the current callback has returned.
@@ -432,19 +439,17 @@ void Notifier::layout() {
     int total = 0, shown = 0;
     for (auto& n : m_notes) {
         if (shown++ == MAX_SHOWN) break;
-        const int text_w = WIDTH - 28 - (n.icon ? ICON + 12 : 0);
+        const int text_w = WIDTH - 28 - (BOX + 10);
         int w, h, height = 14; // top padding
-        draw::measure(n.app, {theme::font, theme::overlay0}, w, h);
-        height += h + 2;
-        draw::measure(n.summary, {theme::font_bold, theme::text, text_w, 2}, w, h);
+        draw::measure(n.summary.empty() ? n.app : n.summary, card_title(text_w), w, h);
         height += h;
         if (!n.body.empty()) {
-            draw::measure(n.body, {theme::font, theme::subtext, text_w, 4}, w, h);
-            height += 4 + h;
+            draw::measure(n.body, card_body(text_w), w, h);
+            height += 2 + h;
         }
-        if (n.icon) height = std::max(height, 14 + ICON);
+        height = std::max(height, 14 + BOX);
         if (!n.actions.empty()) height += 10 + BUTTON_H;
-        n.height = height + 14;
+        n.height = height + 14 + 2; // (and room for the card's shadow)
         total += n.height + GAP;
     }
     total -= GAP;
@@ -482,45 +487,63 @@ void Notifier::draw(cairo_t* cr, int w, int) {
     int    shown = 0;
     for (auto& n : m_notes) {
         if (shown++ == MAX_SHOWN) break;
-        draw::fill_rounded(cr, 0, y, w, n.height, 10, theme::panel());
-        draw::rounded_rect(cr, 0.5, y + 0.5, w - 1, n.height - 1, 10);
-        draw::color(cr, n.critical ? theme::red : theme::surface1);
-        cairo_set_line_width(cr, 1);
-        cairo_stroke(cr);
-        if (n.critical) draw::fill_rounded(cr, 0, y + 10, 3, n.height - 20, 1.5, theme::red);
-
-        double tx = 14;
+        const double h = n.height - 2;
+        // the card: a shadow a little below it, the card, and for an urgent one a red edge and tint
+        draw::fill_rounded(cr, 0, y + 1.5, w, h, 14, theme::Color{0, 0, 0, 0.12});
+        draw::fill_rounded(cr, 0, y, w, h, 14, theme::fade(theme::base, std::min(1.0, theme::opacity + 0.03)));
+        if (n.critical) {
+            draw::fill_rounded(cr, 0, y, w, h, 14, theme::fade(theme::red, 0.07));
+            draw::rounded_rect(cr, 0.75, y + 0.75, w - 1.5, h - 1.5, 14);
+            draw::color(cr, theme::fade(theme::red, 0.7));
+            cairo_set_line_width(cr, 1.5);
+            cairo_stroke(cr);
+        }
+        // the icon in a raised box (a bell when the app sent none)
+        const double bx = 14, by = y + 14;
+        draw::fill_rounded(cr, bx, by + 1.5, BOX, BOX, 10, theme::Color{0, 0, 0, 0.12});
+        draw::fill_rounded(cr, bx, by, BOX, BOX, 10, n.critical ? theme::fade(theme::red, 0.25) : theme::surface1);
         if (n.icon) {
             const double k = (double)ICON / cairo_image_surface_get_width(n.icon.get());
             cairo_save(cr);
-            cairo_translate(cr, 14, y + 14);
+            draw::rounded_rect(cr, bx + 5, by + 5, ICON, ICON, 5);
+            cairo_clip(cr);
+            cairo_translate(cr, bx + 5, by + 5);
             cairo_scale(cr, k, k);
             cairo_set_source_surface(cr, n.icon.get(), 0, 0);
             cairo_paint(cr);
             cairo_restore(cr);
-            tx += ICON + 12;
+        } else {
+            int gw, gh;
+            draw::measure(icon::bell, {theme::font_big}, gw, gh);
+            draw::text_vcenter(cr, bx + (BOX - gw) / 2.0, by + BOX / 2.0, icon::bell, {theme::font_big, n.critical ? theme::red : theme::lavender});
         }
-        const int text_w = w - (int)tx - 14;
-        double    ty     = y + 14;
-        int       tw, th;
-        draw::TextOpts ao{theme::font, theme::overlay0};
-        draw::measure(n.app.empty() ? " " : n.app, ao, tw, th);
-        draw::text(cr, tx, ty, n.app, ao);
-        ty += th + 2;
-        draw::TextOpts so{theme::font_bold, theme::text, text_w, 2};
-        draw::measure(n.summary, so, tw, th);
-        draw::text(cr, tx, ty, n.summary, so);
+        // title • app, then the message
+        const double tx = bx + BOX + 10;
+        const int    text_w = w - (int)tx - 14;
+        double       ty = y + 14;
+        int          tw, th;
+        const std::string title = n.summary.empty() ? n.app : n.summary;
+        auto so = card_title(text_w);
+        draw::measure(title, so, tw, th);
+        draw::text(cr, tx, ty, title, so);
+        if (!n.summary.empty() && !n.app.empty() && tw + 24 < text_w) { // "• app" after a title that leaves room
+            draw::TextOpts ao{theme::font, theme::subtext, text_w - tw - 12};
+            ao.px = 11;
+            int aw, ah;
+            draw::measure("• " + n.app, ao, aw, ah);
+            draw::text(cr, tx + tw + 8, ty + (th - ah) / 2.0, "• " + n.app, ao);
+        }
         ty += th;
-        if (!n.body.empty()) draw::text(cr, tx, ty + 4, n.body, {theme::font, theme::subtext, text_w, 4});
+        if (!n.body.empty()) draw::text(cr, tx, ty + 2, n.body, card_body(text_w));
 
-        if (!n.actions.empty()) { // buttons, sharing the width
-            const double by = y + n.height - 14 - BUTTON_H, bw = (w - 28 - 6.0 * (n.actions.size() - 1)) / n.actions.size();
+        if (!n.actions.empty()) { // buttons, sharing the width under the text
+            const double ay = y + h - 14 - BUTTON_H, aw = (w - tx - 14 - 6.0 * (n.actions.size() - 1)) / n.actions.size();
             for (size_t i = 0; i < n.actions.size(); i++) {
-                const double bx = 14 + i * (bw + 6);
-                draw::fill_rounded(cr, bx, by, bw, BUTTON_H, 7, theme::surface0);
-                draw::TextOpts lo{theme::font, theme::text, (int)bw - 12};
+                const double ax = tx + i * (aw + 6);
+                draw::fill_rounded(cr, ax, ay, aw, BUTTON_H, 10, theme::surface0);
+                draw::TextOpts lo{theme::font, theme::text, (int)aw - 12};
                 draw::measure(n.actions[i].second, lo, tw, th);
-                draw::text_vcenter(cr, bx + (bw - tw) / 2, by + BUTTON_H / 2.0, n.actions[i].second, lo);
+                draw::text_vcenter(cr, ax + (aw - tw) / 2, ay + BUTTON_H / 2.0, n.actions[i].second, lo);
             }
         }
         y += n.height + GAP;
@@ -556,11 +579,11 @@ void Notifier::click(uint32_t button, double x, double y) {
         if (shown++ == MAX_SHOWN) break;
         if (y >= top && y < top + n.height) {
             const uint32_t id = n.id;
-            const double   by = top + n.height - 14 - BUTTON_H;
+            const double   by = top + n.height - 2 - 14 - BUTTON_H, tx = 14 + BOX + 10; // (as draw() lays them out)
             if (button == BTN_LEFT && !n.actions.empty() && y >= by && y < by + BUTTON_H) { // on a button
-                const double bw = (WIDTH - 28 - 6.0 * (n.actions.size() - 1)) / n.actions.size();
-                const int    i  = (int)((x - 14) / (bw + 6));
-                if (i >= 0 && i < (int)n.actions.size() && x >= 14) {
+                const double bw = (WIDTH - tx - 14 - 6.0 * (n.actions.size() - 1)) / n.actions.size();
+                const int    i  = (int)((x - tx) / (bw + 6));
+                if (i >= 0 && i < (int)n.actions.size() && x >= tx) {
                     invoke(id, n.actions[i].first);
                     return;
                 }

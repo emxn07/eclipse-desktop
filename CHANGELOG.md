@@ -190,6 +190,16 @@ and versions follow [semantic versioning](https://semver.org/). Every number und
   `settings-test.sh` (a big headless screen for the sidebar). Opens in 15.5 ms (median of 5,
   `bench/results/2026-11-28-eclipse-settings-window.json`); while open, its surface is larger than the old list's.
 
+- **Settings search**: start typing in Settings and a search box at the top of its sidebar
+  fills in; the right side lists the matching settings from every page (page names match too),
+  each naming its page. Escape ends the search, a click on a page goes there. Space still
+  switches the selected row while not searching. Tested in `settings-test.sh`.
+- **Notification popups in Serpantinum's style** (`notifications/Notification.qml`): 350 wide,
+  12 apart, each a card with a soft shadow; the app's icon in a raised rounded box (a bell
+  when it sends none); the title in bold, then "• app" beside it, the message under it (13 and
+  12 px); buttons as pills under the text. An urgent one gets a red edge and a red tint (no
+  pulsing: it would draw frames all the while it is up). Tested in `notify-test.sh`.
+
 - **The dashboard** (`dashboard = on`; Settings → Clock: the clock opens it, right-click still
   the calendar with its events), translated from Serpantinum's `calendar/CalendarPopup.qml`
   (AGPL-3.0-or-later, Copyright (C) 2026 Illia Miroshnichenko): its sizes (1360 x 510, smaller

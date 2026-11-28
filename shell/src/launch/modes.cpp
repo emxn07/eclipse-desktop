@@ -2617,7 +2617,7 @@ const std::vector<ModeInfo>& all_modes() {
         {Mode::Media, "--media", "Now playing", icon::music, false, 460},
         {Mode::Calendar, "--calendar", "Calendar", icon::calendar, false, 420},
         {Mode::Clipboard, "--clipboard", "Clipboard", icon::clipboard, true, 540},
-        {Mode::Settings, "--settings", "Settings", icon::cog, false, 460},
+        {Mode::Settings, "--settings", "Search settings", icon::cog, true, 460},
         {Mode::Keys, "--keys", "Keyboard shortcuts", icon::keyboard, true, 620},
         {Mode::TrayMenu, "--tray-menu", "Menu", icon::app, false, 320},
         {Mode::Windows, "--windows", "Windows · release Alt to switch", icon::window, false, 560},
@@ -2701,8 +2701,14 @@ std::vector<Item> filter_items(Panel& p) {
     if (!mode_info(p.mode).search || p.query.empty()) return p.items;
     std::string       q = lower(util::trim(p.query));
     std::vector<Item> out;
-    for (auto& it : p.items)
-        if (it.kind != Kind::Header && lower(it.title + " " + it.subtitle).find(q) != std::string::npos) out.push_back(it);
+    std::string       page; // Settings: the page a row is on (searched too, and named with what's found)
+    for (auto& it : p.items) {
+        if (it.page) page = it.title;
+        if (it.kind == Kind::Header) continue;
+        if (lower(page + " " + it.title + " " + it.subtitle).find(q) == std::string::npos) continue;
+        out.push_back(it);
+        if (!page.empty()) out.back().subtitle = page + (it.subtitle.empty() ? "" : "  ·  " + it.subtitle);
+    }
     return out;
 }
 

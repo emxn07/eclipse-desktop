@@ -88,7 +88,8 @@ class Notifier {
     void save_state() const; // $XDG_RUNTIME_DIR/eclipse-state, read by the panels
     void changed() { if (on_change) on_change(); }
 
-    static constexpr int WIDTH = 380, GAP = 8, MAX_SHOWN = 4, HISTORY = 50, ICON = 36, BUTTON_H = 28;
+    // popups after Serpantinum's (notifications/Notification.qml): 350 wide, 12 apart, the icon (30) in a 40 box
+    static constexpr int WIDTH = 350, GAP = 12, MAX_SHOWN = 4, HISTORY = 50, ICON = 30, BOX = 40, BUTTON_H = 28;
 
     std::vector<Past> m_history;   // newest first
     bool              m_dnd    = false;

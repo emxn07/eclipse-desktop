@@ -277,6 +277,19 @@ and versions follow [semantic versioning](https://semver.org/). Every number und
 
 ### Changed
 
+- **Smaller programs** (the memory pass, 2026-11-28): built with link-time optimisation and with
+  unused code dropped (`-ffunction-sections -fdata-sections`, `--gc-sections`), eclipsed also for
+  size (`-Os`). Program code: eclipsed 1.6 MB -> 0.54 MB, the launcher 1.59 -> 1.15 MB, the lock
+  screen 0.33 MB. A program's file is mapped in 64 KB pieces, so this is memory too. Panels open
+  as fast as before and the volume popup too (measured on battery in power-saver mode: launcher
+  28.4 -> 28.3 ms, control centre 44.4 -> 42.8 ms, volume popup 13.8 / 12.3 ms; -Os on the
+  launcher would have cost ~3.5 ms per opening, so it stays -O2).
+- **libjpeg is opened for each picture and closed after it**, like librsvg: linked in, ~0.5 MB of
+  it stayed in every process. Only its header is needed to build now.
+- eclipsed idle: 11.4 -> 10.3 MB PSS (shared-library and program pages 5.5 -> 4.5 MB), 0.066 % of
+  a core, 0.91 wake-ups/s (`bench/results/2026-11-28-build-idle.json`); the standby launcher 7.4 MB.
+  All 13 test suites and the unit tests pass on this build.
+
 - The Wi-Fi password line is now the same "type a value" line that Settings uses
   (`Panel::ask_for`); it behaves as before.
 

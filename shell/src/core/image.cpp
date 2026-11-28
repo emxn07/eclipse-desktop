@@ -34,21 +34,51 @@ struct JpegError {
 void jpeg_fail(j_common_ptr c) { longjmp(reinterpret_cast<JpegError*>(c->err)->jump, 1); }
 void jpeg_quiet(j_common_ptr, int) {}
 
+// libjpeg is opened for each picture and closed after it (2026-11-28): linked in, its code stayed
+// in every process's memory (~0.5 MB) though a wallpaper or a cover is decoded only now and then.
+struct Jpeg {
+    void* lib = nullptr;
+    jpeg_error_mgr* (*std_error)(jpeg_error_mgr*)                  = nullptr;
+    void (*create)(j_decompress_ptr, int, size_t)                    = nullptr;
+    void (*stdio_src)(j_decompress_ptr, FILE*)                       = nullptr;
+    int (*read_header)(j_decompress_ptr, boolean)                    = nullptr;
+    boolean (*start)(j_decompress_ptr)                               = nullptr;
+    JDIMENSION (*read_scanlines)(j_decompress_ptr, JSAMPARRAY, JDIMENSION) = nullptr;
+    boolean (*finish)(j_decompress_ptr)                              = nullptr;
+    void (*destroy)(j_decompress_ptr)                                = nullptr;
+    Jpeg() {
+        lib = dlopen(("libjpeg.so." + std::to_string(JPEG_LIB_VERSION / 10)).c_str(), RTLD_NOW | RTLD_LOCAL); // the ABI the header is for
+        if (!lib) return;
+        std_error      = (decltype(std_error))dlsym(lib, "jpeg_std_error");
+        create         = (decltype(create))dlsym(lib, "jpeg_CreateDecompress");
+        stdio_src      = (decltype(stdio_src))dlsym(lib, "jpeg_stdio_src");
+        read_header    = (decltype(read_header))dlsym(lib, "jpeg_read_header");
+        start          = (decltype(start))dlsym(lib, "jpeg_start_decompress");
+        read_scanlines = (decltype(read_scanlines))dlsym(lib, "jpeg_read_scanlines");
+        finish         = (decltype(finish))dlsym(lib, "jpeg_finish_decompress");
+        destroy        = (decltype(destroy))dlsym(lib, "jpeg_destroy_decompress");
+    }
+    ~Jpeg() { if (lib) dlclose(lib); }
+    bool ok() const { return std_error && create && stdio_src && read_header && start && read_scanlines && finish && destroy; }
+};
+
 cairo_surface_t* load_jpeg(FILE* f, int cover_w, int cover_h) {
+    const Jpeg j;
+    if (!j.ok()) return nullptr;
     jpeg_decompress_struct c;
     JpegError              err;
     cairo_surface_t* volatile out = nullptr;
-    c.err                = jpeg_std_error(&err.pub);
+    c.err                = j.std_error(&err.pub);
     err.pub.error_exit   = jpeg_fail;
     err.pub.emit_message = jpeg_quiet;
     if (setjmp(err.jump)) {
-        jpeg_destroy_decompress(&c);
+        j.destroy(&c);
         if (out) cairo_surface_destroy(out);
         return nullptr;
     }
-    jpeg_create_decompress(&c);
-    jpeg_stdio_src(&c, f);
-    jpeg_read_header(&c, TRUE);
+    j.create(&c, JPEG_LIB_VERSION, sizeof c);
+    j.stdio_src(&c, f);
+    j.read_header(&c, TRUE);
     // The decoder can produce 1/8 .. 8/8 of full size for free; take the smallest that covers.
     c.scale_denom = 8;
     c.scale_num   = 8;
@@ -61,17 +91,17 @@ cairo_surface_t* load_jpeg(FILE* f, int cover_w, int cover_h) {
         }
     }
     c.out_color_space = JCS_EXT_BGRA; // byte order of cairo's xRGB on little-endian, written in place
-    jpeg_start_decompress(&c);
+    j.start(&c);
     out = cairo_image_surface_create(CAIRO_FORMAT_RGB24, (int)c.output_width, (int)c.output_height);
     if (cairo_surface_status(out) != CAIRO_STATUS_SUCCESS) longjmp(err.jump, 1);
     unsigned char* data   = cairo_image_surface_get_data(out);
     const int      stride = cairo_image_surface_get_stride(out);
     while (c.output_scanline < c.output_height) {
         JSAMPROW row = data + (size_t)c.output_scanline * stride;
-        jpeg_read_scanlines(&c, &row, 1);
+        j.read_scanlines(&c, &row, 1);
     }
-    jpeg_finish_decompress(&c);
-    jpeg_destroy_decompress(&c);
+    j.finish(&c);
+    j.destroy(&c);
     cairo_surface_mark_dirty(out);
     return out;
 }

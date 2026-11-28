@@ -13,12 +13,29 @@ add_compile_options(-Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initi
 add_compile_definitions(ECLIPSE_VERSION="${PROJECT_VERSION}")
 # Only load the libraries a program really uses: each one costs start-up time and memory.
 add_link_options(-Wl,--as-needed)
+# Smaller programs (2026-11-28): code the programs never call is left out (each function in a
+# section of its own, unused sections dropped) and the whole program is optimised at link time.
+# A program's file is mapped in 64 KB pieces, so a smaller one is also less memory: eclipsed's
+# own code went from 1.7 to about 0.6 MB resident (with -Os, below), the launcher's from about
+# 1.7 to 1.2 MB, with panels opening as fast as before (bench/results/2026-11-28-build-*).
+if(CMAKE_BUILD_TYPE STREQUAL "Release")
+  include(CheckIPOSupported)
+  check_ipo_supported(RESULT ECLIPSE_LTO OUTPUT ECLIPSE_LTO_WHY)
+  if(ECLIPSE_LTO)
+    set(CMAKE_INTERPROCEDURAL_OPTIMIZATION ON)
+  endif()
+  add_compile_options(-ffunction-sections -fdata-sections)
+  add_link_options(-Wl,--gc-sections)
+endif()
 
 find_package(PkgConfig REQUIRED)
-# What everything links: Wayland, drawing, text, keyboard, D-Bus, PipeWire, and the two
-# image decoders (PNG comes with cairo; SVG is loaded on demand, see core/image.cpp).
+# What everything links: Wayland, drawing, text, keyboard, D-Bus, PipeWire, and WebP (PNG comes
+# with cairo; JPEG and SVG are opened when a picture needs them, see core/image.cpp: only
+# libjpeg's header is needed to build).
 pkg_check_modules(DEPS REQUIRED IMPORTED_TARGET
-  wayland-client cairo pangocairo xkbcommon libsystemd libpipewire-0.3 libjpeg libwebp)
+  wayland-client cairo pangocairo xkbcommon libsystemd libpipewire-0.3 libwebp)
+pkg_check_modules(JPEG REQUIRED libjpeg)
+include_directories(${JPEG_INCLUDE_DIRS})
 pkg_get_variable(WAYLAND_PROTOCOLS_DIR wayland-protocols pkgdatadir)
 pkg_get_variable(WAYLAND_SCANNER wayland-scanner wayland_scanner)
 # nlohmann-json is header-only; use the system package if it's there, else the copy in third_party/.
@@ -100,6 +117,12 @@ add_executable(eclipsed
   src/eclipsed/visualizer.cpp
   src/eclipsed/osd.cpp)
 target_link_libraries(eclipsed PRIVATE eclipse_core nlohmann_json::nlohmann_json)
+# eclipsed mostly waits: built for size (its code a third of what -O2 makes); its quick replies
+# (the volume popup) measured no slower. The launcher stays -O2: opening panels is its job.
+if(CMAKE_BUILD_TYPE STREQUAL "Release")
+  target_compile_options(eclipsed PRIVATE -Os)
+  target_link_options(eclipsed PRIVATE -Os)
+endif()
 
 # eclipse-launch: the launcher and every panel; runs only while one is open
 add_executable(eclipse-launch

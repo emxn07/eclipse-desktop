@@ -185,7 +185,7 @@ contain as little as possible, and the bar crashing must not be able to affect i
 Needs Arch Linux and Hyprland 0.55 or newer (the config is Lua; it is developed on 0.57).
 
 ```sh
-git clone <this repository> ~/eclipse-desktop
+git clone https://github.com/emxn07/eclipse-desktop ~/eclipse-desktop
 cd ~/eclipse-desktop
 ./install.sh
 ```

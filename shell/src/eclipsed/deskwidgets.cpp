@@ -117,6 +117,14 @@ void make_draggable(LayerSurface& s, Output* o, const std::string& key, std::fun
     std::erase_if(g_draggable, [](auto& w) { return w.expired(); });
     g_draggable.push_back(st);
     s.on_click = [st, click](uint32_t b, double x, double y) {
+        if (b == BTN_RIGHT) { // the menu, with Remove for this card
+            int cx = 0, cy = 0;
+            if (desk::menu && st->o && desk::screen_size && desk::screen_size(st->o->name, st->sw, st->sh)) {
+                corner(position_of(st->key), st->s->width(), st->s->height(), st->sw, st->sh, cx, cy);
+                desk::menu(st->o, st->key, cx + (int)x, cy + (int)y);
+            }
+            return;
+        }
         if (b != BTN_LEFT) {
             if (click) click(b, x, y);
             return;
@@ -183,6 +191,7 @@ std::string art_file(const std::string& url, bool& waiting) {
 
 std::function<bool(const std::string&, int&, int&)>          screen_size;
 std::function<void(const std::string&, const std::string&)> save_position;
+std::function<void(Output*, const std::string&, int, int)>   menu;
 }
 
 DeskMedia::DeskMedia(Client& c, Output* o, Status* status) : m_client(c), m_output(o), m_status(status) {}
@@ -227,7 +236,7 @@ void DeskMedia::show(const Status::Media& m) {
         m_surface->on_draw  = [this](cairo_t* cr, int w, int h) { draw(cr, w, h); };
         make_draggable(*m_surface, m_output, "desk_media_position", [this](uint32_t b, double, double) {
             if (b == BTN_LEFT && m_status) m_status->media_command(m_media.player, "PlayPause");
-            else if (b == BTN_RIGHT && m_status) m_status->media_command(m_media.player, "Next");
+            else if (b == BTN_MIDDLE && m_status) m_status->media_command(m_media.player, "Next"); // (right: the menu)
         });
     }
     m_surface->request_redraw();

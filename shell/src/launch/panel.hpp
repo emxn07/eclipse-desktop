@@ -14,7 +14,7 @@
 // that drop down from the bar.
 enum class Mode {
     Apps, Power, Wallpaper, Notifications, Wifi, Bluetooth, Audio, Brightness,
-    Battery, Media, Calendar, Clipboard, Settings, Keys, TrayMenu, Windows, Weather, Emoji, Dmenu, System, Control, Side, Dashboard
+    Battery, Media, Calendar, Clipboard, Settings, Keys, TrayMenu, Windows, Weather, Emoji, Dmenu, System, Control, Side, Dashboard, DeskMenu
 };
 
 enum class Kind {
@@ -61,6 +61,7 @@ struct Item {
     std::string           note;            // Cover rows: a third, smaller line
     bool faded = false;                   // Info: drawn dim (a menu entry that is switched off)
     bool page  = false;                   // Header: starts a page of Settings (its sidebar entry, with `icon`)
+    bool compact = false;                 // Tile: just its icon, in a short square (the desktop menu's top row)
     bool card  = false;                   // a network or device: a card round the Wi-Fi / Bluetooth popup's core (current: connected)
     std::vector<float> graph;             // Graph: the last readings, oldest first, 0..1
     int  tile_cols = 3;                   // Tile: how many to a line (a change of count starts a new set of tiles)
@@ -108,6 +109,8 @@ struct Panel {
     Ask         ask;          // typing one value instead of searching (see ask_for)
     int         cal_offset = 0; // Calendar: months away from this one
     int         dash_day   = 0; // Dashboard: which day's weather (0 = today)
+    std::string open_page;      // Settings: the page to open on (the desktop menu's Theme, Desktop widgets)
+    std::string widget;         // the desktop menu, opened on a card: its _position key (Remove takes it away)
     std::string bar_screen;     // Settings: whose bar "Show on the bar" arranges ("": the shared one)
     int         wall_hue = -1;  // Wallpaper: only pictures of this colour group (-1: all)
     std::string menu_service, menu_path; // TrayMenu: whose menu (bus name, object)

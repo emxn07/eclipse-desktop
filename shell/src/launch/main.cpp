@@ -136,11 +136,12 @@ int  panel_w(Mode m) {
 }
 int list_max(Mode m) {
     if (m == Mode::Settings) return g_set_h - INPUT_H - 2 * PAD;
+    if (m == Mode::DeskMenu) return 48 + 6 * ROW_H; // its icons, and up to six rows
     if (net_mode(m) && g_net_orbit) return NET_H - INPUT_H - 2 * PAD;
     if (m == Mode::Dashboard) return (int)std::round(DASH_H * g_dash_k) - 2 * PAD;
     return m == Mode::Control ? 17 * ROW_H : carousel_mode(m) ? CAR_H : MAX_LIST_H;
 }
-int surf_h(Mode m) { return (m == Mode::Dashboard ? 0 : INPUT_H) + PAD + list_max(m) + PAD + 2 * EDGE; } // (the dashboard has no top line)
+int surf_h(Mode m) { return (m == Mode::Dashboard || m == Mode::DeskMenu ? 0 : INPUT_H) + PAD + list_max(m) + PAD + 2 * EDGE; } // (no top line)
 int row_h(const Item& it) {
     return it.kind == Kind::Header ? HEAD_H : it.kind == Kind::Cover ? COVER_H : it.kind == Kind::Player ? PLAYER_H : ROW_H;
 }
@@ -306,13 +307,15 @@ int main(int argc, char** argv) {
     }
 
     Mode        mode = Mode::Apps;
-    std::string flag, out_name, menu_service, menu_path, prompt;
-    int         at   = -1;
+    std::string flag, out_name, menu_service, menu_path, prompt, widget;
+    int         at   = -1, at_y = -1; // --at: under that x (a bar widget); with --at-y: at that point (the desktop menu)
     bool        back = false; // the window switcher, opened with Shift: start from the far end
     for (size_t i = 0; i < args.size(); i++) {
         const std::string& a = args[i];
         if (a == "--help" || a == "-h") { usage(); return 0; }
         else if (a == "--at" && i + 1 < args.size()) at = std::atoi(args[++i].c_str());
+        else if (a == "--at-y" && i + 1 < args.size()) at_y = std::atoi(args[++i].c_str());
+        else if (a == "--widget" && i + 1 < args.size()) widget = args[++i];
         else if (a == "--output" && i + 1 < args.size()) out_name = args[++i];
         else if (a == "--back") back = true;
         else if (a == "--service" && i + 1 < args.size()) menu_service = args[++i];
@@ -338,7 +341,8 @@ int main(int argc, char** argv) {
     mark("config");
     // Build the rows (which runs system commands) while we connect and load fonts
     Panel p;
-    p.mode = mode;
+    p.mode   = mode;
+    p.widget = widget;
     if (mode == Mode::Dmenu) { // the choices come on stdin, the answer goes to stdout
         for (std::string line; std::getline(std::cin, line);)
             if (!util::trim(line).empty()) p.dmenu_lines.push_back(line);
@@ -365,7 +369,7 @@ int main(int argc, char** argv) {
     const auto bar        = bar_geometry();
     const int  BAR_EDGE   = bar.outer();     // where the bar ends; panels stop short of it so it stays clickable
     const int  BAR_BOTTOM = bar.outer() + 8; // and leave this gap
-    const bool from_below = at >= 0 && bar.bottom; // a panel rising from a bar at the bottom
+    const bool from_below = at >= 0 && at_y < 0 && bar.bottom; // a panel rising from a bar at the bottom
     LayerSurface::Config bcfg;
     bcfg.layer  = ZWLR_LAYER_SHELL_V1_LAYER_TOP;
     bcfg.anchor = ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP | ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM |
@@ -422,6 +426,12 @@ int main(int argc, char** argv) {
         if (m == Mode::Dashboard) {
             if (from_below) surf.set_margins(0, 0, BAR_BOTTOM - EDGE + 6, 0);
             else surf.set_margins(BAR_BOTTOM - EDGE + 6, 0, 0, 0);
+            return;
+        }
+        if (m == Mode::DeskMenu && at_y >= 0) { // at the pointer, kept on the screen
+            const int x = std::clamp(at, 8, std::max(8, screen_w - panel_w(m) - 8));
+            const int y = std::clamp(at_y, 8, std::max(8, screen_h - (surf_h(m) - 2 * EDGE) - 8)); // (the surface is the panel's tallest)
+            surf.set_margins(y - EDGE, 0, 0, x - EDGE);
             return;
         }
         if (m == Mode::Settings) { // the middle of the screen (below the bar)
@@ -497,7 +507,7 @@ int main(int argc, char** argv) {
         if (rows[i].page && paged()) return 0; // its name is the window's title line instead
         if (p.mode == Mode::Settings && set_side() > 0 && rows[i].kind != Kind::Header) return 58; // a card: the title over what it does
         if (rows[i].kind != Kind::Tile) return row_h(rows[i]);
-        return tcol[i] == 0 ? (rows[i].subtitle.empty() ? TILE_SMALL_H : TILE_H) : 0;
+        return tcol[i] == 0 ? (rows[i].compact ? 48 : rows[i].subtitle.empty() ? TILE_SMALL_H : TILE_H) : 0;
     };
     auto refresh = [&] {
         if (p.changed) {
@@ -539,6 +549,15 @@ int main(int argc, char** argv) {
             place(p.mode);
         }
         refresh();
+        if (!p.open_page.empty() && p.mode == Mode::Settings) { // asked for a page (the desktop menu): open on it
+            for (int i = 0; i < (int)rows.size(); i++)
+                if (rows[i].page && rows[i].title == p.open_page) {
+                    scroll = i;
+                    if (int s = first_selectable(i, 1); s >= 0) selected = s;
+                    break;
+                }
+            p.open_page.clear();
+        }
     };
     mark("panel object");
     refresh(); // rows were built in the background while we connected
@@ -579,7 +598,7 @@ int main(int argc, char** argv) {
     Layout Win; // the whole panel (the same as L, except in the Settings window: L is its right-hand side)
     auto layout = [&](int sw, int sh) {
         L.w     = panel_w(p.mode);
-        L.top_h = p.mode == Mode::Dashboard ? 0 : has_input() || p.mode == Mode::Settings ? INPUT_H : TITLE_H;
+        L.top_h = p.mode == Mode::Dashboard || p.mode == Mode::DeskMenu ? 0 : has_input() || p.mode == Mode::Settings ? INPUT_H : TITLE_H;
         L.h     = L.top_h + PAD + list_height() + PAD;
         L.x     = EDGE; // the surface is the panel plus a small edge; where it sits on screen is place()'s job
         L.y     = from_below ? sh - EDGE - L.h : EDGE; // a panel rising from the bar sits at the bottom of its surface
@@ -1538,7 +1557,8 @@ int main(int argc, char** argv) {
         if (p.mode == Mode::Dashboard) { draw_dashboard(cr); if (first) mark("first draw done"); first = false; return; }
         if (p.mode == Mode::Settings && set_side() > 0) draw_sidebar(cr);
         if (orbit_on()) { draw_orbit(cr); if (first) mark("first draw done"); first = false; return; }
-        // top line: search box, or the panel's title
+        // top line: search box, or the panel's title (none in the desktop menu)
+        if (p.mode != Mode::DeskMenu) {
         const auto& info = mode_info(p.mode);
         const double icy = L.y + L.top_h / 2.0 + 2;
         const bool   set_win = p.mode == Mode::Settings && set_side() > 0;
@@ -1590,6 +1610,7 @@ int main(int argc, char** argv) {
         cairo_rectangle(cr, L.x + 14, L.y + L.top_h + 1, L.w - 28, 1);
         draw::color(cr, theme::surface0);
         cairo_fill(cr);
+        } // (top line)
 
         if (p.mode == Mode::Calendar) { draw_calendar(cr); if (first) mark("first draw done"); first = false; return; }
         if (rows.empty()) {
@@ -1668,7 +1689,7 @@ int main(int argc, char** argv) {
                 double tx, tw;
                 tile_x(tcol[i], it.tile_cols, tx, tw);
                 const bool   small = it.subtitle.empty();
-                const double ty = line_y + 4, th = (small ? TILE_SMALL_H : TILE_H) - 8;
+                const double ty = line_y + 4, th = (it.compact ? 48 : small ? TILE_SMALL_H : TILE_H) - 8;
                 const bool   sel = i == selected;
                 draw::fill_rounded(cr, tx, ty, tw, th, 12, it.on ? theme::fade(it.icon_color, 0.22) : sel ? theme::surface0 : theme::fade(theme::surface0, 0.55));
                 if (sel) {
@@ -1677,7 +1698,12 @@ int main(int argc, char** argv) {
                     cairo_set_line_width(cr, 1.5);
                     cairo_stroke(cr);
                 }
-                if (small) { // its icon over its name, centred
+                if (it.compact) { // just the icon (the desktop menu's top row)
+                    int iw, ih;
+                    draw::measure(it.icon ? it.icon : icon::app, {theme::font_big}, iw, ih);
+                    draw::text_vcenter(cr, std::round(tx + (tw - iw) / 2), ty + th / 2, it.icon ? it.icon : icon::app,
+                                       {theme::font_big, it.on ? it.icon_color : sel ? theme::text : theme::subtext});
+                } else if (small) { // its icon over its name, centred
                     int iw, ih, nw, nh;
                     draw::measure(it.icon ? it.icon : icon::app, {theme::font_big}, iw, ih);
                     draw::measure(it.title, {theme::font}, nw, nh);

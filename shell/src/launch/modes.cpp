@@ -2182,6 +2182,57 @@ std::string uptime_text() {
     return "up " + std::to_string(m) + " min";
 }
 
+// ------------------------------------------------------------------ the desktop's menu
+// Right-click on the wallpaper, after Serpantinum's popouts/DesktopMenu.qml: a row of icons
+// (a terminal, a screenshot, night light, reload Eclipse), then where to go.
+std::vector<Item> desk_menu_items(Panel& p) {
+    std::vector<Item> items;
+    if (p.widget.size() > 9 && p.widget.compare(p.widget.size() - 9, 9, "_position") == 0) { // on a card: Remove first
+        const std::string key = p.widget.substr(0, p.widget.size() - 9); // desk_weather_position -> desk_weather
+        items.push_back(action("Remove this widget", "Settings → On the desktop brings it back", icon::trash, theme::red, [key] {
+            config_set(key, "off"); // eclipsed sees the file change and takes the card away
+            return false;
+        }));
+        items.push_back(action("Widget settings", "", icon::cog, theme::lavender, [&p] {
+            p.switch_to(Mode::Settings);
+            p.open_page = "On the desktop";
+            return true;
+        }));
+    }
+    auto icon_tile = [&](const std::string& name, const char* ic, bool on, std::function<bool()> run) {
+        Item t      = tile(name, "", ic, theme::lavender, on);
+        t.compact   = true;
+        t.tile_cols = 4;
+        t.run       = std::move(run);
+        items.push_back(std::move(t));
+    };
+    icon_tile("Terminal", "\U000F018D", false, [] { util::spawn(config().terminal); return false; });
+    {
+        Item& s = (icon_tile("Screenshot", "\U000F019E", false, [] { util::spawn("eclipse-msg screenshot area"); return false; }), items.back());
+        s.after_close = true; // (the menu gone first, so it isn't in the picture)
+    }
+    const bool night = util::pid_of("hyprsunset") > 0;
+    icon_tile(night ? "Night light: on" : "Night light", icon::night, night, [] {
+        if (int pid = util::pid_of("hyprsunset")) kill(pid, SIGTERM);
+        else if (util::on_path("hyprsunset")) util::spawn("hyprsunset -t 4000");
+        return false;
+    });
+    icon_tile("Reload Eclipse", icon::restart, false, [] { tell_eclipsed("reload"); return false; });
+    items.push_back(action("Wallpaper", "", icon::images, theme::lavender, [&p] { p.switch_to(Mode::Wallpaper); return true; }));
+    items.push_back(action("Desktop widgets", "", icon::monitor, theme::lavender, [&p] {
+        p.switch_to(Mode::Settings);
+        p.open_page = "On the desktop";
+        return true;
+    }));
+    items.push_back(action("Theme", "", icon::palette, theme::lavender, [&p] {
+        p.switch_to(Mode::Settings);
+        p.open_page = "Look";
+        return true;
+    }));
+    items.push_back(action("Settings", "", icon::cog, theme::lavender, [&p] { p.switch_to(Mode::Settings); return true; }));
+    return items;
+}
+
 std::vector<Item> control_items(Panel& p) {
     std::vector<Item> items;
     auto&             c = config();
@@ -2646,6 +2697,7 @@ const std::vector<ModeInfo>& all_modes() {
         {Mode::Control, "--control", "Control centre", icon::tune, false, 460},
         {Mode::Side, "--side", "Quick", icon::tune, false, 320},
         {Mode::Dashboard, "--dashboard", "Dashboard", icon::calendar, false, 1360},
+        {Mode::DeskMenu, "--desktop-menu", "Desktop", icon::monitor, false, 230},
     };
     return m;
 }
@@ -2678,6 +2730,7 @@ std::vector<Item> build_items(Panel& p) {
         case Mode::Media: return media_items(p);
         case Mode::Calendar: return {};
         case Mode::Dashboard: p.live_ms = 15000; return {}; // its clock: redrawn every 15 s while open
+        case Mode::DeskMenu: return desk_menu_items(p);
         case Mode::Clipboard: return clipboard_items(p);
         case Mode::Settings: return settings_items(p);
         case Mode::Keys: return keys_items();

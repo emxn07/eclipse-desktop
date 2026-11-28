@@ -197,10 +197,11 @@ create_bind({ "F3", "XF86AudioRaiseVolume" }, vol("volume up " .. vstep, "wpctl 
 create_bind({ "F4", "XF86AudioMicMute" }, vol("mic mute", "wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle"), locked, "Mute the microphone")
 create_bind({ "F5", "XF86MonBrightnessDown" }, bright("brightness down " .. bstep, "brightnessctl -e4 -n2 set " .. bstep .. "%-"), locked_repeating, "Screen dimmer")
 create_bind({ "F6", "XF86MonBrightnessUp" }, bright("brightness up " .. bstep, "brightnessctl -e4 -n2 set " .. bstep .. "%+"), locked_repeating, "Screen brighter")
-create_bind({ vars.kbMediaToggle, "XF86AudioPlay", "XF86AudioPause" }, run("playerctl play-pause"), locked, "Play / pause music")
-create_bind({ vars.kbMediaNext, "XF86AudioNext" }, run("playerctl next"), locked, "Next track")
-create_bind({ vars.kbMediaPrev, "XF86AudioPrev" }, run("playerctl previous"), locked, "Previous track")
-create_bind({ vars.kbMediaStop, "XF86AudioStop" }, run("playerctl stop"), locked, "Stop music")
+-- the media keys: eclipsed works the player the bar shows; playerctl (if installed) when it isn't running
+create_bind({ vars.kbMediaToggle, "XF86AudioPlay", "XF86AudioPause" }, run(apps.msg .. " media play-pause || playerctl play-pause"), locked, "Play / pause music")
+create_bind({ vars.kbMediaNext, "XF86AudioNext" }, run(apps.msg .. " media next || playerctl next"), locked, "Next track")
+create_bind({ vars.kbMediaPrev, "XF86AudioPrev" }, run(apps.msg .. " media previous || playerctl previous"), locked, "Previous track")
+create_bind({ vars.kbMediaStop, "XF86AudioStop" }, run(apps.msg .. " media stop || playerctl stop"), locked, "Stop music")
 
 -------------------------------------------------- session
 create_bind("SUPER + SHIFT + R", hl.dsp.reload_config(), nil, "Reload the Hyprland config")

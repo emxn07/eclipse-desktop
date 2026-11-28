@@ -3,6 +3,7 @@
 // notifications. It sleeps in poll() and wakes only when something happens: the compositor,
 // PipeWire, D-Bus or a keybind has news, or a clock is about to show a different minute.
 
+#include <linux/input-event-codes.h>
 #include <poll.h>
 #include <signal.h>
 #include <sys/inotify.h>
@@ -156,6 +157,7 @@ constexpr const char* HELP =
     "claude [PROMPT]                              open Claude Code in claude_folder\n"
     "lock                                         lock the screen\n"
     "timer [start [MIN]|pause|toggle|reset|stopwatch|pomodoro|status]   the timer, stopwatch and pomodoro (desk_timer shows it)\n"
+    "media play-pause|next|previous|stop   the music the bar shows (the media keys)\n"
     "awake on|off|toggle|status                   stay awake: no locking, screen-off or suspend when idle\n"
     "bar show|hide|toggle|status                  the bar (hidden: gone from every screen until shown again)\n"
     "lock-keys                                    look at Caps Lock again (Hyprland's Caps Lock key runs this)\n"
@@ -293,6 +295,10 @@ int main(int argc, char** argv) {
     std::function<void()> remake_cards;
     auto add_wallpaper = [&](Output* o, bool changed = false) { // changed: show it with the transition
         walls.push_back(std::make_unique<Wallpaper>(client, o, changed ? config().wallpaper_transition : ""));
+        walls.back()->on_click = [&, o](uint32_t b, double x, double y) { // right-click on the desktop: its menu, there
+            if (b != BTN_RIGHT || !state.launch) return;
+            state.launch({"--desktop-menu", "--at", std::to_string((int)x), "--at-y", std::to_string((int)y), "--output", o->name});
+        };
         walls.back()->on_loaded = [&, o] {
             link_clock(o);
             // The wallpaper's colour, for themes that follow it. Worked out here, once per
@@ -373,6 +379,9 @@ int main(int argc, char** argv) {
         for (auto& m : hypr.monitors)
             if (m.name == output && m.width > 0) { w = m.width, h = m.height; return true; }
         return false;
+    };
+    desk::menu = [&](Output* o, const std::string& key, int x, int y) {
+        if (state.launch) state.launch({"--desktop-menu", "--at", std::to_string(x), "--at-y", std::to_string(y), "--output", o->name, "--widget", key});
     };
     desk::save_position = [&](const std::string& key, const std::string& value) {
         placed_by_hand[key] = value;
@@ -1041,6 +1050,16 @@ int main(int argc, char** argv) {
             return "ok";
         }
         if (w[0] == "lock") { util::spawn("eclipse-lock"); return "ok"; }
+        if (w[0] == "media" && w.size() >= 2) { // the media keys: the player the bar shows (one playing, if any)
+            static const std::map<std::string, const char*> methods = {
+                {"play-pause", "PlayPause"}, {"next", "Next"}, {"previous", "Previous"}, {"stop", "Stop"}};
+            auto it = methods.find(w[1]);
+            if (it == methods.end()) return "error usage: media play-pause|next|previous|stop";
+            const auto m = status.media();
+            if (!m.ok) return "error nothing is playing";
+            status.media_command(m.player, it->second);
+            return "ok";
+        }
         if (w[0] == "timer") {
             const std::string a = arg(1);
             if (a == "start") {

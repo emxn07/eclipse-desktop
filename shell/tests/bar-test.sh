@@ -44,7 +44,7 @@ ln -s "$real_runtime/hypr" "$work/run/hypr"
 cp "$build/eclipsed" "$work/bin/eclipsed"
 ln -s "$build/eclipse-launch" "$work/bin/eclipse-launch" # the side drawer is one of its panels
 cat > "$work/config/eclipse/eclipse.conf" <<'CONF'
-wallpaper = none
+wallpaper = WALLPAPER
 desk_clock = off
 desk_media = off
 dock = off
@@ -53,11 +53,21 @@ idle_lock = 0
 idle_screen_off = 0
 idle_suspend = 0
 CONF
+# a plain grey wallpaper: something to right-click on
+python3 -I - "$work/wall.png" <<'PY2'
+import struct, sys, zlib
+w = h = 32
+raw = b"".join(b"\0" + bytes((60, 60, 70)) * w for _ in range(h))
+c = lambda t, d: struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d) & 0xFFFFFFFF)
+open(sys.argv[1], "wb").write(b"\x89PNG\r\n\x1a\n" + c(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)) + c(b"IDAT", zlib.compress(raw)) + c(b"IEND", b""))
+PY2
+sed -i "s|^wallpaper = WALLPAPER$|wallpaper = $work/wall.png|" "$work/config/eclipse/eclipse.conf"
 touch "$work/config/eclipse/.welcomed"
 env PATH="$work/bin:$PATH" XDG_RUNTIME_DIR="$work/run" XDG_CONFIG_HOME="$work/config" XDG_STATE_HOME="$work/state" \
-    WAYLAND_DISPLAY="$real_runtime/$sock" HYPRLAND_INSTANCE_SIGNATURE="$sig" "$work/bin/eclipsed" 2> "$work/eclipsed.log" &
+    ECLIPSE_DRAWLOG="$work/drawn.txt" WAYLAND_DISPLAY="$real_runtime/$sock" HYPRLAND_INSTANCE_SIGNATURE="$sig" "$work/bin/eclipsed" 2> "$work/eclipsed.log" &
 daemon=$!
 msg() { XDG_RUNTIME_DIR="$work/run" "$build/eclipse-msg" "$@"; }
+val() { sed -n "s/^$1 *= *//p" "$work/config/eclipse/eclipse.conf" | tail -1; }
 # How many bar surfaces the test compositor has, and the space reserved at the screen's edges
 bars()     { hyprctl -i "$sig" -j layers | grep -c '"eclipse-bar"'; }
 reserved() { hyprctl -i "$sig" -j monitors | python3 -c 'import json,sys; print(sum(json.load(sys.stdin)[0]["reserved"]))'; }
@@ -170,18 +180,31 @@ for mon in json.load(sys.stdin).values():
         for l in level:
             if l["namespace"] == sys.argv[1]: print(l["x"], l["y"])' "$1"; }
 conf="$work/config/eclipse/eclipse.conf"
-printf 'desk_usage = on\ndesk_usage_position = 40,60\ndesk_timer_position = 20,%d\n' $((screen_h - 260)) >> "$conf"; msg reload > /dev/null
-check "a card at a place of its own (40,60)" 'wait_for "[ \"\$(layer_xy eclipse-desk-usage)\" = \"40 60\" ]"'
-# (the usage card is 300 x 128, the timer card 290 x 200 at 20,h-260: dropped at 50,130 it is
-# more than 12 px from every line it would snap to)
-pd drag 60 80 70 150; sleep 0.5
+printf 'desk_usage = on\ndesk_usage_position = 40,20\ndesk_timer_position = 20,%d\n' $((screen_h - 260)) >> "$conf"; msg reload > /dev/null
+check "a card at a place of its own (40,20)" 'wait_for "[ \"\$(layer_xy eclipse-desk-usage)\" = \"40 20\" ]"'
+# (the card is 300 x 128 at 40,20; dragged 10 right it is at 50,20: more than 12 px from the
+# screen's middle and from the timer card (at 20,h-260), whatever the size of the test window)
+pd drag 60 40 70 40; sleep 0.5
 moved="$(sed -n 's/^desk_usage_position *= *//p' "$conf" | tail -1)"
-check "dragged 10 right and 70 down, it stays there ($moved; on screen $(layer_xy eclipse-desk-usage))" \
-      '[ "$moved" = "50,130" ] && [ "$(layer_xy eclipse-desk-usage)" = "50 130" ]'
+check "dragged 10 right, it stays there ($moved; on screen $(layer_xy eclipse-desk-usage))" \
+      '[ "$moved" = "50,20" ] && [ "$(layer_xy eclipse-desk-usage)" = "50 20" ]'
 # snapping (Serpantinum's): dropped with its middle 6 px left of the screen's, it goes to the middle
-pd drag 100 150 $((100 + screen_w / 2 - 6 - 200)) 150; sleep 0.5
+pd drag 100 40 $((100 + screen_w / 2 - 6 - 200)) 40; sleep 0.5
 moved="$(sed -n 's/^desk_usage_position *= *//p' "$conf" | tail -1)"
-check "  6 px off the screen's middle, it snaps to it ($moved)" '[ "$moved" = "$(((screen_w - 300) / 2)),130" ]'
+check "  6 px off the screen's middle, it snaps to it ($moved)" '[ "$moved" = "$(((screen_w - 300) / 2)),20" ]'
+# right-click on a card: the desktop menu there (the panels eclipsed opens write ECLIPSE_DRAWLOG), Remove first
+cardx="$(((screen_w - 300) / 2))"
+launcher_up() { hyprctl -i "$sig" -j layers | grep -q '"eclipse-launcher"'; }
+pd rclick $((cardx + 20)) 80
+check "right-click on a card: the menu, with Remove for it" \
+      'wait_for launcher_up && sleep 0.5 && grep -q "^row:Remove this widget" "$work/drawn.txt" && grep -q "^tile:Terminal" "$work/drawn.txt"'
+pd click $((cardx + 60)) $((80 + 8 + 20)); sleep 0.8
+check "  Remove takes the card away (desk_usage = $(val desk_usage))" '[ "$(val desk_usage)" = off ] && wait_for "! hyprctl -i $sig -j layers | grep -q eclipse-desk-usage"'
+wait_for "! launcher_up"; rm -f "$work/drawn.txt"
+pd rclick $((cardx + 20)) 80 # (where the card was: the bare wallpaper now)
+check "right-click on the wallpaper: the desktop menu (no Remove in it)" \
+      'wait_for launcher_up && sleep 0.5 && grep -q "^row:Wallpaper" "$work/drawn.txt" && grep -q "^tile:Night light" "$work/drawn.txt" && ! grep -q "Remove this widget" "$work/drawn.txt"'
+WAYLAND_DISPLAY="$real_runtime/$sock" "$build/tests/typekeys" escape; wait_for "! launcher_up"
 msg timer reset > /dev/null; msg timer stopwatch > /dev/null; msg timer reset > /dev/null
 pd click $((20 + 145 + 22)) $((screen_h - 260 + 200 - 38)); sleep 0.4
 check "a click (no drag) on the timer card's button still starts it ($(msg timer))" 'msg timer | grep -q "^stopwatch running"'

@@ -190,6 +190,15 @@ and versions follow [semantic versioning](https://semver.org/). Every number und
   `settings-test.sh` (a big headless screen for the sidebar). Opens in 15.5 ms (median of 5,
   `bench/results/2026-11-28-eclipse-settings-window.json`); while open, its surface is larger than the old list's.
 
+- **The desktop's menu** (after Serpantinum's `popouts/DesktopMenu.qml`): right-click the
+  wallpaper for a row of icons (a terminal, a screenshot of an area, night light, reload Eclipse)
+  and Wallpaper, Desktop widgets, Theme and Settings (those two opening on their Settings page).
+  Right-click a desktop card for the same with **Remove this widget** and Widget settings
+  first. (The music card's next track moved from its right-click to its middle-click.) Tested
+  in `bar-test.sh` (a virtual pointer's right-click; `pointerdrag` learnt `rclick`).
+- **`eclipse-msg media play-pause|next|previous|stop`**: the player the bar shows. The media keys
+  use it now (with `playerctl` after it, if eclipsed isn't running): they ran `playerctl` alone,
+  which isn't always installed (it went with Serpantinum's packages here, so the keys did nothing).
 - **The lock screen dashboard** (`lock_dashboard = on`; Settings → When you're away), translated
   from Serpantinum's `lock/Lock.qml`: typing on the lock screen opens it, a 440 wide middle (your
   picture, the time, the date, the password box) growing out, then two 390 wide wings, with

@@ -11,6 +11,7 @@
 // few kilobytes big, from which the desktop clock reads its colours.
 class Wallpaper {
   public:
+    std::function<void(uint32_t button, double x, double y)> on_click; // a click on the desktop (the right button: its menu)
     // transition: how a change of picture shows (eclipse.conf: wallpaper_transition), "" for
     // none (the first picture). "fade": it goes over the old one under another name
     // ("eclipse-wallpaper-fade"), which Hyprland's rules fade in. "circle", "wipe": it is drawn

@@ -40,15 +40,16 @@ static void move_to(double x, double y) {
     wl_display_roundtrip(dpy);
     usleep(16000);
 }
+static uint32_t which = BTN_LEFT;
 static void button(int down) {
-    zwlr_virtual_pointer_v1_button(ptr, t += 8, BTN_LEFT, down ? WL_POINTER_BUTTON_STATE_PRESSED : WL_POINTER_BUTTON_STATE_RELEASED);
+    zwlr_virtual_pointer_v1_button(ptr, t += 8, which, down ? WL_POINTER_BUTTON_STATE_PRESSED : WL_POINTER_BUTTON_STATE_RELEASED);
     zwlr_virtual_pointer_v1_frame(ptr);
     wl_display_roundtrip(dpy);
     usleep(30000);
 }
 
 int main(int argc, char** argv) {
-    if (argc < 6) { fputs("usage: pointerdrag W H drag X1 Y1 X2 Y2 | pointerdrag W H click X Y\n", stderr); return 2; }
+    if (argc < 6) { fputs("usage: pointerdrag W H drag X1 Y1 X2 Y2 | pointerdrag W H click|rclick X Y\n", stderr); return 2; }
     dpy = wl_display_connect(NULL);
     if (!dpy) { fputs("pointerdrag: no compositor\n", stderr); return 1; }
     struct wl_registry* reg = wl_display_get_registry(dpy);
@@ -60,7 +61,8 @@ int main(int argc, char** argv) {
     const double x1 = atof(argv[4]), y1 = atof(argv[5]);
     move_to(x1, y1);
     usleep(100000);
-    if (!strcmp(argv[3], "click")) {
+    if (!strcmp(argv[3], "rclick")) which = BTN_RIGHT;
+    if (!strcmp(argv[3], "click") || !strcmp(argv[3], "rclick")) {
         button(1);
         button(0);
     } else if (!strcmp(argv[3], "drag") && argc >= 8) {

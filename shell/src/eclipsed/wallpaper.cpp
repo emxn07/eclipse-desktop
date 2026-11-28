@@ -36,6 +36,9 @@ Wallpaper::Wallpaper(Client& c, Output* o, const std::string& transition) : m_ou
     cfg.free_after_upload = true;
     m_surface             = std::make_unique<LayerSurface>(c, cfg);
     m_surface->on_draw    = [this](cairo_t* cr, int w, int h) { draw(cr, w, h); };
+    m_surface->on_click   = [this](uint32_t b, double x, double y) {
+        if (on_click) on_click(b, x, y);
+    };
 }
 
 void Wallpaper::draw(cairo_t* cr, int w, int h) {

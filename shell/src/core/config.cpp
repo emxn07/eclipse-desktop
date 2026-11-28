@@ -113,7 +113,7 @@ void Config::load() {
         {"desk_calendar", &desk_calendar}, {"desk_calendar_position", &desk_calendar_position},
         {"desk_analog", &desk_analog}, {"desk_analog_position", &desk_analog_position},
         {"desk_usage", &desk_usage}, {"desk_usage_position", &desk_usage_position},
-        {"desk_timer", &desk_timer}, {"desk_timer_position", &desk_timer_position},
+        {"desk_timer", &desk_timer}, {"desk_timer_position", &desk_timer_position}, {"desk_weather", &desk_weather}, {"desk_weather_position", &desk_weather_position},
     };
     std::map<std::string, int*> numbers = {
         {"persistent_workspaces", &persistent_workspaces}, {"bar_height", &bar_height},

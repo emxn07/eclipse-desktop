@@ -7,6 +7,7 @@
 
 #include "status.hpp"
 #include "timer.hpp"
+#include "weather.hpp"
 #include "surface.hpp"
 
 // Moving the cards with the pointer: eclipsed tells them how big each screen is (logical px)
@@ -91,6 +92,22 @@ class DeskUsage {
     Output*                       m_output;
     std::unique_ptr<LayerSurface> m_surface;
     int                           m_pct[3] = {-1, -1, -1}; // processor, memory, disk
+};
+
+// The weather now (eclipse.conf: desk_weather), after Serpantinum's compact weather face: the
+// sky's icon in the accent, the temperature large beside it, what it is like under that. Redrawn
+// only when the forecast changes (every 30 minutes at most).
+class DeskWeather {
+  public:
+    DeskWeather(Client& c, Output* o);
+    Output* output() const { return m_output; }
+    void    update(const weather::Report& r);
+
+  private:
+    void draw(cairo_t* cr, int w, int h);
+    Output*                       m_output;
+    std::unique_ptr<LayerSurface> m_surface;
+    weather::Report               m_report;
 };
 
 // The timer, stopwatch and pomodoro (eclipse.conf: desk_timer), played with directly: the tabs

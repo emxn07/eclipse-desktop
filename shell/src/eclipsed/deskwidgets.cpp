@@ -59,35 +59,86 @@ void corner(const std::string& pos, int cw, int ch, int sw, int sh, int& x, int&
 
 // Drag a card with the left button to move it; a press that doesn't move is a click
 // (`click`, with where it was). Other buttons click at once.
+// Where a card is set to go (its _position setting)
+std::string position_of(const std::string& key) {
+    for (auto& [k, v] : std::initializer_list<std::pair<const char*, const std::string*>>{
+             {"desk_media_position", &config().desk_media_position}, {"desk_calendar_position", &config().desk_calendar_position},
+             {"desk_analog_position", &config().desk_analog_position}, {"desk_usage_position", &config().desk_usage_position},
+             {"desk_timer_position", &config().desk_timer_position}, {"desk_weather_position", &config().desk_weather_position}})
+        if (key == k) return *v;
+    return "";
+}
+
+// Every card that can be dragged, so a dragged one can line up with the others. Each entry lives
+// as long as its surface (the surface's callbacks hold it); the list keeps only weak references.
+struct Drag {
+    bool          down = false, moving = false;
+    double        px = 0, py = 0;
+    int           x = 0, y = 0, sw = 0, sh = 0;
+    LayerSurface* s = nullptr;
+    Output*       o = nullptr;
+    std::string   key;
+};
+std::vector<std::weak_ptr<Drag>> g_draggable;
+
+// Serpantinum's snapping (widgets/WidgetRedactor.qml, calculateSnap): within 12 px, the dragged
+// card's left edge, middle or right edge goes to the screen's middle or to another card's edge or
+// middle; the same up and down. Then it is kept on the screen.
+void snap(const Drag& d, int& x, int& y) {
+    constexpr double NEAR = 12;
+    const double w = d.s->width(), h = d.s->height();
+    double best_x = NEAR, best_y = NEAR, sx = x, sy = y;
+    auto try_x = [&](double target) {
+        for (double edge : {(double)x, x + w / 2, x + w})
+            if (std::abs(edge - target) < best_x) best_x = std::abs(edge - target), sx = x + (target - edge);
+    };
+    auto try_y = [&](double target) {
+        for (double edge : {(double)y, y + h / 2, y + h})
+            if (std::abs(edge - target) < best_y) best_y = std::abs(edge - target), sy = y + (target - edge);
+    };
+    try_x(d.sw / 2.0);
+    try_y(d.sh / 2.0);
+    for (auto& weak : g_draggable) {
+        auto other = weak.lock();
+        if (!other || other.get() == &d || other->o != d.o || !other->s) continue;
+        int ox, oy;
+        corner(position_of(other->key), other->s->width(), other->s->height(), d.sw, d.sh, ox, oy);
+        const double ow = other->s->width(), oh = other->s->height();
+        for (double t : {(double)ox, ox + ow / 2, ox + ow}) try_x(t);
+        for (double t : {(double)oy, oy + oh / 2, oy + oh}) try_y(t);
+    }
+    x = std::clamp((int)std::lround(sx), 0, std::max(0, d.sw - (int)w));
+    y = std::clamp((int)std::lround(sy), 0, std::max(0, d.sh - (int)h));
+}
+
 void make_draggable(LayerSurface& s, Output* o, const std::string& key, std::function<void(uint32_t, double, double)> click) {
-    struct State { bool down = false, moving = false; double px = 0, py = 0; int x = 0, y = 0, sw = 0, sh = 0; };
-    auto st = std::make_shared<State>();
+    auto st = std::make_shared<Drag>();
+    st->s = &s, st->o = o, st->key = key;
+    std::erase_if(g_draggable, [](auto& w) { return w.expired(); });
+    g_draggable.push_back(st);
     s.on_click = [st, click](uint32_t b, double x, double y) {
         if (b != BTN_LEFT) {
             if (click) click(b, x, y);
             return;
         }
-        *st = State{};
-        st->down = true, st->px = x, st->py = y;
+        st->down = true, st->moving = false, st->px = x, st->py = y;
     };
     s.on_motion = [st, &s, o, key](double x, double y) {
         if (!st->down) return;
         if (!st->moving) {
             if (std::hypot(x - st->px, y - st->py) < 5) return; // not yet: it may be a click
             if (!desk::screen_size || !o || !desk::screen_size(o->name, st->sw, st->sh)) return;
-            std::string pos;
-            for (auto& [k, v] : std::initializer_list<std::pair<const char*, const std::string*>>{
-                     {"desk_media_position", &config().desk_media_position}, {"desk_calendar_position", &config().desk_calendar_position},
-                     {"desk_analog_position", &config().desk_analog_position}, {"desk_usage_position", &config().desk_usage_position},
-                     {"desk_timer_position", &config().desk_timer_position}})
-                if (key == k) pos = *v;
-            corner(pos, s.width(), s.height(), st->sw, st->sh, st->x, st->y);
+            corner(position_of(key), s.width(), s.height(), st->sw, st->sh, st->x, st->y);
             st->moving = true;
             s.set_anchor(ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP | ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT);
         }
-        // the card follows the pointer: it moves by as much as the pointer moved on it
-        st->x = std::clamp(st->x + (int)std::lround(x - st->px), 0, std::max(0, st->sw - s.width()));
-        st->y = std::clamp(st->y + (int)std::lround(y - st->py), 0, std::max(0, st->sh - s.height()));
+        // the card follows the pointer (it moves by as much as the pointer moved on it), then
+        // lines up with the screen's middle or another card if one is near
+        st->x += (int)std::lround(x - st->px);
+        st->y += (int)std::lround(y - st->py);
+        // (the next move starts from where it is shown: while snapped, the pointer drifts off the
+        // point it held, and once that is more than the snapping distance the card lets go)
+        snap(*st, st->x, st->y);
         s.set_margins(st->y, 0, 0, st->x);
     };
     s.on_release = [st, click, key](uint32_t, double, double) {
@@ -507,4 +558,60 @@ void DeskTimer::draw(cairo_t* cr, int w, int h) {
     };
     button(m_reset, w / 2.0 - 40, 17, icon::restart, false);
     button(m_play, w / 2.0 + 22, 22, m_timer.running() ? icon::pause : icon::play, true);
+}
+
+// ------------------------------------------------------------------ weather
+// After Serpantinum's widgets/faces/weather/WeatherFaceCompact.qml (AGPL-3.0-or-later, Copyright
+// (C) 2026 Illia Miroshnichenko): 250 x 120; the icon at 0.65 of its half, the temperature 0.45.
+constexpr int WW = 250, WH = 120;
+
+DeskWeather::DeskWeather(Client& c, Output* o) : m_output(o) {
+    LayerSurface::Config cfg;
+    place(cfg, config().desk_weather_position);
+    cfg.width          = WW;
+    cfg.height         = WH;
+    cfg.ns             = "eclipse-desk-weather";
+    cfg.output         = o;
+    cfg.paced          = true;
+    m_surface          = std::make_unique<LayerSurface>(c, cfg);
+    m_surface->on_draw = [this](cairo_t* cr, int w, int h) { draw(cr, w, h); };
+    make_draggable(*m_surface, o, "desk_weather_position", nullptr);
+}
+
+void DeskWeather::update(const weather::Report& r) {
+    if (r == m_report) return;
+    m_report = r;
+    m_surface->request_redraw();
+}
+
+void DeskWeather::draw(cairo_t* cr, int w, int h) {
+    card(cr, w, h);
+    const double half = w / 2.0, m = 12;
+    if (!m_report.ok) {
+        draw::TextOpts o{theme::font, theme::overlay0, w - 30};
+        int tw, th;
+        draw::measure("No weather yet", o, tw, th);
+        draw::text_vcenter(cr, (w - tw) / 2.0, h / 2.0, "No weather yet", o);
+        return;
+    }
+    // the icon in the left half, the accent; the temperature and the sky in the right
+    draw::TextOpts io{theme::font_big, theme::lavender};
+    io.px = std::min(half, (double)h) * 0.62;
+    int iw, ih;
+    const char* glyph = weather::icon(m_report.code, m_report.day);
+    draw::measure(glyph, io, iw, ih);
+    draw::text_vcenter(cr, m + (half - m - iw) / 2.0, h / 2.0, glyph, io);
+    draw::TextOpts to{theme::font_bold, theme::text};
+    to.px = std::min(half, (double)h) * 0.42;
+    const std::string temp = std::to_string(m_report.temp) + "°";
+    int tw, th;
+    draw::measure(temp, to, tw, th);
+    draw::TextOpts so{theme::font, theme::subtext, (int)(half - m)};
+    so.px = 11;
+    int sw, sh;
+    const std::string sky = weather::describe(m_report.code);
+    draw::measure(sky, so, sw, sh);
+    const double top = (h - th - sh) / 2.0;
+    draw::text(cr, half + (half - m - tw) / 2.0, top, temp, to);
+    draw::text(cr, half + std::max(0.0, (half - m - sw) / 2.0), top + th, sky, so);
 }

@@ -190,6 +190,16 @@ and versions follow [semantic versioning](https://semver.org/). Every number und
   `settings-test.sh` (a big headless screen for the sidebar). Opens in 15.5 ms (median of 5,
   `bench/results/2026-11-28-eclipse-settings-window.json`); while open, its surface is larger than the old list's.
 
+- **Desktop cards snap into line** when dragged (Serpantinum's `WidgetRedactor.qml`): within 12 px,
+  a card's left edge, middle or right edge goes to the screen's middle or to another card's edge
+  or middle, and the same up and down; pulled further, it lets go. Tested in `bar-test.sh`.
+- **The weather on the desktop** (`desk_weather = on`, `desk_weather_position`; Settings → On the
+  desktop), after Serpantinum's compact weather face: a 250 x 120 card, the sky's icon in the
+  accent, the temperature large, the sky in words under it. Drawn again only when the forecast
+  changes; the forecast is fetched while it or the bar's widget shows it.
+- **A digital clock face** (`desk_clock_style = digital`; Settings → Desktop clock → Clock face,
+  which now steps through line, stacked and digital), after Serpantinum's `ClockFaceDigital.qml`:
+  a card, the hour over the minutes (those heavy and in the accent), the date in a pill.
 - **`panels-test.sh`** (new): the control centre, Settings, the dashboard, Wi-Fi, Bluetooth and
   the media panel opened on a full-size test screen, checked for what they draw: eclipse-launch
   writes each frame's drawn rows, tiles, cards and parts to the file named by `ECLIPSE_DRAWLOG`
@@ -247,6 +257,9 @@ and versions follow [semantic versioning](https://semver.org/). Every number und
   (`Panel::ask_for`); it behaves as before.
 
 ### Fixed
+
+- `bar-test.sh`: its timer-card click hit the dock (on by default, over the card's foot on a
+  tall test window); the dock is off until the dock's own checks.
 
 - The control centre showed only the first tile of each line (Wi-Fi, Stay awake, Screenshot):
   the Settings window's change to skip rows of no height also skipped the 2nd and 3rd tiles of

@@ -239,6 +239,7 @@ int main(int argc, char** argv) {
     };
     std::vector<std::unique_ptr<DeskCalendar>> calendars;
     std::vector<std::unique_ptr<DeskAnalog>>   analogs;
+    std::vector<std::unique_ptr<DeskWeather>>  weather_cards;
     std::vector<std::unique_ptr<DeskUsage>>    usages;
     std::vector<std::unique_ptr<DeskTimer>>    timer_cards;
     std::vector<std::unique_ptr<Dock>>         docks;
@@ -321,6 +322,10 @@ int main(int argc, char** argv) {
         }
         if (config().desk_calendar != "off") calendars.push_back(std::make_unique<DeskCalendar>(client, o));
         if (config().desk_analog == "on") analogs.push_back(std::make_unique<DeskAnalog>(client, o));
+        if (config().desk_weather == "on") {
+            weather_cards.push_back(std::make_unique<DeskWeather>(client, o));
+            weather_cards.back()->update(state.weather);
+        }
         if (config().desk_timer == "on") timer_cards.push_back(std::make_unique<DeskTimer>(client, o, timer));
         if (config().dock != "off") {
             docks.push_back(std::make_unique<Dock>(client, o, hypr));
@@ -377,6 +382,7 @@ int main(int argc, char** argv) {
         media_cards.clear();
         calendars.clear();
         analogs.clear();
+        weather_cards.clear();
         usages.clear();
         timer_cards.clear();
         docks.clear();
@@ -396,6 +402,7 @@ int main(int argc, char** argv) {
         std::erase_if(media_cards, [o](auto& c) { return c->output() == o; });
         std::erase_if(calendars, [o](auto& c) { return c->output() == o; });
         std::erase_if(analogs, [o](auto& c) { return c->output() == o; });
+        std::erase_if(weather_cards, [o](auto& c) { return c->output() == o; });
         std::erase_if(usages, [o](auto& c) { return c->output() == o; });
         std::erase_if(timer_cards, [o](auto& c) { return c->output() == o; });
         std::erase_if(docks, [o](auto& d) { return d->output() == o; });
@@ -532,8 +539,11 @@ int main(int argc, char** argv) {
     auto     show_weather = [&] {
         state.weather         = forecast.report();
         state.weather_problem = forecast.problem();
+        for (auto& c : weather_cards) c->update(state.weather);
     };
-    forecast.configure(on_bar("weather"));
+    // fetched while something shows it: the bar's widget or the desktop card
+    auto weather_wanted = [&] { return on_bar("weather") || config().desk_weather == "on"; };
+    forecast.configure(weather_wanted());
     show_weather();
 
     // ---------------------------------------------------------------- your own widgets
@@ -743,7 +753,11 @@ int main(int argc, char** argv) {
         const bool clock_changed = now.desk_clock != old.desk_clock || now.desk_clock_position != old.desk_clock_position ||
                                    now.desk_clock_font != old.desk_clock_font || now.desk_clock_size != old.desk_clock_size ||
                                    now.desk_clock_format != old.desk_clock_format || now.desk_clock_date != old.desk_clock_date ||
-                                   now.desk_clock_color != old.desk_clock_color || now.desk_clock_style != old.desk_clock_style;
+                                   now.desk_clock_color != old.desk_clock_color || now.desk_clock_style != old.desk_clock_style ||
+                                   // (the digital face is drawn in the theme's colours and font)
+                                   (now.desk_clock_style == "digital" && (now.theme != old.theme || now.theme_mode != old.theme_mode ||
+                                                                         now.accent != old.accent || now.opacity != old.opacity ||
+                                                                         now.font != old.font || now.font_size != old.font_size));
         // a card's new place: unless it is where the pointer just put it (it is there already)
         auto moved = [&](const char* key, const std::string& a, const std::string& b) {
             if (a == b) return false;
@@ -756,6 +770,7 @@ int main(int argc, char** argv) {
             moved("desk_analog_position", now.desk_analog_position, old.desk_analog_position) || now.desk_usage != old.desk_usage ||
             moved("desk_usage_position", now.desk_usage_position, old.desk_usage_position) || now.desk_timer != old.desk_timer ||
             moved("desk_timer_position", now.desk_timer_position, old.desk_timer_position) ||
+            now.desk_weather != old.desk_weather || moved("desk_weather_position", now.desk_weather_position, old.desk_weather_position) ||
             now.dock != old.dock || now.dock_apps != old.dock_apps ||
             // a new look: they are drawn in the theme's colours and font
             now.theme != old.theme || now.theme_mode != old.theme_mode || now.accent != old.accent || now.opacity != old.opacity ||
@@ -789,7 +804,7 @@ int main(int argc, char** argv) {
         }
         configure_tray();
         configure_taskbar();
-        forecast.configure(on_bar("weather"));
+        forecast.configure(weather_wanted());
         show_weather();
         agenda.configure();
         state.next_event = agenda.next();
@@ -1283,6 +1298,7 @@ int main(int argc, char** argv) {
     media_cards.clear();
     calendars.clear();
     analogs.clear();
+    weather_cards.clear();
     usages.clear();
     timer_cards.clear();
     docks.clear();

@@ -47,6 +47,7 @@ cat > "$work/config/eclipse/eclipse.conf" <<'CONF'
 wallpaper = none
 desk_clock = off
 desk_media = off
+dock = off
 launcher_standby = off
 idle_lock = 0
 idle_screen_off = 0
@@ -171,17 +172,23 @@ for mon in json.load(sys.stdin).values():
 conf="$work/config/eclipse/eclipse.conf"
 printf 'desk_usage = on\ndesk_usage_position = 40,60\ndesk_timer_position = 20,%d\n' $((screen_h - 260)) >> "$conf"; msg reload > /dev/null
 check "a card at a place of its own (40,60)" 'wait_for "[ \"\$(layer_xy eclipse-desk-usage)\" = \"40 60\" ]"'
-pd drag 60 80 110 150; sleep 0.5
+# (the usage card is 300 x 128, the timer card 290 x 200 at 20,h-260: dropped at 50,130 it is
+# more than 12 px from every line it would snap to)
+pd drag 60 80 70 150; sleep 0.5
 moved="$(sed -n 's/^desk_usage_position *= *//p' "$conf" | tail -1)"
-check "dragged 50 right and 70 down, it stays there ($moved; on screen $(layer_xy eclipse-desk-usage))" \
-      '[ "$moved" = "90,130" ] && [ "$(layer_xy eclipse-desk-usage)" = "90 130" ]'
+check "dragged 10 right and 70 down, it stays there ($moved; on screen $(layer_xy eclipse-desk-usage))" \
+      '[ "$moved" = "50,130" ] && [ "$(layer_xy eclipse-desk-usage)" = "50 130" ]'
+# snapping (Serpantinum's): dropped with its middle 6 px left of the screen's, it goes to the middle
+pd drag 100 150 $((100 + screen_w / 2 - 6 - 200)) 150; sleep 0.5
+moved="$(sed -n 's/^desk_usage_position *= *//p' "$conf" | tail -1)"
+check "  6 px off the screen's middle, it snaps to it ($moved)" '[ "$moved" = "$(((screen_w - 300) / 2)),130" ]'
 msg timer reset > /dev/null; msg timer stopwatch > /dev/null; msg timer reset > /dev/null
 pd click $((20 + 145 + 22)) $((screen_h - 260 + 200 - 38)); sleep 0.4
 check "a click (no drag) on the timer card's button still starts it ($(msg timer))" 'msg timer | grep -q "^stopwatch running"'
 
 # the dock (smart): up on an empty workspace; with a window open, tucked into the bottom edge
 # until the pointer touches it (the bar to the top first, so that the edge is the dock's)
-sed -i 's/^bar_position = bottom$/bar_position = top/' "$conf"; msg reload > /dev/null; sleep 0.8
+sed -i 's/^bar_position = bottom$/bar_position = top/; s/^dock = off$/dock = smart/' "$conf"; msg reload > /dev/null; sleep 0.8
 dock_h() { hyprctl -i "$sig" -j layers | python3 -c '
 import json, sys
 for mon in json.load(sys.stdin).values():

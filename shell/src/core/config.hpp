@@ -108,6 +108,8 @@ struct Config {
     std::string desk_usage_position    = "bottom-right";
     std::string desk_timer             = "off";           // the timer, stopwatch and pomodoro, played with on the desktop
     std::string desk_timer_position    = "left";
+    std::string desk_weather           = "off";           // the weather now: its icon and the temperature, on a card (Serpantinum's compact face)
+    std::string desk_weather_position  = "top-left";
     std::string volume_sound = "/usr/share/sounds/freedesktop/stereo/audio-volume-change.oga"; // "off" for silence
     // when you leave the PC alone: minutes, decimals allowed, 0 for never
     std::string idle_lock         = "5";

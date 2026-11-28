@@ -1676,12 +1676,14 @@ apps.begin(), apps.end(), [&](const std::string& a, const std::string& b) {
         config().load();
         p.rebuild();
     }));
-    items.push_back(toggle("Hours over the minutes", "On the desktop and the lock screen", icon::clock, c.desk_clock_style == "stacked",
-                           [&p](bool v) {
-                               config_set("desk_clock_style", v ? "stacked" : "line");
-                               config().load();
-                               p.rebuild();
-                           }));
+    {
+        const std::string face = c.desk_clock_style == "stacked" || c.desk_clock_style == "digital" ? c.desk_clock_style : "line";
+        const char*       what = face == "stacked" ? "the hours over the minutes (the lock screen too)"
+                               : face == "digital" ? "a card: the hour over the minutes, the date in a pill"
+                                                   : "one line";
+        items.push_back(action("Clock face: " + face, std::string(what) + " · Enter for the next", icon::clock, theme::blue,
+                               [cycle, face] { return cycle("desk_clock_style", {"line", "stacked", "digital"}, face); }));
+    }
     if (desk_on) {
         items.push_back(toggle("Show the date under it", "", icon::calendar, c.desk_clock_date != "off" && !c.desk_clock_date.empty(),
                                [&p](bool v) {
@@ -1786,6 +1788,14 @@ apps.begin(), apps.end(), [&](const std::string& a, const std::string& b) {
     if (c.desk_timer == "on")
         items.push_back(action("  Where: " + c.desk_timer_position, "Enter moves it", icon::tune, theme::blue,
                                [cycle, places, &c] { return cycle("desk_timer_position", places, c.desk_timer_position); }));
+    items.push_back(toggle("The weather", "Its icon and the temperature, on a card", weather::icon(2, true), c.desk_weather == "on", [&p](bool v) {
+        config_set("desk_weather", v ? "on" : "off");
+        config().load();
+        p.rebuild();
+    }));
+    if (c.desk_weather == "on")
+        items.push_back(action("  Where: " + c.desk_weather_position, "Enter moves it", icon::tune, theme::blue,
+                               [cycle, places, &c] { return cycle("desk_weather_position", places, c.desk_weather_position); }));
 
     items.push_back(page("Sound", icon::vol_hi));
     items.push_back(toggle("Play a sound when the volume changes", "So you can hear the new level", icon::vol_hi,

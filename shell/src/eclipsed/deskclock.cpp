@@ -27,6 +27,24 @@ draw::TextOpts time_font() {
     o.spacing = -o.px * 0.02; // large digits look better set a little tight
     return o;
 }
+// desk_clock_style = digital, after Serpantinum's widgets/faces/clock/ClockFaceDigital.qml (AGPL-3.0-
+// or-later, Copyright (C) 2026 Illia Miroshnichenko): a card, the hour in the regular weight over the
+// minutes in the heavy one and the accent, the date in a small pill under them. In the theme's font.
+bool digital() { return config().desk_clock_style == "digital"; }
+constexpr int CARD_PAD = 24; // inside the card, round the time
+draw::TextOpts digital_font(bool minutes) {
+    draw::TextOpts o{minutes ? theme::font_bold : theme::font, minutes ? theme::lavender : theme::text};
+    o.px      = std::clamp(config().desk_clock_size, 24, 600) * 0.8;
+    o.spacing = -o.px * 0.03;
+    return o;
+}
+draw::TextOpts badge_font() {
+    draw::TextOpts o{theme::font_bold, theme::subtext};
+    o.px      = std::max(11.0, std::clamp(config().desk_clock_size, 24, 600) * 0.1);
+    o.spacing = o.px * 0.12;
+    return o;
+}
+
 draw::TextOpts date_font() {
     draw::TextOpts o{config().desk_clock_font.c_str()};
     o.px      = std::max(13.0, std::clamp(config().desk_clock_size, 24, 600) * 0.17);
@@ -59,7 +77,7 @@ uint32_t anchor_for(const std::string& pos) {
 // 12- or 24-hour as desk_clock_format has it
 std::string clock_text() {
     const std::string& f = config().desk_clock_format;
-    if (config().desk_clock_style != "stacked") return now(f);
+    if (config().desk_clock_style != "stacked" && !digital()) return now(f);
     const bool twelve = f.find("%I") != std::string::npos || f.find("%l") != std::string::npos;
     return now(twelve ? "%I" : "%H") + "\n" + now("%M");
 }
@@ -91,6 +109,22 @@ DeskClock::DeskClock(Client& c, Output* o) : m_output(o) {
 
 void DeskClock::measure() {
     m_time_w = m_time_h = m_date_w = m_date_h = 0;
+    if (digital()) { // the card: two lines of time, the date's pill under them
+        std::string date = m_date;
+        for (auto& ch : date) ch = (char)toupper((unsigned char)ch);
+        const auto nl = m_time.find('\n');
+        int h0 = 0, h1 = 0;
+        draw::measure(m_time.substr(0, nl), digital_font(false), m_line_w[0], h0);
+        draw::measure(nl == std::string::npos ? " " : m_time.substr(nl + 1), digital_font(true), m_line_w[1], h1);
+        m_line_h = (int)std::round(std::max(h0, h1) * STACK_LINE);
+        m_time_w = std::max(m_line_w[0], m_line_w[1]);
+        m_time_h = m_line_h + std::max(h0, h1);
+        if (!date.empty()) draw::measure(date, badge_font(), m_date_w, m_date_h);
+        const int badge_w = date.empty() ? 0 : m_date_w + 24, badge_h = date.empty() ? 0 : m_date_h + 10;
+        m_w = std::max(m_time_w, badge_w) + 2 * CARD_PAD + 2 * PAD;
+        m_h = m_time_h + (badge_h ? 8 + badge_h : 0) + 2 * CARD_PAD + 2 * PAD;
+        return;
+    }
     if (auto nl = m_time.find('\n'); nl != std::string::npos) { // stacked
         int h0, h1;
         draw::measure(m_time.substr(0, nl), time_font(), m_line_w[0], h0);
@@ -153,6 +187,27 @@ void DeskClock::recolor() {
 }
 
 void DeskClock::draw(cairo_t* cr, int w, int h) {
+    if (digital()) {
+        const double cx = PAD, cy = PAD, cw = w - 2 * PAD, ch = h - 2 * PAD, r = std::min(28.0, ch * 0.18);
+        draw::fill_rounded(cr, cx, cy + 3, cw, ch, r, theme::Color{0, 0, 0, 0.18}); // a soft shadow
+        draw::fill_rounded(cr, cx, cy, cw, ch, r, theme::panel());
+        draw::rounded_rect(cr, cx + 0.5, cy + 0.5, cw - 1, ch - 1, r);
+        draw::color(cr, theme::fade(theme::surface0, 0.9));
+        cairo_set_line_width(cr, 1);
+        cairo_stroke(cr);
+        const auto   nl = m_time.find('\n');
+        const double ty = cy + CARD_PAD;
+        draw::text(cr, std::round((w - m_line_w[0]) / 2.0), ty, m_time.substr(0, nl), digital_font(false));
+        if (nl != std::string::npos) draw::text(cr, std::round((w - m_line_w[1]) / 2.0), ty + m_line_h, m_time.substr(nl + 1), digital_font(true));
+        if (m_date_w > 0) {
+            std::string date = m_date;
+            for (auto& c : date) c = (char)toupper((unsigned char)c);
+            const double bw = m_date_w + 24, bh = m_date_h + 10, bx = std::round((w - bw) / 2.0), by = ty + m_time_h + 8;
+            draw::fill_rounded(cr, bx, by, bw, bh, bh / 2, theme::surface1);
+            draw::text(cr, bx + 12, by + 5, date, badge_font());
+        }
+        return;
+    }
     auto tf = time_font(), df = date_font();
     const double tx = std::round((w - m_time_w) / 2.0), ty = PAD;
     const double dx = std::round((w - m_date_w) / 2.0), dy = PAD + m_time_h;

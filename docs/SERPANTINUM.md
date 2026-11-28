@@ -65,8 +65,8 @@ for detail on a piece before building it.
 
 | Serpantinum | Eclipse | Notes |
 | --- | --- | --- |
-| Widgets with several faces each (clock analog/digital/material/minimal/stretched; CPU/RAM/disk as text, circle, graph; battery; music, lyrics; timer/stopwatch/pomodoro; notes; image; GitHub; snake) | 🟡 | analog (wavy) clock, usage rings, timer, now-playing card, calendar |
-| Widget picker; drag, snap and resize | 🟡 | dragged anywhere with the pointer (kept as X,Y); no picker, snap or resize yet |
+| Widgets with several faces each (clock analog/digital/material/minimal/stretched; CPU/RAM/disk as text, circle, graph; battery; music, lyrics; timer/stopwatch/pomodoro; notes; image; GitHub; snake) | 🟡 | analog (wavy) clock, clock faces line / stacked / digital, usage rings, timer, now-playing card, calendar, weather (compact) |
+| Widget picker; drag, snap and resize | 🟡 | dragged anywhere, snapping to the screen's middle and each other (2026-11-28); chosen in Settings → On the desktop (rows, not a gallery); no resize |
 | Dock (apps, running windows, picker) | 🟡 | back (the user, 2026-11-27): Serpantinum's defaults (44 px, 120 % hover, smart hide, running dots, focus running); no app picker, drag to reorder, or menu yet |
 | Wallpaper picker: slanted carousel, colour chips | ✅ | `wallpaper_picker = carousel` |
 | Wallpaper transitions (fade, wipe, circle...) | 🟡 | fade, circle, wipe |

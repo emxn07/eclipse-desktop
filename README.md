@@ -346,7 +346,8 @@ ones:
 | `desk_clock_size` | `132` | digit height in pixels |
 | `desk_clock_format`, `desk_clock_date` | `%H:%M`, `%A, %d %B` | `off` for no date |
 | `desk_clock_color` | `auto` | or `#rrggbb` |
-| `desk_clock_style` | `line` | `stacked`: the hours over the minutes, on the desktop and the lock screen |
+| `desk_clock_style` | `line` | `stacked`: the hours over the minutes, on the desktop and the lock screen; `digital`: a card |
+| `desk_weather` | `off` | `on`: the weather on a card (`desk_weather_position`) |
 | `desk_media`, `desk_media_position` | `on`, `bottom-left` | now-playing card, shown while something plays |
 | `visualizer` | `on` | music bars (cava) on the `visualizer` widget and the card |
 | `desk_calendar`, `desk_calendar_position` | `off`, `top-right` | this month |

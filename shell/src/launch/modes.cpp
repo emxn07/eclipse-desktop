@@ -165,11 +165,37 @@ void add_settings_apps(std::vector<App>& apps) {
                     "power shutdown restart reboot logout lock suspend sleep", "eclipse:power", false});
 }
 
+// The name an app has in dock_apps, if it is in the dock ("" if not)
+std::string dock_name(Panel& p, const App& a) {
+    std::istringstream in(config().dock_apps);
+    for (std::string w; in >> w;)
+        if (const App* d = find_app(p.apps, w); d && d->id == a.id) return w;
+    return "";
+}
+
 Item app_item(Panel& p, const App& a) {
     Item it;
     it.title      = a.name;
     it.subtitle   = a.comment.empty() ? a.generic : a.comment;
     it.history_id = a.id;
+    if (a.exec.rfind("eclipse:", 0) != 0) { // right-click (or Ctrl + D): into the dock, or out of it
+        const std::string in_dock = dock_name(p, a);
+        if (!in_dock.empty()) it.subtitle = "In the dock · " + it.subtitle;
+        it.context = [&p, in_dock, id = a.id] {
+            std::istringstream in(config().dock_apps);
+            std::string        list;
+            for (std::string w; in >> w;)
+                if (w != in_dock) list += (list.empty() ? "" : " ") + w;
+            if (in_dock.empty()) { // at the end, by its desktop file's name
+                std::string name = id;
+                if (name.size() > 8 && name.compare(name.size() - 8, 8, ".desktop") == 0) name.resize(name.size() - 8);
+                list += (list.empty() ? "" : " ") + name;
+            }
+            config_set("dock_apps", list); // eclipsed sees the file change and redraws the dock
+            config().load();
+            p.rebuild();
+        };
+    }
     if (a.exec.rfind("eclipse:", 0) == 0) {
         Mode m;
         mode_from_flag("--" + a.exec.substr(8), m);

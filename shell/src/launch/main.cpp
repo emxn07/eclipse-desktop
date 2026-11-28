@@ -2116,6 +2116,12 @@ int main(int argc, char** argv) {
                 break;
             default:
                 if (ctrl && (sym == XKB_KEY_n || sym == XKB_KEY_j)) { move(1); return; }
+                if (ctrl && (sym == XKB_KEY_d || sym == XKB_KEY_D) && selected < (int)rows.size() && rows[selected].context) { // the right-click action
+                    rows[selected].context();
+                    after_change();
+                    full_redraw();
+                    return;
+                }
                 if (ctrl && (sym == XKB_KEY_p || sym == XKB_KEY_k)) { move(-1); return; }
                 if (ctrl && (sym == XKB_KEY_u || sym == XKB_KEY_U) && typing) { p.query.clear(); break; }
                 if (!typing && !ctrl && (sym == XKB_KEY_n || sym == XKB_KEY_p) && player_row >= 0 && player_row < (int)rows.size()) {
@@ -2211,6 +2217,16 @@ int main(int argc, char** argv) {
             return;
         }
         if (x < L.x || x >= L.x + L.w || y < L.y || y >= L.y + L.h) { p.running = false; return; } // clicked outside
+        if (button == BTN_RIGHT) { // a row's second action (an app: into the dock, or out of it)
+            const int i = grid() ? tile_at(x, y) : row_at(x, y);
+            if (i >= 0 && i < (int)rows.size() && rows[i].context) {
+                selected = i;
+                rows[i].context();
+                after_change();
+                full_redraw();
+            }
+            return;
+        }
         if (button != BTN_LEFT) return;
         if (carousel_mode(p.mode)) {
             for (auto& c : car_chips)

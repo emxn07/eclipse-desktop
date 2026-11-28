@@ -8,6 +8,8 @@ and versions follow [semantic versioning](https://semver.org/). Every number und
 
 ### Added
 
+- **Into the dock from the launcher**: right-click an app (or Ctrl + D on it) to add it to the end
+  of the dock, again to take it off; its row says "In the dock". Tested in `launch-test.sh`.
 - **Right-click on an app in the dock**: its menu over its icon: New window, Remove from dock
   (takes just that name out of `dock_apps`), Dock settings. Tested in `bar-test.sh`.
 - **The sound, brightness, battery, system and weather panels reworked** (after Serpantinum's

@@ -69,5 +69,18 @@ keys escape; wait $lp 2>/dev/null
 kill $player 2>/dev/null
 pos="$(grep -o 'SetPosition /track/1 [0-9]*' "$work/player.log" | tail -1 | awk '{print $3}')"
 check "Right on the seek bar asks the player to move on (to ${pos:-nothing} µs)" '[ -n "$pos" ] && [ "$pos" -gt 30000000 ] && [ "$pos" -lt 180000000 ]'
+# Into the dock from the launcher: Ctrl + D (as a right-click) on an app puts it at the end of
+# dock_apps; again, takes it out (foot: installed for the tests' terminals)
+conf="$work/config/eclipse/eclipse.conf"
+printf 'dock_apps = kitty\n' >> "$conf"
+L > /dev/null 2>&1 & lp=$!
+keys foot ctrl+d
+sleep 0.6
+check "Ctrl + D on an app in the launcher: into the dock ($(sed -n 's/^dock_apps *= *//p' "$conf" | tail -1))" \
+      '[ "$(sed -n "s/^dock_apps *= *//p" "$conf" | tail -1)" = "kitty foot" ]'
+keys ctrl+d
+sleep 0.6
+check "  again: out of it ($(sed -n 's/^dock_apps *= *//p' "$conf" | tail -1))" '[ "$(sed -n "s/^dock_apps *= *//p" "$conf" | tail -1)" = kitty ]'
+keys escape; wait $lp 2>/dev/null
 [ "$fails" -eq 0 ] && echo "all passed" || echo "$fails failed"
 exit "$fails"

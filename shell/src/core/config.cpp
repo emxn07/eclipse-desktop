@@ -57,6 +57,12 @@ BarGeometry bar_geometry() {
     g.bottom   = config().bar_position == "bottom";
     g.autohide = config().bar_autohide == "on";
     g.height   = std::clamp(config().bar_height, 24, 56);
+    g.vertical = config().bar_position == "left" || config().bar_position == "right";
+    g.right    = config().bar_position == "right";
+    if (g.vertical) { // wide enough for an icon and its pill; it stays out (bar_autohide is for top and bottom bars)
+        g.height   = std::clamp(config().bar_height + 10, 38, 64);
+        g.autohide = false;
+    }
     if (config().bar_style == "full") g.edge = 0, g.side = 0, g.radius = 0;
     return g;
 }

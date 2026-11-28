@@ -106,7 +106,7 @@ check "  its weather tile shows the temperature ($(grep -m1 'tile:.*°C' "$work/
 panel --settings
 check "Settings: the sidebar's pages (Look the one shown; $(count '^page') in all)" 'has "page*:Look" && has "page:Bar" && has "page:Clock" && [ "$(count "^page")" -ge 12 ]'
 check "  the page's title and its rows" 'has "title:Look" && has "row:Wallpaper"'
-check "  no row from another page" '! has "row:Bar at the bottom"'
+check "  no row from another page" '! has "row:Bar position: top"'
 
 panel --dashboard
 month="$(date +'%B %Y' | tr '[:lower:]' '[:upper:]')"

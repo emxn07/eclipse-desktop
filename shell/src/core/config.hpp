@@ -40,7 +40,7 @@ struct Config {
     }
     std::string bar_left     = "claude logo search wallpaper workspaces taskbar title";
     std::string bar_center   = "clock";
-    std::string bar_position = "top";       // top or bottom
+    std::string bar_position = "top";       // top, bottom, left or right (a side bar)
     std::string bar_style    = "floating";  // floating (a rounded strip with a gap round it) or full (edge to edge)
     int         bar_height   = 34;          // logical px, 24 to 56
     // How some widgets look (after Serpantinum's bar; the first value is Eclipse's own)
@@ -177,12 +177,19 @@ void open_claude(const std::string& prompt = "");
 // Where the bar is, for everything that has to fit around it (panels, tooltips, the desktop clock).
 struct BarGeometry {
     bool   bottom = false; // on the bottom edge instead of the top
+    bool   vertical = false; // bar_position = left or right: a side bar, its widgets one above another
+    bool   right  = false;   // ... on the right
     bool   autohide = false; // shown only while the pointer is on it (it then reserves no space)
     int    height = 34;
     int    edge   = 8;     // gap between the bar and its screen edge
     int    side   = 12;    // gap at its two ends
     double radius = 10;
-    int    outer() const { return edge + height; } // from the screen edge to the bar's far side
+    int    outer() const { return edge + height; } // from the screen edge to the bar's far side (height: across it)
+    // the room the bar takes at each screen edge (0 at the other three)
+    int    top_room() const { return !vertical && !bottom ? outer() : 0; }
+    int    bottom_room() const { return !vertical && bottom ? outer() : 0; }
+    int    left_room() const { return vertical && !right ? outer() : 0; }
+    int    right_room() const { return vertical && right ? outer() : 0; }
 };
 BarGeometry bar_geometry();
 

@@ -370,9 +370,12 @@ int main(int argc, char** argv) {
     // Both are requested before anything slow: the compositor's replies are then already
     // waiting by the time the fonts are loaded and the rows are built.
     const auto bar        = bar_geometry();
-    const int  BAR_EDGE   = bar.outer();     // where the bar ends; panels stop short of it so it stays clickable
-    const int  BAR_BOTTOM = bar.outer() + 8; // and leave this gap
+    const int  BAR_EDGE   = bar.top_room() + bar.bottom_room(); // where a top or bottom bar ends; panels stop short of it so it stays clickable
+    const int  BAR_BOTTOM = BAR_EDGE + 8;    // and leave this gap
     const bool from_below = at >= 0 && at_y < 0 && bar.bottom; // a panel rising from a bar at the bottom
+    // from a side bar (bar_position = left / right): --at is how far down its widget is, and the
+    // panel opens beside the bar, level with it
+    const bool beside     = bar.vertical && at >= 0 && at_y < 0 && hover_corner.empty();
     LayerSurface::Config bcfg;
     bcfg.layer  = ZWLR_LAYER_SHELL_V1_LAYER_TOP;
     bcfg.anchor = ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP | ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM |
@@ -381,6 +384,7 @@ int main(int argc, char** argv) {
     // Panels from the bar leave the bar uncovered, so clicking another widget switches straight to its panel
     bcfg.margin_top    = at >= 0 && !bar.bottom ? BAR_EDGE : 0;
     bcfg.margin_bottom = from_below ? BAR_EDGE : 0;
+    (bar.right ? bcfg.margin_right : bcfg.margin_left) = beside ? bar.outer() : 0;
     bcfg.ns         = "eclipse-launcher-backdrop";
     bcfg.output     = output;
     bcfg.solid      = true;
@@ -407,6 +411,8 @@ int main(int argc, char** argv) {
         cfg.anchor     = ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP | (side_right ? ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT : ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT);
         cfg.margin_top = BAR_BOTTOM - EDGE, cfg.margin_bottom = 0;
     }
+    if (edge_panel && side_right == bar.right) (side_right ? cfg.margin_right : cfg.margin_left) = bar.left_room() + bar.right_room(); // clear of a side bar there
+    if (beside) cfg.anchor = ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP | (bar.right ? ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT : ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT);
     const uint32_t hang_anchor = cfg.anchor; // under the widget that opened it
     auto centred_mode = [](Mode m) { return m == Mode::Dashboard || m == Mode::Settings; };
     if (centred_mode(mode)) // centred, whichever widget opened it
@@ -425,7 +431,8 @@ int main(int argc, char** argv) {
         if (screen_w <= 0) return;
         if (edge_panel) { // a fifth of the way down, against the edge
             const int top = std::max(BAR_BOTTOM, (int)std::round(screen_h * 0.2)) - EDGE;
-            surf.set_margins(top, 0, 0, 0); // (anchored to its edge already)
+            const int side = side_right == bar.right ? bar.left_room() + bar.right_room() : 0;
+            surf.set_margins(top, side_right ? side : 0, 0, side_right ? 0 : side); // (anchored to its edge already)
             return;
         }
         // (a panel can turn into another: Settings opened from the control centre, the wallpaper picker from Settings)
@@ -449,6 +456,13 @@ int main(int argc, char** argv) {
             return;
         }
         const int w = panel_w(m);
+        if (beside && !carousel_mode(m)) { // level with the widget, as far down as the panel's room allows
+            const int room = surf_h(m) - 2 * EDGE, y = std::clamp(at - 40, 12, std::max(12, screen_h - room - 12));
+            const int x = bar.outer() + 8 - EDGE; // (measured from the screen's edge)
+            if (bar.right) surf.set_margins(y - EDGE, x, 0, 0);
+            else surf.set_margins(y - EDGE, 0, 0, x);
+            return;
+        }
         if (at >= 0 && !carousel_mode(m)) { // (the carousel is too wide to hang under a widget: it is centred)
             const int x = std::clamp(at - w / 2, 12, std::max(12, screen_w - w - 12));
             if (from_below) surf.set_margins(0, 0, BAR_BOTTOM - EDGE, x - EDGE);
@@ -459,7 +473,7 @@ int main(int argc, char** argv) {
     };
     backdrop.on_resize = [&](int w, int h) {
         back_w = w, back_h = h;
-        screen_w = w, screen_h = h + bcfg.margin_top + bcfg.margin_bottom;
+        screen_w = w + bcfg.margin_left + bcfg.margin_right, screen_h = h + bcfg.margin_top + bcfg.margin_bottom;
         if (const bool orbit = screen_w >= 820 && screen_h >= 660; orbit != g_net_orbit) { // room for the network popup?
             g_net_orbit = orbit;
             if (net_mode(p.mode)) surf.set_size(panel_w(p.mode) + 2 * EDGE, surf_h(p.mode));

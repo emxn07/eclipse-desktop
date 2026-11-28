@@ -1584,11 +1584,8 @@ std::vector<Item> settings_items(Panel& p) {
     }));
 
     items.push_back(page("Bar", icon::dock_top));
-    items.push_back(toggle("Bar at the bottom", "Instead of the top", icon::dock_top, c.bar_position == "bottom", [&p](bool v) {
-        config_set("bar_position", v ? "bottom" : "top");
-        config().load();
-        p.rebuild();
-    }));
+    items.push_back(action("Bar position: " + c.bar_position, "Enter: top, bottom, or a side bar on the left or right", icon::dock_top, theme::blue,
+                           [cycle, &c] { return cycle("bar_position", {"top", "bottom", "left", "right"}, c.bar_position); }));
     {
         const std::string style = c.bar_style == "full" || c.bar_style == "islands" ? c.bar_style : "floating";
         const char*       what  = style == "full" ? "edge to edge, square corners"
@@ -1603,9 +1600,9 @@ std::vector<Item> settings_items(Panel& p) {
                                config().load();
                                p.rebuild();
                            }));
-    items.push_back(action("Bar height: " + std::to_string(bar_geometry().height), "Enter for the next size", icon::dock_top, theme::blue,
-                           [cycle] {
-                               return cycle("bar_height", {"28", "30", "32", "34", "38", "42"}, std::to_string(bar_geometry().height));
+    items.push_back(action("Bar height: " + std::to_string(std::clamp(c.bar_height, 24, 56)), "Enter for the next size (a side bar: its width, a little more)", icon::dock_top, theme::blue,
+                           [cycle, &c] {
+                               return cycle("bar_height", {"28", "30", "32", "34", "38", "42"}, std::to_string(std::clamp(c.bar_height, 24, 56)));
                            }));
     // after Serpantinum's bar
     auto bar_look = [&p](const char* key, const char* on, const char* off) {

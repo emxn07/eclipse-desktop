@@ -57,8 +57,14 @@ void Tooltip::show() {
     cfg.width  = w;
     cfg.height = H;
     cfg.exclusive = -1; // measured from the screen edge, over the bar's reserved space
-    (g.bottom ? cfg.margin_bottom : cfg.margin_top) = g.outer() + GAP;
-    cfg.margin_left   = std::max(4, g.side + m_x - w / 2); // kept on screen at the left; the compositor clamps the right
+    if (g.vertical) { // beside a side bar, level with the widget (m_x is how far down it is)
+        cfg.anchor     = ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP | (g.right ? ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT : ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT);
+        cfg.margin_top = std::max(4, g.side + m_x - H / 2);
+        (g.right ? cfg.margin_right : cfg.margin_left) = g.outer() + GAP;
+    } else {
+        (g.bottom ? cfg.margin_bottom : cfg.margin_top) = g.outer() + GAP;
+        cfg.margin_left = std::max(4, g.side + m_x - w / 2); // kept on screen at the left; the compositor clamps the right
+    }
     cfg.ns            = "eclipse-tooltip";
     cfg.output        = m_output;
     cfg.click_through = true;

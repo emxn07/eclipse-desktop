@@ -8,6 +8,14 @@ and versions follow [semantic versioning](https://semver.org/). Every number und
 
 ### Added
 
+- **A side bar** (after Serpantinum's SideBar): `bar_position = left` or `right`, or Settings →
+  Bar → Bar position (now top, bottom, left, right). The same widgets one above another — the
+  top, middle and bottom being `bar_left`, `bar_center` and `bar_right` — each its icon, with a
+  short value under the battery, weather, volume, processor and memory; the clock the hours over
+  the minutes (and the day, with `bar_clock = material`); workspaces a column of numbers, pills or
+  Pac-Man heading down. Islands, the visualizer, tooltips, rearranging by dragging and the
+  start-up slide-in all work down it. Panels open beside it, level with the widget; the dock,
+  desktop clock, cards and edge panels keep clear of it. Tested in `bar-test.sh`.
 - **The notification history as cards** (after Serpantinum's notification box): grouped by app
   under its name and count, each one a card like the popups: the app's icon (from the icon theme,
   by its name) in a raised box, the title, when, the message on up to two lines; a × on the
@@ -45,6 +53,11 @@ and versions follow [semantic versioning](https://semver.org/). Every number und
 - **The volume and brightness popup in Serpantinum's shape** (`popouts/Osd.qml`): 296 x 58,
   rounded corners rather than a pill, the icon and the number each in a 58 wide cell, an 18 high
   bar between them that glides to a new level (0.12 s) instead of jumping.
+
+### Fixed
+
+- The widgets at the right of the bar were spaced by the gap after each rather than before it
+  (with islands, a widget's own pieces could end up an island's gap apart).
 
 ## [0.3.0] - 2026-11-28
 

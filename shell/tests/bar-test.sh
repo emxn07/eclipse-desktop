@@ -271,6 +271,26 @@ for mon in json.load(sys.stdin).values():
 pd drag $((bx + bw - 22)) $((by + bh / 2)) $((bx + 4)) $((by + bh / 2)); sleep 0.8
 check "a bar widget dragged to the other end goes there (left: $(val bar_left); right: $(val bar_right))" \
       '[ "$(val bar_left)" = "power logo" ] && [ -z "$(val bar_right)" ]'
+# the side bar (bar_position = left): down the left edge, the whole height, reserving its width;
+# the widgets one above another (the power button at the top now); a click opens its panel beside
+# the bar, level with the widget
+printf 'bar_position = left\n' >> "$conf"; msg reload > /dev/null; sleep 1.2
+bar_box() { hyprctl -i "$sig" -j layers | python3 -c '
+import json, sys
+for mon in json.load(sys.stdin).values():
+    for level in mon["levels"].values():
+        for l in level:
+            if l["namespace"] == "eclipse-bar": print(l["x"], l["y"], l["w"], l["h"])'; }
+read -r bx by bw bh < <(bar_box)
+check "bar_position = left: a side bar down the left edge (${bw} x ${bh} at $bx,$by; $(reserved) px reserved)" \
+      '[ "$bx" -le 12 ] && [ "$bw" -le 70 ] && [ "$bh" -ge $((screen_h - 40)) ] && [ "$(reserved)" -ge "$bw" ]'
+pd click $((bx + bw / 2)) $((by + 8 + 15))
+check "  its top widget (power) opens its panel beside it ($(layer_xy eclipse-launcher))" \
+      'wait_for launcher_up && sleep 0.4 && [ "$(layer_xy eclipse-launcher | cut -d" " -f1)" -ge $((bx + bw)) ]'
+pf="$work/run/eclipse-launch.pid"; [ -f "$pf" ] && kill "$(cut -d' ' -f1 "$pf")" 2>/dev/null; wait_for "! launcher_up"
+printf 'bar_position = top\n' >> "$conf"; msg reload > /dev/null; sleep 0.8
+read -r bx by bw bh < <(bar_box)
+check "  back to the top: across it again (${bw} x ${bh})" '[ "$bw" -ge $((screen_w - 40)) ] && [ "$bh" -le 60 ]'
 check "bad arguments are refused" 'msg bar sideways 2>&1 | grep -q usage'
 check "eclipsed is still running" 'kill -0 $daemon 2>/dev/null && msg ping'
 

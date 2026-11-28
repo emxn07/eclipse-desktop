@@ -107,6 +107,13 @@ class Bar {
     void               set_label_width(Piece& p, int lw);
     void               paint(cairo_t* cr, const Piece& p, double cy);
     void               draw(cairo_t* cr, int w, int h);
+    // bar_position = left / right: the side bar. Pieces' x and w are then down the bar.
+    bool               m_vertical = false;
+    bool               m_paint_hover = false; // (the side bar paints a piece as if across: whether it is under the pointer)
+    void               measure_v(Piece& p, double W);
+    void               paint_v(cairo_t* cr, const Piece& p, double W);
+    void               draw_vertical(cairo_t* cr, int w, int h);
+    std::string        short_value(const Piece& p) const; // the value written under its icon on the side bar, if short enough
     void               click(uint32_t button, double x);
     void               open_panel(const char* panel, const Piece& p, const std::vector<std::string>& more = {});
     void               scroll(int dir, double x);

@@ -21,7 +21,12 @@ namespace {
 constexpr int MARGIN = 48;
 
 // "120,400": a place the pointer put it (left and top, logical px)
-bool xy(const std::string& pos, int& x, int& y) { return sscanf(pos.c_str(), "%d,%d", &x, &y) == 2; }
+// (kept off a side bar on the left: a card put by the left edge before the bar moved there would be under it)
+bool xy(const std::string& pos, int& x, int& y) {
+    if (sscanf(pos.c_str(), "%d,%d", &x, &y) != 2) return false;
+    x = std::max(x, bar_geometry().left_room() + 4 * bar_geometry().vertical);
+    return true;
+}
 
 // A card's place: the same nine positions as the clock, clear of the bar; or where it was dragged
 void place(LayerSurface::Config& cfg, const std::string& pos) {
@@ -41,9 +46,10 @@ void place(LayerSurface::Config& cfg, const std::string& pos) {
     const auto g      = bar_geometry();
     cfg.anchor        = a;
     cfg.exclusive     = -1;
-    cfg.margin_top    = (g.bottom ? 0 : g.outer()) + MARGIN;
-    cfg.margin_bottom = (g.bottom ? g.outer() : 0) + MARGIN;
-    cfg.margin_left = cfg.margin_right = MARGIN;
+    cfg.margin_top    = g.top_room() + MARGIN;
+    cfg.margin_bottom = g.bottom_room() + MARGIN;
+    cfg.margin_left   = g.left_room() + MARGIN;
+    cfg.margin_right  = g.right_room() + MARGIN;
     cfg.layer             = ZWLR_LAYER_SHELL_V1_LAYER_BOTTOM;
     cfg.free_after_upload = true;
 }
@@ -52,9 +58,9 @@ void place(LayerSurface::Config& cfg, const std::string& pos) {
 void corner(const std::string& pos, int cw, int ch, int sw, int sh, int& x, int& y) {
     if (xy(pos, x, y)) return;
     const auto g = bar_geometry();
-    x = pos.find("left") != std::string::npos ? MARGIN : pos.find("right") != std::string::npos ? sw - cw - MARGIN : (sw - cw) / 2;
-    y = pos.find("top") != std::string::npos      ? (g.bottom ? 0 : g.outer()) + MARGIN
-        : pos.find("bottom") != std::string::npos ? sh - ch - MARGIN - (g.bottom ? g.outer() : 0)
+    x = pos.find("left") != std::string::npos ? g.left_room() + MARGIN : pos.find("right") != std::string::npos ? sw - cw - MARGIN - g.right_room() : (sw - cw) / 2;
+    y = pos.find("top") != std::string::npos      ? g.top_room() + MARGIN
+        : pos.find("bottom") != std::string::npos ? sh - ch - MARGIN - g.bottom_room()
                                                   : (sh - ch) / 2;
 }
 

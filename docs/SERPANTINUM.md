@@ -25,7 +25,7 @@ for detail on a piece before building it.
 | Serpantinum | Eclipse | Notes |
 | --- | --- | --- |
 | Top bar, full width or islands | 🟡 | `bar_style` floating / full / islands; top or bottom |
-| Side bar (a vertical bar) | ⬜ | `SideBar.qml` |
+| Side bar (a vertical bar) | ✅ | `SideBar.qml`; `bar_position = left` / `right` (2026-11-28) |
 | Workspaces: pills (dots, the active one stretched) | ✅ | `bar_workspaces = pills`; the slide with its stretch (PillsFace.qml's timings) |
 | Workspaces: numbers, pacman (morph and trace: README only, not in its code) | ✅ | numbers with a sliding highlight, pacman (2026-11-28) |
 | Clock: material (big hour, minutes lower beside it, then the date) | ✅ | `bar_clock = material` (MaterialFace.qml; its seconds variant left out: a wake-up a second) |

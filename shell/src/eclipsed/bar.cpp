@@ -127,6 +127,16 @@ Bar::Bar(Client& c, Output* o, BarState& st) : m_client(c), m_output(o), m_state
     cfg.margin_bottom = g.bottom ? g.edge : 0;
     cfg.margin_left  = g.side;
     cfg.margin_right = g.side;
+    m_vertical = g.vertical;
+    if (m_vertical) { // down one side, the whole height, its ends this far from the screen's corners
+        cfg.anchor = ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP | ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM |
+                     (g.right ? ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT : ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT);
+        cfg.width  = g.height;
+        cfg.height = 0;
+        cfg.margin_top = cfg.margin_bottom = g.side;
+        cfg.margin_left  = g.right ? 0 : g.edge;
+        cfg.margin_right = g.right ? g.edge : 0;
+    }
     m_autohide = m_tucked = g.autohide;
     if (m_autohide) { // start as the strip along the edge, reserving nothing
         cfg.height    = 1;
@@ -139,7 +149,8 @@ Bar::Bar(Client& c, Output* o, BarState& st) : m_client(c), m_output(o), m_state
     m_surface        = std::make_unique<LayerSurface>(c, cfg);
 
     m_surface->on_draw   = [this](cairo_t* cr, int w, int h) { draw(cr, w, h); };
-    m_surface->on_motion = [this](double x, double) {
+    m_surface->on_motion = [this](double x, double y) {
+        if (m_vertical) x = y; // along the bar
         m_inside = true;
         if (m_tucked) { // touched the edge: out it comes
             peek();
@@ -172,13 +183,15 @@ Bar::Bar(Client& c, Output* o, BarState& st) : m_client(c), m_output(o), m_state
         if (m_autohide && !m_tucked && m_state.autohide_soon) m_state.autohide_soon();
     };
     // Visualizer frames come thirty times a second: send only that small patch, not the bar
-    m_surface->damage_hint = [this](int, int h, double& x, double& y, double& dw, double& dh) {
+    m_surface->damage_hint = [this](int w, int h, double& x, double& y, double& dw, double& dh) {
         const Piece* v = m_viz_only && !m_full ? viz_piece() : nullptr;
         if (!v) return false;
-        x = v->x, y = 0, dw = v->w, dh = h;
+        if (m_vertical) x = 0, y = v->x, dw = w, dh = v->w;
+        else x = v->x, y = 0, dw = v->w, dh = h;
         return true;
     };
-    m_surface->on_click  = [this](uint32_t b, double x, double) {
+    m_surface->on_click  = [this](uint32_t b, double x, double y) {
+        if (m_vertical) x = y;
         if (m_state.tooltip) m_state.tooltip(m_output, 0, ""); // a click answers the question the tooltip was for
         if (b == BTN_LEFT) { // on letting go: a click, or the end of a drag
             const Piece* p = at(x);
@@ -199,7 +212,7 @@ Bar::Bar(Client& c, Output* o, BarState& st) : m_client(c), m_output(o), m_state
             click(BTN_LEFT, m_press_x);
         }
     };
-    m_surface->on_scroll = [this](int dir, double x, double) { scroll(dir, x); };
+    m_surface->on_scroll = [this](int dir, double x, double y) { scroll(dir, m_vertical ? y : x); };
 }
 
 Bar::~Bar() {
@@ -675,7 +688,7 @@ void Bar::measure(Piece& p) {
 }
 
 void Bar::paint(cairo_t* cr, const Piece& p, double cy) {
-    bool hovered = m_hover_x >= p.x && m_hover_x < p.x + p.w;
+    bool hovered = m_vertical ? m_paint_hover : m_hover_x >= p.x && m_hover_x < p.x + p.w;
     if (p.hit == Hit::Viz) { // pairs of cava's bars, mirrored round the middle line
         if (!m_state.viz) return;
         const auto&  lv = m_state.viz->levels();
@@ -943,6 +956,7 @@ void Bar::redraw_visualizer() {
 }
 
 void Bar::draw(cairo_t* cr, int w, int h) {
+    if (m_vertical) return draw_vertical(cr, w, h);
     if (m_autohide) {
         if (m_tucked) { // the strip: nothing to see (the surface starts each frame clear)
             m_full = false, m_viz_only = false;
@@ -1032,7 +1046,7 @@ void Bar::draw(cairo_t* cr, int w, int h) {
     for (size_t i = right.size(); i-- > 0;) {
         x -= right[i].w;
         right[i].x = x;
-        x -= gap_after(right, i);
+        if (i > 0) x -= gap_after(right, i - 1); // (the gap before it)
     }
 
     // left: likewise, the widgets besides the window title (which shrinks) must end before the centre
@@ -1212,6 +1226,303 @@ void Bar::drop() {
     }
 }
 
+// ------------------------------------------------------------------ the side bar
+// bar_position = left / right (after Serpantinum's SideBar). The same widgets, one above another:
+// bar_left at the top, bar_center in the middle, bar_right at the bottom. Each is a cell for its
+// icon, a few with a short value under it (the battery's charge, the weather's temperature); the
+// clock is the hours over the minutes; the workspaces a column. Pieces keep their x and w, but
+// down the bar: hit testing, tooltips, panels and rearranging work as they do across it.
+namespace {
+size_t glyphs(const std::string& s) {
+    size_t n = 0;
+    for (unsigned char c : s) n += (c & 0xC0) != 0x80;
+    return n;
+}
+constexpr double V_ICON = 30, V_VALUE = 42, V_GAP = 6; // cell heights, and between widgets
+} // namespace
+
+std::string Bar::short_value(const Piece& p) const {
+    switch (p.hit) {
+        case Hit::Battery: case Hit::Weather: case Hit::Volume: case Hit::Brightness: case Hit::Cpu: case Hit::Mem: case Hit::Focus:
+            return glyphs(p.label) <= 4 ? p.label : "";
+        default: return "";
+    }
+}
+
+void Bar::measure_v(Piece& p, double W) {
+    switch (p.hit) {
+        case Hit::Title: p.w = 0; return; // no room for it
+        case Hit::Workspace: p.w = p.face == 1 ? (p.ws_active ? WS_WIDE : WS_DOT) : p.face == 2 ? 20 : 26; return;
+        case Hit::MediaButton: p.w = BUTTON; return;
+        case Hit::Viz: p.w = VIZ_BARS / 2 * 5 - 2 + 10; return;
+        case Hit::Tray: case Hit::Task: p.w = TRAY_ICON + 12; return;
+        case Hit::Clock: {
+            const int hh = height_of("0", heavy(15, theme::text));
+            p.w = 6 + 2 * hh - 4 + 6;
+            if (p.face && !p.parts[3].empty()) p.w += 10 + height_of("0", heavy(13, theme::text)) + height_of("A", heavy(8, theme::text)) - 2;
+            return;
+        }
+        default: break;
+    }
+    if (p.icon.empty() && p.hit != Hit::Media) { // a widget of only words (your own): if they are short
+        p.w = !p.label.empty() && width_of(p.label, heavy(10, theme::text)) <= W - 8 ? V_ICON : 0;
+        return;
+    }
+    p.w = short_value(p).empty() ? V_ICON : V_VALUE;
+}
+
+void Bar::paint_v(cairo_t* cr, const Piece& p, double W) {
+    const bool   hovered = m_hover_x >= p.x && m_hover_x < p.x + p.w;
+    const double cx = W / 2, cy = p.x + p.w / 2;
+    auto hover_cell = [&] {
+        if (hovered) draw::fill_rounded(cr, 4, p.x, W - 8, p.w, 8, theme::surface0);
+    };
+    auto centred = [&](const std::string& s, double y, const draw::TextOpts& o) { draw::text(cr, std::round(cx - width_of(s, o) / 2.0), y, s, o); };
+
+    if (p.hit == Hit::Clock) { // the hours over the minutes; the material clock: the day under them
+        hover_cell();
+        const std::string& f   = config().clock_format;
+        const bool         h12 = f.find("%I") != std::string::npos || f.find("%l") != std::string::npos || f.find("%p") != std::string::npos;
+        time_t now = time(nullptr);
+        tm     lt;
+        localtime_r(&now, &lt);
+        auto part = [&](const char* fmt) {
+            char buf[16] = "";
+            strftime(buf, sizeof buf, fmt, &lt);
+            return std::string(buf);
+        };
+        const auto ho = heavy(15, theme::lavender, -0.5), mo = heavy(15, theme::text, -0.5);
+        const int  hh = height_of("0", ho);
+        double     y  = p.x + 6;
+        centred(part(h12 ? "%I" : "%H"), y, ho);
+        centred(part("%M"), y + hh - 4, mo);
+        if (p.face && !p.parts[3].empty()) {
+            y += 2 * hh - 4 + 4;
+            draw::fill_rounded(cr, cx - 8, y, 16, 2, 1, theme::fade(theme::overlay0, 0.7));
+            const auto dayo = heavy(13, theme::teal, -0.5), wo = heavy(8, theme::subtext, 0.2);
+            centred(p.parts[3], y + 6, dayo);
+            centred(p.parts[4], y + 6 + height_of("0", dayo) - 2, wo);
+        }
+        return;
+    }
+    if (p.hit == Hit::Workspace && p.face == 1) { // pills: dots down the bar, the current one long
+        const double d = WS_DOT;
+        if (p.ws_active) draw::fill_rounded(cr, cx - d / 2, p.x, d, p.w, d / 2, theme::lavender);
+        else draw::fill_rounded(cr, cx - d / 2, p.x, d, p.w, d / 2, hovered ? theme::overlay0 : theme::fade(theme::overlay0, p.ws_occupied ? 0.75 : 0.35));
+        return;
+    }
+    if (p.hit == Hit::Workspace && p.face == 2 && p.ws_active) { // Pac-Man, heading down the bar
+        const double r = 9, mouth = 0.55 * (0.5 + 0.5 * std::sin(mono() * 9));
+        cairo_new_path(cr);
+        cairo_move_to(cr, cx, cy);
+        cairo_arc(cr, cx, cy, r, M_PI / 2 + mouth, M_PI / 2 - mouth + 2 * M_PI);
+        cairo_close_path(cr);
+        draw::color(cr, theme::yellow);
+        cairo_fill(cr);
+        m_surface->another_frame();
+        return;
+    }
+    if (p.hit == Hit::Viz) { // cava's bars as rows, from the middle out
+        if (!m_state.viz) return;
+        const auto& lv = m_state.viz->levels();
+        for (int i = 0; i < VIZ_BARS / 2; i++) {
+            int a = 0;
+            for (int k = 0; k < 4; k++)
+                if (lv.size() > (size_t)(4 * i + k)) a += lv[4 * i + k];
+            const double len = std::max(2.0, (W - 14) * a / 4 / 255.0);
+            draw::fill_rounded(cr, cx - len / 2, p.x + 5 + i * 5, len, 3, 1.5, theme::fade(theme::teal, 0.9));
+        }
+        return;
+    }
+    if (p.hit == Hit::Media && p.face && m_art) { // the album art
+        hover_cell();
+        const double ax = std::round(cx - ART / 2.0), ay = std::round(cy - ART / 2.0), r = 8;
+        cairo_save(cr);
+        draw::rounded_rect(cr, ax, ay, ART, ART, r);
+        cairo_clip(cr);
+        cairo_translate(cr, ax, ay);
+        const double k = (double)ART / cairo_image_surface_get_width(m_art);
+        cairo_scale(cr, k, k);
+        cairo_set_source_surface(cr, m_art, 0, 0);
+        cairo_paint(cr);
+        cairo_restore(cr);
+        return;
+    }
+    if (p.icon.empty() && p.hit != Hit::Media && p.hit != Hit::Workspace && p.hit != Hit::Tray && p.hit != Hit::Task) { // only words
+        hover_cell();
+        const auto o = heavy(10, p.label_color);
+        draw::text_vcenter(cr, std::round(cx - width_of(p.label, o) / 2.0), cy, p.label, o);
+        return;
+    }
+
+    // the rest: painted as across the bar, the icon alone, centred in its cell
+    Piece q = p;
+    const std::string value = short_value(p);
+    if (q.hit != Hit::Workspace) q.label.clear();
+    if (q.hit == Hit::Media && q.face) { // the card's piece has no icon of its own
+        q.face = 0, q.icon = m_state.media.ok ? ICON_MUSIC : ICON_MUSIC_OFF;
+        q.icon_color = m_state.media.ok && m_state.media.playing ? theme::teal : theme::overlay0;
+    }
+    measure(q);
+    q.x = std::round(cx - q.w / 2);
+    if (q.hit == Hit::Workspace && q.ws_active && !q.face) // numbers: the current one on its highlight
+        draw::fill_rounded(cr, cx - 12, cy - 12, 24, 24, 8, theme::lavender);
+    const double icy = value.empty() ? cy : p.x + 15;
+    m_paint_hover = hovered;
+    if (!value.empty() && hovered) draw::fill_rounded(cr, 4, p.x, W - 8, p.w, 8, theme::surface0);
+    if (!value.empty()) m_paint_hover = false; // (the whole cell is lit, above)
+    paint(cr, q, icy);
+    m_paint_hover = false;
+    if (!value.empty()) centred(value, p.x + 27, heavy(9, theme::subtext));
+}
+
+void Bar::draw_vertical(cairo_t* cr, int w, int h) {
+    const double W = w;
+    const bool islands = config().bar_style == "islands";
+    const double radius = std::min<double>(bar_geometry().radius + 4, W / 2);
+    auto background = [&] {
+        if (islands) return;
+        draw::fill_rounded(cr, 0, 0, w, h, radius, theme::panel());
+        draw::rounded_rect(cr, 0.5, 0.5, w - 1, h - 1, radius);
+        draw::color(cr, theme::fade(theme::surface0, 0.9));
+        cairo_set_line_width(cr, 1);
+        cairo_stroke(cr);
+    };
+    if (m_viz_only && !m_full) { // a visualizer frame: only its patch (the surface clips to it)
+        m_viz_only = false;
+        if (const Piece* v = viz_piece()) {
+            if (islands) draw::fill_rounded(cr, 2, v->x - ISLAND_PAD, W - 4, v->w + 2 * ISLAND_PAD, (W - 4) / 2, theme::panel());
+            else draw::fill_rounded(cr, 0, 0, w, h, radius, theme::panel());
+            paint_v(cr, *v, W);
+            return;
+        }
+    }
+    m_full = false, m_viz_only = false;
+    background();
+
+    auto& cfg    = config();
+    auto  top    = build(cfg.bar_widgets("left", m_output->name));
+    auto  middle = build(cfg.bar_widgets("center", m_output->name));
+    auto  bottom = build(cfg.bar_widgets("right", m_output->name));
+    for (auto* v : {&top, &middle, &bottom}) {
+        for (auto& p : *v) measure_v(p, W);
+        std::erase_if(*v, [](const Piece& p) { return p.w <= 0; });
+    }
+    auto same_widget = [](const Piece& a, const Piece& b) {
+        if (b.hit == Hit::MediaButton) return a.hit == Hit::Media || a.hit == Hit::MediaButton;
+        return a.hit == b.hit && (a.hit == Hit::Workspace || a.hit == Hit::Tray || a.hit == Hit::Task);
+    };
+    auto gap_after = [&](const std::vector<Piece>& v, size_t i) {
+        if (i + 1 < v.size() && same_widget(v[i], v[i + 1])) return v[i].hit == Hit::Workspace && v[i].face == 1 ? WS_DOT_GAP - 2 : 2.0;
+        return islands ? ISLAND_GAP : V_GAP;
+    };
+    auto span = [&](const std::vector<Piece>& v) {
+        double t = 0;
+        for (size_t i = 0; i < v.size(); i++) t += v[i].w + (i + 1 < v.size() ? gap_after(v, i) : 0);
+        return t;
+    };
+    // too tall for the screen: leave out whole widgets, the least needed first, as across
+    static const Hit drop_order[] = {Hit::Viz, Hit::Clipboard, Hit::Awake, Hit::Mem, Hit::Cpu, Hit::Custom, Hit::Layout, Hit::Brightness,
+                                     Hit::Weather, Hit::MediaButton, Hit::Media, Hit::Focus, Hit::Task, Hit::Wallpaper, Hit::Search,
+                                     Hit::Claude, Hit::Bluetooth, Hit::Notifications, Hit::Tray, Hit::Net, Hit::Volume};
+    auto total = [&] { return 2 * PAD + span(top) + span(middle) + span(bottom) + 2 * 16; };
+    for (Hit hh : drop_order) {
+        if (total() <= h) break;
+        for (auto* v : {&bottom, &top, &middle}) std::erase_if(*v, [hh](const Piece& p) { return p.hit == hh; });
+    }
+    double y = PAD;
+    for (size_t i = 0; i < top.size(); i++) top[i].x = y, y += top[i].w + gap_after(top, i);
+    const double top_end = y + 16;
+    y = h - PAD;
+    for (size_t i = bottom.size(); i-- > 0;) {
+        y -= bottom[i].w;
+        bottom[i].x = y;
+        if (i > 0) y -= gap_after(bottom, i - 1); // (the gap before it)
+    }
+    const double bottom_start = bottom.empty() ? h - PAD : bottom.front().x;
+    // the middle: centred, unless the top or the bottom is long enough to push it along
+    y = std::max(top_end, std::min(std::round((h - span(middle)) / 2.0), bottom_start - 16 - span(middle)));
+    for (size_t i = 0; i < middle.size(); i++) middle[i].x = y, y += middle[i].w + gap_after(middle, i);
+
+    // the start: each widget slides in from the screen's edge and fades in, one after another
+    std::map<const Piece*, int> order;
+    {
+        int n = -1;
+        for (auto* v : {&top, &middle, &bottom})
+            for (size_t i = 0; i < v->size(); i++) order[&(*v)[i]] = (i > 0 && same_widget((*v)[i - 1], (*v)[i])) ? n : ++n;
+    }
+    const double since = mono() - m_born;
+    const bool   intro = since < 0.1 + 0.05 * (int)order.size() + 0.65;
+    if (intro) m_surface->another_frame();
+    const double out = bar_geometry().right ? 1 : -1; // towards the screen's edge
+    auto begin_rise = [&](const Piece* p) {
+        if (!intro) return 1.0;
+        const double t0 = since - 0.1 - 0.05 * order[p];
+        const double a  = 1 - std::pow(1 - std::clamp(t0 / 0.45, 0.0, 1.0), 3);
+        cairo_push_group(cr);
+        cairo_translate(cr, out * 15 * (1 - out_quint(t0 / 0.65)), 0);
+        return a;
+    };
+    auto end_rise = [&](double a) {
+        if (!intro) return;
+        cairo_pop_group_to_source(cr);
+        cairo_paint_with_alpha(cr, a);
+    };
+
+    if (islands)
+        for (auto* v : {&top, &middle, &bottom})
+            for (size_t i = 0; i < v->size(); i++) {
+                size_t j = i;
+                while (j + 1 < v->size() && same_widget((*v)[j], (*v)[j + 1])) j++;
+                const double y0 = (*v)[i].x - ISLAND_PAD, y1 = (*v)[j].x + (*v)[j].w + ISLAND_PAD, pw = W - 4;
+                const double a  = begin_rise(&(*v)[i]);
+                draw::fill_rounded(cr, 2, y0, pw, y1 - y0, pw / 2, theme::panel());
+                draw::rounded_rect(cr, 2.5, y0 + 0.5, pw - 1, y1 - y0 - 1, pw / 2);
+                draw::color(cr, theme::fade(theme::surface0, 0.9));
+                cairo_set_line_width(cr, 1);
+                cairo_stroke(cr);
+                end_rise(a);
+                i = j;
+            }
+    m_pieces.clear();
+    for (auto* v : {&top, &middle, &bottom})
+        for (auto& p : *v) {
+            const double a = begin_rise(&p);
+            paint_v(cr, p, W);
+            end_rise(a);
+            m_pieces.push_back(p);
+        }
+
+    if (m_drag) { // rearranging: where it would go (the top, middle or bottom third)
+        struct Wd { std::string name; double y0, y1; };
+        auto widgets = [&](const std::vector<Piece>& v) {
+            std::vector<Wd> o;
+            for (auto& p : v) {
+                if (!o.empty() && o.back().name == p.widget) o.back().y1 = p.x + p.w;
+                else o.push_back({p.widget, p.x, p.x + p.w});
+            }
+            return o;
+        };
+        const std::vector<Wd> sides[3] = {widgets(top), widgets(middle), widgets(bottom)};
+        const char*           names[3] = {"left", "center", "right"};
+        const int             s = m_drag_x < h / 3.0 ? 0 : m_drag_x > 2 * h / 3.0 ? 2 : 1;
+        int       index = 0;
+        double    my    = s == 0 ? PAD : s == 1 ? h / 2.0 : h - PAD;
+        const Wd* last  = nullptr;
+        m_drop_before.clear(), m_drop_after.clear();
+        for (auto& wd : sides[s]) {
+            if (wd.name == m_drag_widget) continue;
+            if ((wd.y0 + wd.y1) / 2 < m_drag_x) { index++; last = &wd; my = wd.y1 + 3; m_drop_after = wd.name; }
+            else { my = last ? (last->y1 + wd.y0) / 2 : wd.y0 - 3; m_drop_before = wd.name; break; }
+        }
+        m_drop_side = names[s], m_drop_index = index;
+        for (auto& v : sides)
+            for (auto& wd : v)
+                if (wd.name == m_drag_widget) draw::fill_rounded(cr, 2, wd.y0 - 3, W - 4, wd.y1 - wd.y0 + 6, 8, theme::fade(theme::base, 0.65));
+        draw::fill_rounded(cr, 4, my - 1.5, W - 8, 3, 1.5, theme::lavender);
+    }
+}
+
 // ------------------------------------------------------------------ input
 // Open one of eclipse-launch's panels, dropped down under this widget.
 void Bar::open_panel(const char* panel, const Piece& p, const std::vector<std::string>& more) {
@@ -1315,7 +1626,8 @@ void Bar::click(uint32_t button, double x) {
             if (!s.tray || p->tray < 0 || p->tray >= (int)s.tray->items().size()) break;
             const Tray::Item& it = *s.tray->items()[p->tray];
             const auto g = bar_geometry();
-            const int  sx = g.side + (int)(p->x + p->w / 2), sy = g.outer();
+            int        sx = g.side + (int)(p->x + p->w / 2), sy = g.outer();
+            if (m_vertical) sy = sx, sx = g.outer(); // (beside a side bar; on the right the app is told the left)
             auto menu = [&] { // the app's own menu, shown as one of our panels; or let the app try
                 if (!it.menu.empty()) open_panel("--tray-menu", *p, {"--service", it.service, "--menu", it.menu});
                 else s.tray->context_menu(it, sx, sy);

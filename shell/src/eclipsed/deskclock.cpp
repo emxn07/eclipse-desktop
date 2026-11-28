@@ -95,9 +95,10 @@ DeskClock::DeskClock(Client& c, Output* o) : m_output(o) {
     cfg.width  = m_w;
     cfg.height = m_h;
     const auto g      = bar_geometry(); // keep clear of the bar, whichever edge it is on
-    cfg.margin_top    = (g.bottom ? 0 : g.outer()) + MARGIN - PAD;
-    cfg.margin_bottom = (g.bottom ? g.outer() : 0) + MARGIN - PAD;
-    cfg.margin_left = cfg.margin_right = MARGIN - PAD;
+    cfg.margin_top    = g.top_room() + MARGIN - PAD;
+    cfg.margin_bottom = g.bottom_room() + MARGIN - PAD;
+    cfg.margin_left   = g.left_room() + MARGIN - PAD;
+    cfg.margin_right  = g.right_room() + MARGIN - PAD;
     cfg.exclusive         = -1; // our place doesn't depend on the bar, and we reserve nothing
     cfg.ns                = "eclipse-clock";
     cfg.output            = o;
@@ -172,11 +173,11 @@ void DeskClock::recolor() {
     const std::string& pos = config().desk_clock_position;
     const uint32_t     a   = anchor_for(pos);
     double x = (m_screen_w - m_w) / 2.0, y = (m_screen_h - m_h) / 2.0;
-    if (a & ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT) x = MARGIN - PAD;
-    if (a & ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT) x = m_screen_w - m_w - (MARGIN - PAD);
     const auto g = bar_geometry();
-    if (a & ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP) y = (g.bottom ? 0 : g.outer()) + MARGIN - PAD;
-    if (a & ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM) y = m_screen_h - m_h - (MARGIN - PAD) - (g.bottom ? g.outer() : 0);
+    if (a & ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT) x = g.left_room() + MARGIN - PAD;
+    if (a & ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT) x = m_screen_w - m_w - (MARGIN - PAD) - g.right_room();
+    if (a & ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP) y = g.top_room() + MARGIN - PAD;
+    if (a & ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM) y = m_screen_h - m_h - (MARGIN - PAD) - g.bottom_room();
     const image::Stats under = image::region(m_thumb, x / m_screen_w, y / m_screen_h, (x + m_w) / m_screen_w, (y + m_h) / m_screen_h);
 
     m_color = is_fixed ? fixed : image::readable(image::accent(m_thumb), under);

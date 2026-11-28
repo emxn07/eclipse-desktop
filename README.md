@@ -321,7 +321,7 @@ ones:
 | Setting | Default | |
 | --- | --- | --- |
 | `bar_left`, `bar_center`, `bar_right` | see file | widgets, in order |
-| `bar_position`, `bar_style` | `top`, `floating` | `bottom`; `full` (edge to edge), `islands` (a pill per widget, no strip) |
+| `bar_position`, `bar_style` | `top`, `floating` | `bottom`, or `left` / `right` (a side bar); `full` (edge to edge), `islands` (a pill per widget, no strip) |
 | `bar_height` | `34` | 24 to 56 |
 | `dashboard` | `off` | `on`: the clock opens the dashboard (right-click: the calendar) |
 | `edge_left`, `edge_right`, `corner_*` | `off` | hot edges and corners: a panel (`launcher`, `control`, `notifications`, `dashboard`, `windows`, `wallpaper`, `power`, `settings`) |

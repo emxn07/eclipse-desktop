@@ -324,6 +324,7 @@ ones:
 | `bar_position`, `bar_style` | `top`, `floating` | `bottom`; `full` (edge to edge), `islands` (a pill per widget, no strip) |
 | `bar_height` | `34` | 24 to 56 |
 | `dashboard` | `off` | `on`: the clock opens the dashboard (right-click: the calendar) |
+| `edge_left`, `edge_right`, `corner_*` | `off` | hot edges and corners: a panel (`launcher`, `control`, `notifications`, `dashboard`, `windows`, `wallpaper`, `power`, `settings`) |
 | `bar_workspaces`, `bar_clock`, `bar_media`, `bar_pills` | `numbers`, `text`, `text`, `off` | Serpantinum's faces: `pills`, `material`, `card`, `on` |
 | `bar_autohide` | `off` | `on`: hidden until the pointer touches the edge |
 | `dock`, `dock_apps` | `smart`, `foot firefox ...` | the dock (Serpantinum's): `smart` (up on an empty workspace, else at the touch of the bottom edge), `on`, `autohide`, `off`; the pinned apps in order |

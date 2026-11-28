@@ -13,6 +13,13 @@ and versions follow [semantic versioning](https://semver.org/). Every number und
   by its name) in a raised box, the title, when, the message on up to two lines; a × on the
   card under the pointer (or Delete) takes just that one away (`notifications-forget`, new in
   eclipsed). Click still copies it, Ctrl+Enter still silences its app.
+- **Hot edges and corners** (`edge_left`, `edge_right`, `corner_top_left`, `corner_top_right`,
+  `corner_bottom_left`, `corner_bottom_right`; Settings → Hot corners): the pointer pushed into a
+  corner opens a panel there (the launcher, control centre, notifications, dashboard, windows,
+  wallpaper, power menu or Settings); against an edge, the panel slides in along it (like the
+  side drawer) and goes when the pointer leaves it. 2 x 2 px spots in the corners, 1 px strips
+  on the edges; nothing at all over a fullscreen window, nor again within a second. Tested in
+  `bar-test.sh`.
 - **The bar rises in when it starts** (Serpantinum's start): each widget comes up 15 px and fades
   in, 50 ms after the one before (0.65 s, out-quint). About a second of frames, once.
 
@@ -318,6 +325,10 @@ panels draw; smaller programs (eclipsed 11.4 -> 10.3 MB idle). Licence: AGPL-3.0
   (`Panel::ask_for`); it behaves as before.
 
 ### Fixed
+
+- `settings-test.sh` began each step with 40 Ups to reach the top past the row the test pointer
+  hovers; Settings has grown past that (failures depended on the test window's size): 90 now.
+  Its terminal steps count from the end with `TERMINAL_UP` (they had six Ups typed in).
 
 - `bar-test.sh`: its timer-card click hit the dock (on by default, over the card's foot on a
   tall test window); the dock is off until the dock's own checks.

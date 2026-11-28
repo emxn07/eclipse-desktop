@@ -80,6 +80,7 @@ void Hypr::refresh() {
             x.name    = w.value("name", "");
             x.monitor = w.value("monitor", "");
             x.windows = w.value("windows", 0);
+            x.fullscreen = w.value("hasfullscreen", false);
             if (x.id > 0) workspaces.push_back(x); // skip special workspaces (negative ids)
         }
         std::sort(workspaces.begin(), workspaces.end(), [](auto& a, auto& b) { return a.id < b.id; });

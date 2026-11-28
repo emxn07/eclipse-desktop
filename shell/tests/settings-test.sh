@@ -42,7 +42,7 @@ ups()   { local n="$1" s=""; for _ in $(seq "$n"); do s="$s up"; done; echo $s; 
 # open Settings, press the keys, close it. The test compositor's pointer rests over the panel
 # and hovering selects the row under it (which row depends on how big the test compositor's
 # window is on your screen), so start with plenty of Up to reach the top.
-settings() { L --settings > /dev/null 2>&1 & local lp=$!; keys $(ups 40) "$@" escape; sleep 0.5
+settings() { L --settings > /dev/null 2>&1 & local lp=$!; keys $(ups 90) "$@" escape; sleep 0.5
               # still open (a step went wrong): close it by its pid file. $lp is the subshell
               # around it, and an orphaned panel would make the next open close both.
               local pf="$real_runtime/ecl-st/eclipse-launch.pid"
@@ -63,9 +63,10 @@ DESK_ANALOG=36      # On the desktop: An analog clock (then Processor, memory an
 TOWN=41             # Weather: Town
 CAL_ADD=43          # Calendars: Add a calendar (none yet)
 # From the bottom (Down past the end stays on the last row): Edit keybinds, Edit the settings
-# file, Keyboard shortcuts, then Apps: Claude starts in, System monitor, Text editor, Terminal
+# file, Keyboard shortcuts, then Hot corners (4 corners, the right edge), then Apps: Claude starts in,
+# System monitor, Text editor, Terminal
 END=200
-TERMINAL_UP=6
+TERMINAL_UP=11
 
 echo "settings panel (test compositor on $sock)"
 
@@ -157,9 +158,9 @@ check "bar height: 34 -> 38" '[ "$(val bar_height)" = 38 ]'
 settings $(downs $WALL_FILL) enter enter
 check "wallpaper fill: cover -> fit -> center ($(val wallpaper_fill))" '[ "$(val wallpaper_fill)" = center ]'
 
-settings $(downs $END) up up up up up up enter ctrl+u kitty enter
+settings $(downs $END) $(ups $TERMINAL_UP) enter ctrl+u kitty enter
 check "the terminal ($(val terminal))" '[ "$(val terminal)" = kitty ]'
-settings $(downs $END) up up up up up up enter ctrl+u enter
+settings $(downs $END) $(ups $TERMINAL_UP) enter ctrl+u enter
 check "  emptied: back to the usual one" '! grep -q "^terminal" "$conf"'
 
 # A second screen (headless, in the test compositor): the Screens rows appear above
@@ -187,7 +188,7 @@ fi
 # power-profiles-daemon), Dark mode, Screenshot, Settings, three to a line. Only Dark mode and
 # Settings are pressed here: the others act on this computer for real.
 echo "control centre"
-control() { L --control > /dev/null 2>&1 & local lp=$!; keys $(ups 40) "$@" escape; sleep 0.5
+control() { L --control > /dev/null 2>&1 & local lp=$!; keys $(ups 90) "$@" escape; sleep 0.5
             local pf="$real_runtime/ecl-st/eclipse-launch.pid"
             [ -f "$pf" ] && kill "$(cut -d' ' -f1 "$pf")" 2>/dev/null
             wait $lp 2>/dev/null; rm -f "$pf"; }
@@ -207,7 +208,7 @@ check "Dark mode tile, reached a line at a time with Down and then Right: light 
 control $to_dark enter
 check "  pressed again: dark" '[ "$(val theme_mode)" = dark ]'
 # Settings is two tiles on: Right, Right, Enter opens it; there, Wallpaper fill is the third row
-control $to_dark right right enter $(ups 40) down down enter
+control $to_dark right right enter $(ups 90) down down enter
 check "the Settings tile opens Settings (whose third row then changes the fill: $(val wallpaper_fill))" '[ "$(val wallpaper_fill)" = fit ]'
 
 # ---- the wallpaper carousel: Down picks the first colour chip (red), Enter sets the middle card

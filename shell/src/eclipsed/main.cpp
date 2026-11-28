@@ -342,34 +342,73 @@ int main(int argc, char** argv) {
             usages.back()->update(state.cpu, state.mem_used, state.mem_total);
         }
     };
-    auto add_edge = [&](Output* o) {
-        const std::string& where = config().side_drawer;
-        if (where != "left" && where != "right") return;
+    // Hot edges and corners (side_drawer, edge_left / edge_right, corner_*): invisible strips one
+    // pixel wide along an edge (under the bar), or 2 x 2 spots in the corners (over everything).
+    // The pointer arriving opens the panel; not again within a second, not over a fullscreen window.
+    auto panel_args = [](const std::string& what) -> std::vector<std::string> {
+        if (what == "launcher") return {};
+        if (what == "side" || what == "control" || what == "notifications" || what == "dashboard" || what == "windows" ||
+            what == "wallpaper" || what == "power" || what == "settings")
+            return {"--" + what};
+        return {"-"}; // (off, or not a panel: nothing)
+    };
+    auto fullscreen_on = [&](Output* o) {
+        if (!hypr.available()) return false;
+        hypr.refresh();
+        int active = 0;
+        for (auto& m : hypr.monitors)
+            if (m.name == o->name) active = m.active_ws;
+        for (auto& w : hypr.workspaces)
+            if (w.id == active) return w.fullscreen;
+        return false;
+    };
+    auto add_hot = [&](Output* o, uint32_t anchor, bool corner, const std::string& what, const std::vector<std::string>& extra) {
+        auto args = panel_args(what);
+        if (!args.empty() && args[0] == "-") return;
         LayerSurface::Config cfg;
-        cfg.layer     = ZWLR_LAYER_SHELL_V1_LAYER_TOP;
-        cfg.anchor    = ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP | ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM |
-                     (where == "right" ? ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT : ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT);
-        cfg.width     = 1;
-        cfg.exclusive = 0; // kept clear of the bar's space, so it starts under the bar
+        cfg.layer     = corner ? ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY : ZWLR_LAYER_SHELL_V1_LAYER_TOP;
+        cfg.anchor    = anchor;
+        cfg.width     = corner ? 2 : 1;
+        cfg.height    = corner ? 2 : 0;
+        cfg.exclusive = corner ? -1 : 0; // a corner is the screen's own; an edge starts under the bar
         cfg.ns        = "eclipse-edge";
         cfg.output    = o;
         auto e        = std::make_unique<Edge>();
         e->output     = o;
         e->surface    = std::make_unique<LayerSurface>(client, cfg);
         Edge* ep      = e.get();
+        args.insert(args.end(), extra.begin(), extra.end());
+        args.insert(args.end(), {"--output", o->name});
         e->surface->on_draw   = [](cairo_t*, int, int) {}; // nothing to see
-        e->surface->on_motion = [&, ep](double, double) {
+        e->surface->on_motion = [&, ep, args](double, double) {
             if (ep->inside) return;
             ep->inside = true;
             timespec t;
             clock_gettime(CLOCK_MONOTONIC, &t);
             const double now = t.tv_sec + t.tv_nsec / 1e9;
             if (now - ep->opened < 1.0) return; // just closed it with the pointer still here: not straight back
+            if (fullscreen_on(ep->output)) return; // a game or a video: leave it be
             ep->opened = now;
-            if (state.launch) state.launch({"--side", "--output", ep->output->name});
+            if (state.launch) state.launch(args);
         };
         e->surface->on_leave = [ep] { ep->inside = false; };
         edges.push_back(std::move(e));
+    };
+    auto add_edge = [&](Output* o) {
+        const auto& c = config();
+        using A = uint32_t;
+        const A T = ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP, B = ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM,
+                L = ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT, R = ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT;
+        const std::string left  = c.side_drawer == "left" ? "side" : c.edge_left;
+        const std::string right = c.side_drawer == "right" ? "side" : c.edge_right;
+        add_hot(o, T | B | L, false, left, left == "side" ? std::vector<std::string>{} : std::vector<std::string>{"--edge", "left"});
+        add_hot(o, T | B | R, false, right, right == "side" ? std::vector<std::string>{} : std::vector<std::string>{"--edge", "right"});
+        int sw = 0, sh = 0; // the top corners hang their panel under the bar at that end
+        if (desk::screen_size) desk::screen_size(o->name, sw, sh);
+        add_hot(o, T | L, true, c.corner_top_left, {"--at", "0"});
+        add_hot(o, T | R, true, c.corner_top_right, sw > 0 ? std::vector<std::string>{"--at", std::to_string(sw)} : std::vector<std::string>{});
+        add_hot(o, B | L, true, c.corner_bottom_left, {});
+        add_hot(o, B | R, true, c.corner_bottom_right, {});
     };
     // cards dragged with the pointer: the screen's size, and keeping where they were put
     std::map<std::string, std::string> placed_by_hand; // positions eclipsed itself just wrote
@@ -786,7 +825,9 @@ int main(int argc, char** argv) {
             now.font != old.font || now.font_size != old.font_size) {
             remake_cards();
         }
-        if (now.side_drawer != old.side_drawer || bar_shape_changed) { // its edge, or where the bar is, moved
+        if (now.side_drawer != old.side_drawer || bar_shape_changed || now.edge_left != old.edge_left || now.edge_right != old.edge_right ||
+            now.corner_top_left != old.corner_top_left || now.corner_top_right != old.corner_top_right ||
+            now.corner_bottom_left != old.corner_bottom_left || now.corner_bottom_right != old.corner_bottom_right) { // its edge, or where the bar is, moved
             edges.clear();
             for (auto& o : client.outputs)
                 if (o->ready) add_edge(o.get());

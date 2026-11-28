@@ -307,7 +307,7 @@ int main(int argc, char** argv) {
     }
 
     Mode        mode = Mode::Apps;
-    std::string flag, out_name, menu_service, menu_path, prompt, widget;
+    std::string flag, out_name, menu_service, menu_path, prompt, widget, edge_side; // edge_side: --edge left|right
     int         at   = -1, at_y = -1; // --at: under that x (a bar widget); with --at-y: at that point (the desktop menu)
     bool        back = false; // the window switcher, opened with Shift: start from the far end
     for (size_t i = 0; i < args.size(); i++) {
@@ -316,6 +316,7 @@ int main(int argc, char** argv) {
         else if (a == "--at" && i + 1 < args.size()) at = std::atoi(args[++i].c_str());
         else if (a == "--at-y" && i + 1 < args.size()) at_y = std::atoi(args[++i].c_str());
         else if (a == "--widget" && i + 1 < args.size()) widget = args[++i];
+        else if (a == "--edge" && i + 1 < args.size()) edge_side = args[++i];
         else if (a == "--output" && i + 1 < args.size()) out_name = args[++i];
         else if (a == "--back") back = true;
         else if (a == "--service" && i + 1 < args.size()) menu_service = args[++i];
@@ -381,7 +382,10 @@ int main(int argc, char** argv) {
     bcfg.ns         = "eclipse-launcher-backdrop";
     bcfg.output     = output;
     bcfg.solid      = true;
-    if (at < 0 && mode != Mode::Side) bcfg.solid_rgba[0] = 0x11 / 255.0, bcfg.solid_rgba[1] = 0x11 / 255.0, bcfg.solid_rgba[2] = 0x1b / 255.0, bcfg.solid_rgba[3] = 0.25;
+    // a panel against a screen edge (the side drawer, or a hot edge's: --edge): slid in along it,
+    // gone as soon as the pointer leaves it, the screen not dimmed behind it
+    const bool edge_panel = mode == Mode::Side || edge_side == "left" || edge_side == "right";
+    if (at < 0 && !edge_panel) bcfg.solid_rgba[0] = 0x11 / 255.0, bcfg.solid_rgba[1] = 0x11 / 255.0, bcfg.solid_rgba[2] = 0x1b / 255.0, bcfg.solid_rgba[3] = 0.25;
     LayerSurface backdrop(client, bcfg);
 
     LayerSurface::Config cfg;
@@ -394,8 +398,9 @@ int main(int argc, char** argv) {
     (from_below ? cfg.margin_bottom : cfg.margin_top) = BAR_BOTTOM - EDGE; // corrected as soon as the backdrop tells us how big the screen is
     cfg.keyboard = ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_EXCLUSIVE;
     cfg.ns       = "eclipse-launcher";
-    const bool side_right = config().side_drawer == "right";
-    if (mode == Mode::Side) { // the side drawer: against its screen edge, under the bar (Hyprland slides it in)
+    const bool side_right = mode == Mode::Side ? config().side_drawer == "right" : edge_side == "right";
+    bool       edge_entered = false; // the pointer has been on the edge panel (from then on, leaving it closes it)
+    if (edge_panel) { // against its screen edge, under the bar (Hyprland slides it in)
         cfg.ns         = "eclipse-side";
         cfg.anchor     = ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP | (side_right ? ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT : ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT);
         cfg.margin_top = BAR_BOTTOM - EDGE, cfg.margin_bottom = 0;
@@ -415,7 +420,7 @@ int main(int argc, char** argv) {
     int screen_w = 0, screen_h = 0;
     auto place = [&](Mode m) {
         if (screen_w <= 0) return;
-        if (m == Mode::Side) { // a fifth of the way down, against the edge
+        if (edge_panel) { // a fifth of the way down, against the edge
             const int top = std::max(BAR_BOTTOM, (int)std::round(screen_h * 0.2)) - EDGE;
             surf.set_margins(top, 0, 0, 0); // (anchored to its edge already)
             return;
@@ -2103,9 +2108,16 @@ int main(int argc, char** argv) {
     surf.on_motion = [&](double x, double y) {
         // the side drawer: off the panel is away from it (the screen edge it hangs on doesn't count:
         // the pointer that opened it is still resting there)
-        if (p.mode == Mode::Side && (y < L.y - 6 || y > L.y + L.h + 6 || (side_right ? x < L.x - 6 : x > L.x + L.w + 6))) {
-            p.running = false;
-            return;
+        if (edge_panel) {
+            const bool on = !(y < L.y - 6 || y > L.y + L.h + 6 || (side_right ? x < L.x - 6 : x > L.x + L.w + 6));
+            if (on) edge_entered = true;
+            // off it after being on it: gone. Not on it yet (it may be shorter than where the pointer
+            // touched the edge): gone only once the pointer moves away from the edge
+            const double from_edge = side_right ? Win.x + Win.w + EDGE - x : x - (Win.x - EDGE);
+            if (!on && (edge_entered || from_edge > 60)) {
+                p.running = false;
+                return;
+            }
         }
         if (seek_drag >= 0) { // dragging along the music card's progress line
             seek_drag = std::clamp((x - player_bar.x) / player_bar.w, 0.0, 1.0);
@@ -2256,7 +2268,7 @@ int main(int argc, char** argv) {
     surf.on_keyboard_leave = [&] { p.running = false; };
     // the side drawer goes as soon as the pointer leaves it (onto the desktop, or off the panel)
     surf.on_leave = [&] {
-        if (p.mode == Mode::Side) p.running = false;
+        if (edge_panel && edge_entered) p.running = false;
     };
     // Alt + Tab: letting go of Alt picks the highlighted window. Started with Alt already up
     // (a very quick tap), it goes straight back to the previous window.

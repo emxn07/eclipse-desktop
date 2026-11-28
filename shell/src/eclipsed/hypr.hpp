@@ -13,6 +13,7 @@ class Hypr {
         std::string name;
         std::string monitor;
         int         windows = 0;
+        bool        fullscreen = false; // a window fills the screen there (a game, a video)
     };
     struct Window {
         std::string address;        // "0x55..."

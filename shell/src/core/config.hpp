@@ -53,6 +53,12 @@ struct Config {
     std::string bar_autohide = "off";
     std::string dock         = "smart";       // smart (shown while the workspace is empty, else at the touch of the bottom edge), on, autohide, off
     std::string dock_apps    = "foot firefox org.gnome.Nautilus thunar code spotify discord"; // pinned, by desktop file or name; missing ones are skipped
+    // Hot edges and corners: the pointer against a screen edge or pushed into a corner opens a panel
+    // (launcher, control, notifications, dashboard, windows, wallpaper, power, settings, or off).
+    // An edge's panel slides in along it and goes when the pointer leaves; side_drawer's edge
+    // opens the side drawer and isn't taken by these.
+    std::string edge_left = "off", edge_right = "off";
+    std::string corner_top_left = "off", corner_top_right = "off", corner_bottom_left = "off", corner_bottom_right = "off";
     std::string side_drawer  = "left";        // the pointer against this screen edge slides out quick controls; right, or off       // on: hidden until the pointer touches its screen edge, then over windows
     std::string bar_right    = "privacy lock_keys media visualizer tray notifications clipboard network bluetooth volume brightness battery awake cpu memory power";
     // One screen's own bar: `bar_left.HDMI-A-1 = ...` (likewise bar_center., bar_right.) replaces

@@ -2172,6 +2172,21 @@ apps.begin(), apps.end(), [&](const std::string& a, const std::string& b) {
                                 icon::claude));
     }
 
+    items.push_back(page("Hot corners", icon::mouse));
+    {
+        static const std::vector<std::string> what = {"off", "launcher", "control", "notifications", "dashboard", "windows", "wallpaper", "power", "settings"};
+        auto hot = [&](const char* key, const std::string& name, const std::string& now, const std::string& sub) {
+            items.push_back(action(name + ": " + now, sub + " · Enter for the next", icon::mouse, theme::blue,
+                                   [cycle, key, now] { return cycle(key, what, now); }));
+        };
+        hot("corner_top_left", "Top-left corner", c.corner_top_left, "Push the pointer into it");
+        hot("corner_top_right", "Top-right corner", c.corner_top_right, "Push the pointer into it");
+        hot("corner_bottom_left", "Bottom-left corner", c.corner_bottom_left, "Push the pointer into it");
+        hot("corner_bottom_right", "Bottom-right corner", c.corner_bottom_right, "Push the pointer into it");
+        if (c.side_drawer != "right") hot("edge_right", "Right edge", c.edge_right, "Its panel slides in along the edge");
+        if (c.side_drawer != "left") hot("edge_left", "Left edge", c.edge_left, "Its panel slides in along the edge");
+        items.push_back(info("The " + std::string(c.side_drawer == "right" ? "right" : "left") + " edge opens the quick drawer", "Appearance has its switch", icon::info, theme::overlay0));
+    }
     items.push_back(page("Help and more", icon::help));
     items.push_back(action("Keyboard shortcuts", "Every key combination", icon::keyboard, theme::blue,
                            [&p] { p.switch_to(Mode::Keys); return true; }));

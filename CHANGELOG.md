@@ -56,6 +56,13 @@ and versions follow [semantic versioning](https://semver.org/). Every number und
 
 ### Fixed
 
+- The side drawer (and a hot edge's panel) stayed open when the pointer touched the screen edge
+  above or below the panel and then moved away without going over it: only the panel itself
+  checked how far the pointer had gone. The screen behind it now checks too.
+- `bar-test.sh` runs on a 1920 x 1080 headless screen (the test window's own output switched off)
+  and moves the pointer as a mouse does: where things landed used to depend on the size of the
+  test window, so on what else was open, and checks failed at random. This is how the bug above
+  showed up.
 - The widgets at the right of the bar were spaced by the gap after each rather than before it
   (with islands, a widget's own pieces could end up an island's gap apart).
 

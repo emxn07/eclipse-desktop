@@ -2289,7 +2289,10 @@ int main(int argc, char** argv) {
     backdrop.on_motion = [&](double x, double y) {
         if (!edge_panel && hover_corner.empty()) return;
         if (edge_entered) { p.running = false; return; }
-        if (hover_corner.empty()) return;
+        if (hover_corner.empty()) { // never on it (the edge was touched above or below it): gone once away from the edge
+            if ((side_right ? back_w - x : x) > 60) p.running = false;
+            return;
+        }
         const double cx = hover_corner.find("right") != std::string::npos ? back_w : 0;
         const double cy = hover_corner.find("bottom") != std::string::npos ? back_h : 0;
         if (std::hypot(x - cx, y - cy) > 150) p.running = false;

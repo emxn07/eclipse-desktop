@@ -38,6 +38,15 @@ for _ in $(seq 100); do
     sleep 0.1
 done
 [ -n "$sig" ] && [ -n "$sock" ] || { echo "bar-test: the test compositor didn't start"; exit 1; }
+# One screen of a fixed size (1920 x 1080, headless), the test window's own output switched off:
+# otherwise the test window's size, so where things land, depends on what else is on the desktop
+HYPRLAND_INSTANCE_SIGNATURE="$sig" hyprctl output create headless BIG > /dev/null; sleep 0.5
+hyprctl -i "$sig" eval 'hl.monitor({ output = "BIG", mode = "1920x1080@60", position = "3000x0", scale = 1 })' > /dev/null 2>&1; sleep 0.3
+hyprctl -i "$sig" eval 'hl.monitor({ output = "WAYLAND-1", disabled = true })' > /dev/null 2>&1; sleep 0.3
+hyprctl -i "$sig" eval 'hl.monitor({ output = "BIG", mode = "1920x1080@60", position = "0x0", scale = 1 })' > /dev/null 2>&1; sleep 0.5
+hyprctl -i "$sig" dismissnotify > /dev/null 2>&1
+[ "$(hyprctl -i "$sig" -j monitors | python3 -c 'import json,sys; m=json.load(sys.stdin); print(len(m), m[0]["name"], m[0]["x"], m[0]["width"])')" = "1 BIG 0 1920" ] ||
+    { echo "bar-test: couldn't set up the 1920 x 1080 test screen"; hyprctl -i "$sig" monitors; exit 1; }
 
 mkdir -p "$work/bin" "$work/run" "$work/config/eclipse" "$work/state"
 ln -s "$real_runtime/hypr" "$work/run/hypr"
@@ -119,7 +128,8 @@ for mon in json.load(sys.stdin).values():
     for level in mon["levels"].values():
         for l in level:
             if l["namespace"] == "eclipse-bar": print(l["h"])'; }
-pointer() { hyprctl -i "$sig" dispatch "hl.dsp.cursor.move({ x = $1, y = $2 })" > /dev/null; }
+# moved as a mouse moves it (motion events; a warp to a headless screen may send surfaces none)
+pointer() { WAYLAND_DISPLAY="$real_runtime/$sock" "$build/tests/pointerdrag" 1920 1080 move "$1" "$2"; }
 screen_h="$(hyprctl -i "$sig" -j monitors | python3 -c 'import json,sys; m=json.load(sys.stdin)[0]; print(round(m["height"] / m["scale"]))')"
 pointer 200 $((screen_h / 2))   # away from the edge
 echo "bar_height = 42" >> "$work/config/eclipse/eclipse.conf"

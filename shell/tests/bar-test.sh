@@ -154,17 +154,22 @@ check "  moving about on it keeps it" '[ "$(sides)" = 1 ]'
 pointer 700 $((screen_h / 2))
 check "  away from it, it goes" 'wait_for "[ \"\$(sides)\" = 0 ]"'
 
-# hot edges and corners: the right edge slides in the notifications; the top-left corner opens the launcher
+# hot edges and corners: the right edge slides in the notifications; the top-left corner opens the power menu
 screen_w="$(hyprctl -i "$sig" -j monitors | python3 -c 'import json,sys; m=json.load(sys.stdin)[0]; print(round(m["width"] / m["scale"]))')"
-printf 'edge_right = notifications\ncorner_top_left = launcher\n' >> "$work/config/eclipse/eclipse.conf"; msg reload > /dev/null; sleep 0.8
+printf 'edge_right = notifications\ncorner_top_left = power\n' >> "$work/config/eclipse/eclipse.conf"; msg reload > /dev/null; sleep 0.8
 pointer $((screen_w - 1)) $((screen_h / 2))
 check "the pointer at the right edge slides in the notifications" 'wait_for "[ \"\$(sides)\" = 1 ]" && sleep 0.4 && grep -q "^mode:--notifications" "$work/drawn.txt"'
 pointer 200 $((screen_h / 2))
 check "  away from it, they go" 'wait_for "[ \"\$(sides)\" = 0 ]"'
 sleep 1.3
+# into the top-left corner the way a mouse goes: along the left edge, close to the corner (the side
+# drawer's strip stops short of it, so it doesn't open on the way), then into it
+pointer 0 60; sleep 0.4
+check "near the corner on the left edge: no side drawer" '[ "$(sides)" = 0 ]'
 pointer 0 0
-check "the pointer in the top-left corner opens the launcher" 'wait_for "hyprctl -i $sig -j layers | grep -q \"\\\"eclipse-launcher\\\"\"" && sleep 0.4 && grep -q "^mode:\$" "$work/drawn.txt"'
-WAYLAND_DISPLAY="$real_runtime/$sock" "$build/tests/typekeys" escape; sleep 0.5
+check "the pointer in the top-left corner opens its panel (the power menu)" 'wait_for "hyprctl -i $sig -j layers | grep -q \"\\\"eclipse-launcher\\\"\"" && sleep 0.4 && grep -q "^mode:--power" "$work/drawn.txt"'
+pointer $((screen_w - 40)) $((screen_h - 60)) # (off the panel: it is 360 wide, at the left)
+check "  moving away from it closes it" 'wait_for "! hyprctl -i $sig -j layers | grep -q \"\\\"eclipse-launcher\\\"\""'
 pointer 200 $((screen_h / 2))
 
 # the timer, stopwatch and pomodoro

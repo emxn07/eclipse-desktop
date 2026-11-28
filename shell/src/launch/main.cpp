@@ -308,6 +308,7 @@ int main(int argc, char** argv) {
 
     Mode        mode = Mode::Apps;
     std::string flag, out_name, menu_service, menu_path, prompt, widget, edge_side; // edge_side: --edge left|right
+    std::string hover_corner; // --hover top-left|...: opened by a hot corner, so it goes when the pointer moves away
     int         at   = -1, at_y = -1; // --at: under that x (a bar widget); with --at-y: at that point (the desktop menu)
     bool        back = false; // the window switcher, opened with Shift: start from the far end
     for (size_t i = 0; i < args.size(); i++) {
@@ -317,6 +318,7 @@ int main(int argc, char** argv) {
         else if (a == "--at-y" && i + 1 < args.size()) at_y = std::atoi(args[++i].c_str());
         else if (a == "--widget" && i + 1 < args.size()) widget = args[++i];
         else if (a == "--edge" && i + 1 < args.size()) edge_side = args[++i];
+        else if (a == "--hover" && i + 1 < args.size()) hover_corner = args[++i];
         else if (a == "--output" && i + 1 < args.size()) out_name = args[++i];
         else if (a == "--back") back = true;
         else if (a == "--service" && i + 1 < args.size()) menu_service = args[++i];
@@ -418,6 +420,7 @@ int main(int argc, char** argv) {
     // Where the panel goes: under the widget that opened it (kept on screen), or centred a
     // little above the middle. Needs the screen's size, which the backdrop's surface is given.
     int screen_w = 0, screen_h = 0;
+    int back_w = 0, back_h = 0; // the backdrop's own size (the screen less the bar's room): where a hot corner is
     auto place = [&](Mode m) {
         if (screen_w <= 0) return;
         if (edge_panel) { // a fifth of the way down, against the edge
@@ -455,6 +458,7 @@ int main(int argc, char** argv) {
         }
     };
     backdrop.on_resize = [&](int w, int h) {
+        back_w = w, back_h = h;
         screen_w = w, screen_h = h + bcfg.margin_top + bcfg.margin_bottom;
         if (const bool orbit = screen_w >= 820 && screen_h >= 660; orbit != g_net_orbit) { // room for the network popup?
             g_net_orbit = orbit;
@@ -2106,6 +2110,7 @@ int main(int argc, char** argv) {
     };
 
     surf.on_motion = [&](double x, double y) {
+        if (!hover_corner.empty()) edge_entered = true; // (a hot corner's panel: the pointer has been on it)
         // the side drawer: off the panel is away from it (the screen edge it hangs on doesn't count:
         // the pointer that opened it is still resting there)
         if (edge_panel) {
@@ -2265,6 +2270,16 @@ int main(int argc, char** argv) {
         full_redraw();
     };
     backdrop.on_click      = [&](uint32_t, double, double) { p.running = false; }; // clicked outside
+    // The pointer off the panel (over the screen behind it): a hot edge's or corner's panel goes once
+    // the pointer has been on it, or (a corner's) once it is well away from the corner that opened it
+    backdrop.on_motion = [&](double x, double y) {
+        if (!edge_panel && hover_corner.empty()) return;
+        if (edge_entered) { p.running = false; return; }
+        if (hover_corner.empty()) return;
+        const double cx = hover_corner.find("right") != std::string::npos ? back_w : 0;
+        const double cy = hover_corner.find("bottom") != std::string::npos ? back_h : 0;
+        if (std::hypot(x - cx, y - cy) > 150) p.running = false;
+    };
     surf.on_keyboard_leave = [&] { p.running = false; };
     // the side drawer goes as soon as the pointer leaves it (onto the desktop, or off the panel)
     surf.on_leave = [&] {

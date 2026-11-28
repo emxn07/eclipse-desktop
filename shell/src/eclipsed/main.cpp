@@ -371,6 +371,7 @@ int main(int argc, char** argv) {
         cfg.width     = corner ? 2 : 1;
         cfg.height    = corner ? 2 : 0;
         cfg.exclusive = corner ? -1 : 0; // a corner is the screen's own; an edge starts under the bar
+        if (!corner) cfg.margin_top = cfg.margin_bottom = 80; // short of the corners: on the way to one, the pointer brushes the edge
         cfg.ns        = "eclipse-edge";
         cfg.output    = o;
         auto e        = std::make_unique<Edge>();
@@ -405,10 +406,12 @@ int main(int argc, char** argv) {
         add_hot(o, T | B | R, false, right, right == "side" ? std::vector<std::string>{} : std::vector<std::string>{"--edge", "right"});
         int sw = 0, sh = 0; // the top corners hang their panel under the bar at that end
         if (desk::screen_size) desk::screen_size(o->name, sw, sh);
-        add_hot(o, T | L, true, c.corner_top_left, {"--at", "0"});
-        add_hot(o, T | R, true, c.corner_top_right, sw > 0 ? std::vector<std::string>{"--at", std::to_string(sw)} : std::vector<std::string>{});
-        add_hot(o, B | L, true, c.corner_bottom_left, {});
-        add_hot(o, B | R, true, c.corner_bottom_right, {});
+        // (--hover: the panel goes when the pointer moves away from it, or from the corner)
+        add_hot(o, T | L, true, c.corner_top_left, {"--at", "0", "--hover", "top-left"});
+        add_hot(o, T | R, true, c.corner_top_right,
+                sw > 0 ? std::vector<std::string>{"--at", std::to_string(sw), "--hover", "top-right"} : std::vector<std::string>{"--hover", "top-right"});
+        add_hot(o, B | L, true, c.corner_bottom_left, {"--hover", "bottom-left"});
+        add_hot(o, B | R, true, c.corner_bottom_right, {"--hover", "bottom-right"});
     };
     // cards dragged with the pointer: the screen's size, and keeping where they were put
     std::map<std::string, std::string> placed_by_hand; // positions eclipsed itself just wrote

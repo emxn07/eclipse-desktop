@@ -18,8 +18,11 @@ and versions follow [semantic versioning](https://semver.org/). Every number und
   corner opens a panel there (the launcher, control centre, notifications, dashboard, windows,
   wallpaper, power menu or Settings); against an edge, the panel slides in along it (like the
   side drawer) and goes when the pointer leaves it. 2 x 2 px spots in the corners, 1 px strips
-  on the edges; nothing at all over a fullscreen window, nor again within a second. Tested in
-  `bar-test.sh`.
+  on the edges (stopping 80 px short of the corners: on the way into a corner the pointer brushes
+  the edge, and an edge's panel opening first used to cover the corner); nothing at all over a
+  fullscreen window, nor again within a second. A corner's panel goes when the pointer leaves it,
+  or moves 150 px away from the corner without going onto it (`--hover`); an edge's when the
+  pointer leaves it. Tested in `bar-test.sh` (the corner reached along the edge, as a mouse does).
 - **The bar rises in when it starts** (Serpantinum's start): each widget comes up 15 px and fades
   in, 50 ms after the one before (0.65 s, out-quint). About a second of frames, once.
 

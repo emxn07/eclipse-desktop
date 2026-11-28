@@ -109,6 +109,12 @@ void card(cairo_t* cr, int w, int h) {
     cairo_stroke(cr);
 }
 
+} // namespace
+
+// ------------------------------------------------------------------ now playing
+constexpr int MW = 340, MH = 104, ART = 80;
+
+namespace desk {
 // The same cache the media panel fills: art given as a web address is fetched once
 std::string art_file(const std::string& url, bool& waiting) {
     waiting = false;
@@ -129,12 +135,6 @@ std::string art_file(const std::string& url, bool& waiting) {
     return "";
 }
 
-} // namespace
-
-// ------------------------------------------------------------------ now playing
-constexpr int MW = 340, MH = 104, ART = 80;
-
-namespace desk {
 std::function<bool(const std::string&, int&, int&)>          screen_size;
 std::function<void(const std::string&, const std::string&)> save_position;
 }
@@ -153,7 +153,7 @@ void DeskMedia::show(const Status::Media& m) {
         m_surface.reset(); // nothing to show: no surface at all
         return;
     }
-    const std::string path = art_file(m.art, m_waiting);
+    const std::string path = desk::art_file(m.art, m_waiting);
     if (path != m_art_path) {
         if (m_art) cairo_surface_destroy(m_art);
         m_art      = nullptr;

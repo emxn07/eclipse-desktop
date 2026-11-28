@@ -43,6 +43,11 @@ struct Config {
     std::string bar_position = "top";       // top or bottom
     std::string bar_style    = "floating";  // floating (a rounded strip with a gap round it) or full (edge to edge)
     int         bar_height   = 34;          // logical px, 24 to 56
+    // How some widgets look (after Serpantinum's bar; the first value is Eclipse's own)
+    std::string bar_workspaces = "numbers"; // numbers, or pills (dots; the current one a wide pill that slides along)
+    std::string bar_clock      = "text";    // text (clock_format), or material (a big hour, the minutes lower beside it, then the date)
+    std::string bar_media      = "text";    // text (one line), or card (art, title over artist, previous / play / next)
+    std::string bar_pills      = "off";     // on: Wi-Fi and volume as filled pills, the battery as a pill filling up
     std::string bar_autohide = "off";
     std::string dock         = "smart";       // smart (shown while the workspace is empty, else at the touch of the bottom edge), on, autohide, off
     std::string dock_apps    = "foot firefox org.gnome.Nautilus thunar code spotify discord"; // pinned, by desktop file or name; missing ones are skipped

@@ -14,6 +14,9 @@
 namespace desk {
 extern std::function<bool(const std::string& output, int& w, int& h)>     screen_size;
 extern std::function<void(const std::string& key, const std::string& value)> save_position;
+// A player's art address as a local file: file:// as it is, a web address fetched once into
+// ~/.cache/eclipse/art ("" and `waiting` while that runs)
+std::string art_file(const std::string& url, bool& waiting);
 }
 
 // Cards on the desktop, under the windows like the clock (eclipse.conf: desk_media,

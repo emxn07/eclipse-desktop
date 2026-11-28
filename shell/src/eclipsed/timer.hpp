@@ -15,6 +15,7 @@ class Timer {
 
     Mode mode() const { return m_mode; }
     bool running() const { return m_running; }
+    bool active() const { return m_running || m_before > 0; } // running, or paused part-way
     void set_mode(Mode m);       // stops and resets
     void start();
     void pause();

@@ -38,6 +38,11 @@ above compare the two shells as they are, not like for like.
   stay-awake button, power, with tooltips. At the top or bottom, floating or full width;
   SUPER + SHIFT + B (`eclipse-msg bar toggle`) hides it and gives its space to windows.
   Each screen can have widgets of its own, or no bar.
+- **Serpantinum's bar faces** (each a setting, Settings → Look): workspaces as pills (the
+  current one a wide pill that slides along, stretching on the way), the material clock (a
+  big hour, the minutes lower beside it, the day and month), the media card (album art,
+  title over artist, previous / play / next), Wi-Fi, volume and battery as filled pills, and
+  `focus`: the timer or pomodoro on the bar while it runs.
 - **Recording indicator** (`privacy` widget): red icons while an app uses the microphone, a
   camera or shares the screen, saying which app; nothing at all otherwise.
 - **Weather** (`weather` widget) from Open-Meteo, with a six-day forecast panel.
@@ -228,6 +233,7 @@ shell/tests/idle-test.sh shell/build
 shell/tests/tray-test.sh shell/build     # needs python-dbus and python-gobject
 shell/tests/theme-test.sh shell/build
 shell/tests/bar-test.sh shell/build
+shell/tests/bar-look-test.sh shell/build     # pills, media card buttons, focus; own D-Bus session
 shell/tests/open-test.sh shell/build
 shell/tests/privacy-test.sh shell/build
 shell/tests/notify-test.sh shell/build
@@ -311,6 +317,7 @@ ones:
 | `bar_left`, `bar_center`, `bar_right` | see file | widgets, in order |
 | `bar_position`, `bar_style` | `top`, `floating` | `bottom`; `full` (edge to edge), `islands` (a pill per widget, no strip) |
 | `bar_height` | `34` | 24 to 56 |
+| `bar_workspaces`, `bar_clock`, `bar_media`, `bar_pills` | `numbers`, `text`, `text`, `off` | Serpantinum's faces: `pills`, `material`, `card`, `on` |
 | `bar_autohide` | `off` | `on`: hidden until the pointer touches the edge |
 | `dock`, `dock_apps` | `smart`, `foot firefox ...` | the dock (Serpantinum's): `smart` (up on an empty workspace, else at the touch of the bottom edge), `on`, `autohide`, `off`; the pinned apps in order |
 | `side_drawer` | `left` | the pointer against that screen edge slides out volume, light, the timer and the session buttons; `right`, `off` |

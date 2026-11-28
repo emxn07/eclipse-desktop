@@ -9,8 +9,10 @@
 #include <sstream>
 
 #include "config.hpp"
+#include "deskwidgets.hpp"
 #include "draw.hpp"
 #include "icons.hpp"
+#include "image.hpp"
 #include "util.hpp"
 
 namespace {
@@ -47,6 +49,8 @@ const char* ICON_APP        = "\U000F08C6"; // a tray app without an icon
 const char* ICON_COFFEE     = "\U000F0176"; // md-coffee: staying awake
 const char* ICON_KEYBOARD   = "\U000F030C"; // md-keyboard
 const char* ICON_COFFEE_OFF = "\U000F06CA"; // md-coffee-outline
+const char* ICON_TIMER      = "\U000F051B"; // md-timer_outline
+const char* ICON_SAND       = "\U000F051F"; // md-timer_sand: a pomodoro's focus period
 
 constexpr double PAD       = 8;   // inner padding at the bar's ends
 constexpr double PILL_H    = 22;
@@ -58,6 +62,35 @@ constexpr int    MEDIA_MAX = 220; // widest the song title gets
 constexpr int    MIN_LABEL = 40;  // narrower than this, a flexible label is dropped
 constexpr int    TRAY_ICON = 18;  // tray icons, logical px
 constexpr int    VIZ_BARS  = 12, VIZ_W = 3, VIZ_GAP = 2; // the visualizer widget
+// The Serpantinum-like faces (sizes from its bar, in logical px)
+constexpr double WS_DOT = 16, WS_WIDE = 32, WS_DOT_GAP = 7; // bar_workspaces = pills
+constexpr double HL_LEAD = 0.30, HL_TRAIL = 0.40;          // the highlight's edges, seconds
+constexpr int    ART = 26, MEDIA_COL = 120, BUTTON = 26;    // bar_media = card
+constexpr double FILLED_H = 24, FILLED_R = 8;              // bar_pills
+constexpr int    NET_NAME_MAX = 70;                        // the network's name in its pill
+
+double mono() {
+    timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return t.tv_sec + t.tv_nsec / 1e9;
+}
+double out_quint(double t) { return 1 - std::pow(1 - std::clamp(t, 0.0, 1.0), 5); }
+// heavy text this many px tall (the material clock, the media card)
+draw::TextOpts heavy(double px, theme::Color c, double spacing = 0) {
+    draw::TextOpts o{theme::font_bold, c};
+    o.px = px, o.spacing = spacing;
+    return o;
+}
+int width_of(const std::string& s, const draw::TextOpts& o) {
+    int w = 0, h = 0;
+    if (!s.empty()) draw::measure(s, o, w, h);
+    return w;
+}
+int height_of(const std::string& s, const draw::TextOpts& o) {
+    int w = 0, h = 0;
+    draw::measure(s.empty() ? "0" : s, o, w, h);
+    return h;
+}
 
 std::string battery_icon(const SysInfo::Battery& b) {
     if (b.charging) return ICON_BAT_CHG;
@@ -135,6 +168,27 @@ Bar::Bar(Client& c, Output* o, BarState& st) : m_client(c), m_output(o), m_state
     m_surface->on_scroll = [this](int dir, double x, double) { scroll(dir, x); };
 }
 
+Bar::~Bar() {
+    if (m_art) cairo_surface_destroy(m_art);
+}
+
+void Bar::load_art() {
+    const std::string path = desk::art_file(m_state.media.ok ? m_state.media.art : "", m_art_waiting);
+    if (path == m_art_path) return;
+    if (m_art) cairo_surface_destroy(m_art);
+    m_art      = nullptr;
+    m_art_path = path;
+    if (path.empty()) return;
+    const int px = ART * std::max(1, m_output ? m_output->scale : 1);
+    if (cairo_surface_t* img = image::load(path, px, px)) {
+        m_art       = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, px, px);
+        cairo_t* cr = cairo_create(m_art);
+        image::paint_cover(cr, img, px, px);
+        cairo_destroy(cr);
+        cairo_surface_destroy(img);
+    }
+}
+
 // bar_autohide. Out: the bar's full size, plus the gap between it and the screen edge (drawn
 // clear), so a pointer resting against the edge is still on it.
 void Bar::peek() {
@@ -204,7 +258,8 @@ std::vector<Bar::Piece> Bar::build(const std::string& names) {
                 Piece p;
                 p.hit   = Hit::Workspace;
                 p.ws    = id;
-                p.label = std::to_string(id);
+                if (config().bar_workspaces != "pills") p.label = std::to_string(id);
+                else p.face = 1;
                 p.ws_active = id == active;
                 for (auto& ws : hy->workspaces)
                     if (ws.id == id) p.ws_occupied = ws.windows > 0;
@@ -216,7 +271,41 @@ std::vector<Bar::Piece> Bar::build(const std::string& names) {
                 p->flexible = true;
             }
         } else if (name == "clock") {
-            add(Hit::Clock, "", theme::text, s.clock)->bold = true;
+            Piece* p = add(Hit::Clock, "", theme::text, s.clock);
+            p->bold  = true;
+            if (config().bar_clock == "material") { // the parts, from the clock itself (clock_format says 12 or 24 hours, date or not)
+                const std::string& f   = config().clock_format;
+                const bool         h12 = f.find("%I") != std::string::npos || f.find("%l") != std::string::npos ||
+                                 f.find("%p") != std::string::npos || f.find("%r") != std::string::npos;
+                const bool date = f.find("%d") != std::string::npos || f.find("%e") != std::string::npos;
+                time_t     now  = time(nullptr);
+                tm         lt;
+                localtime_r(&now, &lt);
+                auto part = [&](const char* fmt, bool upper = false) {
+                    char buf[32] = "";
+                    strftime(buf, sizeof buf, fmt, &lt);
+                    std::string v = buf;
+                    v.erase(0, v.find_first_not_of(' '));
+                    if (upper)
+                        for (auto& ch : v) ch = (char)toupper((unsigned char)ch);
+                    return v;
+                };
+                p->face  = 1;
+                p->parts = {part(h12 ? "%l" : "%H"), part("%M"), h12 ? part("%p", true) : "",
+                            date ? part("%e") : "", date ? part("%a", true) : "", date ? part("%b", true) : ""};
+            }
+        } else if (name == "media" && config().bar_media == "card") {
+            Piece* p = add(Hit::Media, "", theme::text, s.media.ok ? (s.media.title.empty() ? "Unknown" : s.media.title) : "Nothing playing",
+                           s.media.ok ? theme::text : theme::overlay0);
+            p->face  = 1;
+            p->parts = {s.media.ok ? s.media.artist : ""};
+            load_art();
+            if (s.media.ok)
+                for (int i = 0; i < 3; i++) {
+                    Piece* b = add(Hit::MediaButton, i == 0 ? icon::prev : i == 2 ? icon::next : s.media.playing ? icon::pause : icon::play,
+                                   i == 1 ? theme::crust : theme::text);
+                    b->sub   = i;
+                }
         } else if (name == "media") {
             Piece* p;
             if (!s.media.ok) p = add(Hit::Media, ICON_MUSIC_OFF, theme::overlay0, "Nothing Playing", theme::overlay0);
@@ -235,7 +324,14 @@ std::vector<Bar::Piece> Bar::build(const std::string& names) {
                 add(Hit::Notifications, ICON_BELL_BADGE, theme::peach, std::to_string(n->unread()));
             else add(Hit::Notifications, ICON_BELL, theme::subtext);
         } else if (name == "clipboard") add(Hit::Clipboard, ICON_CLIPBOARD, theme::subtext);
-        else if (name == "network") {
+        else if (name == "network" && config().bar_pills == "on") {
+            const auto& n  = s.net;
+            const char* ic = !n.up ? ICON_OFFLINE : n.wireless ? ICON_WIFI[std::clamp(n.signal / 25, 0, 3)] : ICON_ETH;
+            const theme::Color on = n.up ? theme::crust : theme::subtext;
+            Piece* p = add(Hit::Net, ic, on, !n.up ? "Offline" : !n.name.empty() ? n.name : n.wireless ? std::to_string(n.signal) + "%" : "Wired", on);
+            p->face  = 1;
+            p->fill  = n.up ? theme::blue : theme::surface1;
+        } else if (name == "network") {
             const auto& n = s.net;
             if (!n.up) add(Hit::Net, ICON_OFFLINE, theme::overlay0, "offline", theme::overlay0);
             else if (n.wireless)
@@ -245,22 +341,40 @@ std::vector<Bar::Piece> Bar::build(const std::string& names) {
         } else if (name == "bluetooth") {
             const auto& b = s.bt;
             if (!b.ok) continue;
-            if (!b.powered) add(Hit::Bluetooth, ICON_BT_OFF, theme::overlay0);
+            if (config().bar_pills == "on") {
+                Piece* p = add(Hit::Bluetooth, !b.powered ? ICON_BT_OFF : b.connected ? ICON_BT_ON : ICON_BT,
+                               b.powered ? theme::crust : theme::subtext, b.powered ? "" : "Off", theme::subtext);
+                p->face  = 1;
+                p->fill  = b.powered ? theme::blue : theme::surface1;
+            } else if (!b.powered) add(Hit::Bluetooth, ICON_BT_OFF, theme::overlay0);
             else if (b.connected) add(Hit::Bluetooth, ICON_BT_ON, theme::blue);
             else add(Hit::Bluetooth, ICON_BT, theme::blue);
         } else if (name == "volume") {
             const auto& v = s.vol;
             if (!v.ok) continue;
             const char* icon = v.muted ? ICON_VOL_MUTE : v.percent > 60 ? ICON_VOL_HI : v.percent > 25 ? ICON_VOL_MID : ICON_VOL_LO;
-            add(Hit::Volume, icon, v.muted ? theme::overlay0 : theme::blue,
-                v.muted ? "muted" : std::to_string(v.percent) + "%");
+            if (config().bar_pills == "on") {
+                const theme::Color on = v.muted ? theme::subtext : theme::crust;
+                Piece* p = add(Hit::Volume, icon, on, v.muted ? "Muted" : std::to_string(v.percent) + "%", on);
+                p->face  = 1;
+                p->fill  = v.muted ? theme::surface1 : theme::lavender;
+            } else
+                add(Hit::Volume, icon, v.muted ? theme::overlay0 : theme::blue,
+                    v.muted ? "muted" : std::to_string(v.percent) + "%");
         } else if (name == "brightness") {
             if (s.bright.ok) add(Hit::Brightness, ICON_SUN, theme::yellow, std::to_string(s.bright.percent) + "%");
         } else if (name == "battery") {
             const auto& b = s.bat;
             if (!b.ok) continue;
             theme::Color c = b.plugged ? theme::green : b.percent <= 15 ? theme::red : b.percent <= 30 ? theme::peach : theme::green;
-            add(Hit::Battery, battery_icon(b), c, std::to_string(b.percent) + "%");
+            Piece* p = add(Hit::Battery, battery_icon(b), c, std::to_string(b.percent) + "%");
+            if (config().bar_pills == "on") { // a pill filling up with the charge; the text over it in the dark colour
+                p->face  = 1;
+                p->fill  = c;
+                p->level = std::clamp(b.percent / 100.0, 0.0, 1.0);
+                p->icon_color = p->label_color = theme::text;
+                p->bold  = true;
+            }
         } else if (name == "cpu") add(Hit::Cpu, ICON_GAUGE, theme::peach, std::to_string(s.cpu) + "%");
         else if (name == "memory") {
             char mem[32];
@@ -310,6 +424,16 @@ std::vector<Bar::Piece> Bar::build(const std::string& names) {
         } else if (name == "weather") {
             if (s.weather.ok) add(Hit::Weather, weather::icon(s.weather.code, s.weather.day), theme::yellow, std::to_string(s.weather.temp) + "°");
             else if (!s.weather_problem.empty()) add(Hit::Weather, weather::icon(3, true), theme::overlay0);
+        } else if (name == "focus") { // the timer or pomodoro, while it runs or is paused part-way
+            const Timer* tm = s.timer;
+            if (!tm || !tm->active()) continue;
+            const int secs = tm->shown_seconds();
+            char      buf[32];
+            if (secs >= 3600) snprintf(buf, sizeof buf, "%d:%02d:%02d", secs / 3600, secs / 60 % 60, secs % 60);
+            else snprintf(buf, sizeof buf, "%02d:%02d", secs / 60, secs % 60);
+            const bool         pomo = tm->mode() == Timer::Mode::Pomodoro, rest = pomo && tm->on_break();
+            const theme::Color c    = !tm->running() ? theme::overlay0 : rest ? theme::teal : theme::peach;
+            add(Hit::Focus, rest ? ICON_COFFEE : pomo ? ICON_SAND : ICON_TIMER, c, buf, tm->running() ? theme::text : theme::overlay0)->bold = true;
         } else if (name == "awake") {
             add(Hit::Awake, s.awake ? ICON_COFFEE : ICON_COFFEE_OFF, s.awake ? theme::peach : theme::subtext)->tip =
                 s.awake ? "Staying awake: the screen won't lock or turn off. Click to stop" : "Click to stay awake (no locking or screen-off)";
@@ -428,6 +552,15 @@ std::string Bar::tip_for(const Piece& p) const {
             if (!w.days.empty()) t += "  ·  today " + std::to_string(w.days[0].hi) + "° / " + std::to_string(w.days[0].lo) + "°";
             return t + "  ·  " + w.place + "  ·  click: forecast";
         }
+        case Hit::MediaButton: return p.sub == 0 ? "Previous" : p.sub == 2 ? "Next" : s.media.playing ? "Pause" : "Play";
+        case Hit::Focus: {
+            if (!s.timer) return "";
+            const auto  m    = s.timer->mode();
+            std::string what = m == Timer::Mode::Stopwatch ? "Stopwatch" : m == Timer::Mode::Timer ? "Timer"
+                             : s.timer->on_break()        ? "Pomodoro: a break"
+                                                          : "Pomodoro: focus";
+            return what + (s.timer->running() ? "" : " (paused)") + "  ·  click: " + (s.timer->running() ? "pause" : "go on") + "  ·  right-click: reset";
+        }
         case Hit::Layout:
             if (!s.hypr) return "";
             return "Keyboard: " + s.hypr->layout_name + (s.hypr->layouts.size() > 1 ? "  ·  click: next layout" : "");
@@ -443,6 +576,30 @@ void Bar::set_label_width(Piece& p, int lw) {
 
 void Bar::measure(Piece& p) {
     int w = 0, h = 0;
+    if (p.hit == Hit::Workspace && p.face) {
+        p.w = p.ws_active ? WS_WIDE : WS_DOT;
+        return;
+    }
+    if (p.hit == Hit::MediaButton) {
+        p.w = BUTTON;
+        return;
+    }
+    if (p.hit == Hit::Clock && p.face) { // hour, minutes lower beside it [am/pm]  |  day  weekday over month
+        const auto& v = p.parts;
+        double      cw = width_of(v[0], heavy(20, theme::text, -0.8)) + 1 + width_of(v[1], heavy(16, theme::text, -0.5));
+        if (!v[2].empty()) cw += 2 + width_of(v[2], heavy(9, theme::text));
+        if (!v[3].empty())
+            cw += 8 + 2 + 8 + width_of(v[3], heavy(15, theme::text, -0.5)) + 3 +
+                  std::max(width_of(v[4], heavy(8, theme::text, 0.2)), width_of(v[5], heavy(9, theme::text, -0.2)));
+        p.w = std::ceil(cw) + 20;
+        return;
+    }
+    if (p.hit == Hit::Media && p.face) { // art, then title over artist
+        const int tw = std::max(width_of(p.label, heavy(12, theme::text)), width_of(p.parts[0], heavy(10, theme::text)));
+        p.label_w    = std::clamp(tw, 48, MEDIA_COL);
+        p.w          = 4 + ART + 8 + p.label_w + 8;
+        return;
+    }
     if (p.hit == Hit::Workspace) {
         draw::measure(p.label, {p.ws_active ? theme::font_bold : theme::font}, w, h);
         p.label_w = w;
@@ -459,9 +616,11 @@ void Bar::measure(Piece& p) {
     }
     p.icon_w = 0;
     if (!p.icon.empty()) draw::measure(p.icon, {theme::font_big}, p.icon_w, h);
+    if (p.face && !p.icon.empty()) p.icon_w += 2; // a filled pill: wide glyphs (Wi-Fi) need the room
     int lw = 0;
     if (!p.label.empty()) draw::measure(p.label, {p.bold ? theme::font_bold : theme::font}, lw, h);
     if (p.hit == Hit::Media) lw = std::min(lw, MEDIA_MAX);
+    if (p.hit == Hit::Net && p.face) lw = std::min(lw, NET_NAME_MAX);
     set_label_width(p, lw);
 }
 
@@ -479,6 +638,116 @@ void Bar::paint(cairo_t* cr, const Piece& p, double cy) {
         return;
     }
 
+    if (p.hit == Hit::Workspace && p.face) { // a dot (lighter with windows on it); the current one is the sliding highlight
+        if (!p.ws_active)
+            draw::fill_rounded(cr, p.x, cy - WS_DOT / 2, p.w, WS_DOT, WS_DOT / 2,
+                               hovered ? theme::overlay0 : theme::fade(theme::overlay0, p.ws_occupied ? 0.75 : 0.35));
+        return;
+    }
+    if (p.hit == Hit::MediaButton) {
+        const double r = BUTTON / 2.0;
+        if (p.sub == 1) draw::fill_rounded(cr, p.x, cy - r, BUTTON, BUTTON, r, hovered ? theme::fade(theme::lavender, 0.85) : theme::lavender);
+        else if (hovered) draw::fill_rounded(cr, p.x, cy - r, BUTTON, BUTTON, r, theme::surface0);
+        const draw::TextOpts o{theme::font_big, p.icon_color};
+        draw::text_vcenter(cr, p.x + (BUTTON - width_of(p.icon, o)) / 2.0, cy, p.icon, o);
+        return;
+    }
+    if (p.hit == Hit::Clock && p.face) {
+        if (hovered) draw::fill_rounded(cr, p.x, cy - PILL_H / 2, p.w, PILL_H, 7, theme::surface0);
+        const auto& v  = p.parts;
+        const auto  ho = heavy(20, theme::lavender, -0.8), mo = heavy(16, theme::text, -0.5);
+        const int   hw = width_of(v[0], ho), mw = width_of(v[1], mo), hh = height_of(v[0], ho), mh = height_of(v[1], mo);
+        const double drop = 7, top = std::round(cy - std::max<double>(hh, drop + mh) / 2.0);
+        double       x = p.x + 10;
+        draw::text(cr, x, top, v[0], ho);
+        draw::text(cr, x + hw + 1, top + drop, v[1], mo);
+        x += hw + 1 + mw;
+        if (!v[2].empty()) {
+            const auto ao = heavy(9, theme::subtext);
+            draw::text(cr, x + 2, top + drop + mh - height_of(v[2], ao) - 1, v[2], ao);
+            x += 2 + width_of(v[2], ao);
+        }
+        if (v[3].empty()) return;
+        x += 8;
+        draw::fill_rounded(cr, x, cy - 8, 2, 16, 1, theme::fade(theme::overlay0, 0.7));
+        x += 2 + 8;
+        const auto dayo = heavy(15, theme::teal, -0.5);
+        draw::text_vcenter(cr, x, cy, v[3], dayo);
+        x += width_of(v[3], dayo) + 3;
+        const auto wo = heavy(8, theme::subtext, 0.2), mono_ = heavy(9, theme::text, -0.2);
+        const int  wh = height_of(v[4], wo), moh = height_of(v[5], mono_);
+        const double t2 = std::round(cy - (wh + moh - 2) / 2.0);
+        draw::text(cr, x, t2, v[4], wo);
+        draw::text(cr, x, t2 + wh - 2, v[5], mono_);
+        return;
+    }
+    if (p.hit == Hit::Media && p.face) { // the card: art (a note while there is none), title over artist
+        if (hovered) draw::fill_rounded(cr, p.x, cy - PILL_H / 2, p.w, PILL_H, 7, theme::surface0);
+        const double ax = p.x + 4, ay = std::round(cy - ART / 2.0), r = 9;
+        draw::fill_rounded(cr, ax, ay, ART, ART, r, theme::surface1);
+        if (m_art) {
+            cairo_save(cr);
+            draw::rounded_rect(cr, ax, ay, ART, ART, r);
+            cairo_clip(cr);
+            cairo_translate(cr, ax, ay);
+            const double k = (double)ART / cairo_image_surface_get_width(m_art);
+            cairo_scale(cr, k, k);
+            cairo_set_source_surface(cr, m_art, 0, 0);
+            cairo_paint(cr);
+            cairo_restore(cr);
+        } else {
+            const draw::TextOpts o{theme::font, theme::subtext};
+            draw::text_vcenter(cr, ax + (ART - width_of(icon::music, o)) / 2.0, cy, icon::music, o);
+        }
+        draw::rounded_rect(cr, ax + 0.5, ay + 0.5, ART - 1, ART - 1, r);
+        draw::color(cr, m_state.media.ok && m_state.media.playing ? theme::lavender : theme::surface1);
+        cairo_set_line_width(cr, 1);
+        cairo_stroke(cr);
+        auto       to = heavy(12, p.label_color), ao = heavy(10, theme::subtext);
+        to.max_width = ao.max_width = p.label_w;
+        const double tx = ax + ART + 8;
+        if (p.parts[0].empty()) {
+            draw::text_vcenter(cr, tx, cy, p.label, to);
+            return;
+        }
+        const int    th = height_of(p.label, to), ah = height_of(p.parts[0], ao);
+        const double ty = std::round(cy - (th + ah - 2) / 2.0);
+        draw::text(cr, tx, ty, p.label, to);
+        draw::text(cr, tx, ty + th - 2, p.parts[0], ao);
+        return;
+    }
+    if (p.face && (p.hit == Hit::Net || p.hit == Hit::Volume || p.hit == Hit::Battery || p.hit == Hit::Bluetooth)) {
+        const double y = cy - FILLED_H / 2;
+        auto content = [&](theme::Color ic, theme::Color lc) {
+            double x = p.x + 10;
+            if (!p.icon.empty()) {
+                draw::text_vcenter(cr, x, cy, p.icon, {theme::font_big, ic});
+                x += p.icon_w + 7;
+            }
+            if (p.label_w > 0) draw::text_vcenter(cr, x, cy, p.label, {p.bold ? theme::font_bold : theme::font, lc, p.label_w});
+        };
+        if (p.level < 0) { // filled while it's on
+            draw::fill_rounded(cr, p.x, y, p.w, FILLED_H, FILLED_R, hovered ? theme::fade(p.fill, 0.85) : p.fill);
+            content(p.icon_color, p.label_color);
+            return;
+        }
+        // the battery: an empty pill, filled from the left as far as the charge
+        draw::fill_rounded(cr, p.x, y, p.w, FILLED_H, FILLED_R, hovered ? theme::surface1 : theme::surface0);
+        draw::rounded_rect(cr, p.x + 0.5, y + 0.5, p.w - 1, FILLED_H - 1, FILLED_R);
+        draw::color(cr, theme::surface1);
+        cairo_set_line_width(cr, 1);
+        cairo_stroke(cr);
+        content(p.icon_color, p.label_color);
+        const double fw = std::round(p.w * p.level);
+        if (fw <= 0) return;
+        cairo_save(cr);
+        cairo_rectangle(cr, p.x, y, fw, FILLED_H);
+        cairo_clip(cr);
+        draw::fill_rounded(cr, p.x, y, p.w, FILLED_H, FILLED_R, p.fill);
+        content(theme::crust, theme::crust); // over the filled part the text turns dark
+        cairo_restore(cr);
+        return;
+    }
     if (p.hit == Hit::Workspace) {
         draw::TextOpts o{p.ws_active ? theme::font_bold : theme::font};
         if (p.ws_active) {
@@ -529,6 +798,36 @@ const Bar::Piece* Bar::viz_piece() const {
     for (auto& p : m_pieces)
         if (p.hit == Hit::Viz) return &p;
     return nullptr;
+}
+
+// bar_workspaces = pills: the wide pill over the current workspace. When it changes the pill
+// slides there, the leading edge quicker than the trailing one, so it stretches on the way
+// (Serpantinum's motion: an out-quint ease, 0.3 and 0.4 s). One frame each screen refresh
+// while it moves; none after.
+void Bar::pill_highlight(cairo_t* cr, double cy) {
+    const Piece* a = nullptr;
+    for (auto& p : m_pieces)
+        if (p.hit == Hit::Workspace && p.ws_active) a = &p;
+    if (!a) {
+        m_hl_l = -1;
+        return;
+    }
+    const double tl = a->x, tr = a->x + a->w, now = mono();
+    if (m_hl_l < 0) { // first time: just there
+        m_hl_l = m_hl_from_l = m_hl_to_l = tl;
+        m_hl_r = m_hl_from_r = m_hl_to_r = tr;
+        m_hl_start = now - 1;
+    } else if (tl != m_hl_to_l || tr != m_hl_to_r) {
+        m_hl_from_l = m_hl_l, m_hl_from_r = m_hl_r;
+        m_hl_to_l = tl, m_hl_to_r = tr;
+        m_hl_start = now;
+    }
+    const bool   right = m_hl_to_l > m_hl_from_l;
+    const double t     = now - m_hl_start;
+    m_hl_l = m_hl_from_l + (m_hl_to_l - m_hl_from_l) * out_quint(t / (right ? HL_TRAIL : HL_LEAD));
+    m_hl_r = m_hl_from_r + (m_hl_to_r - m_hl_from_r) * out_quint(t / (right ? HL_LEAD : HL_TRAIL));
+    if (t < HL_TRAIL) m_surface->another_frame();
+    draw::fill_rounded(cr, m_hl_l, cy - WS_DOT / 2, m_hl_r - m_hl_l, WS_DOT, WS_DOT / 2, theme::lavender);
 }
 
 void Bar::redraw_visualizer() {
@@ -583,10 +882,12 @@ void Bar::draw(cairo_t* cr, int w, int h) {
     // Pieces of one widget (the workspace numbers, tray icons, open windows) stay together;
     // with islands, a widget and the next are a pill's width of padding apart
     auto same_widget = [](const Piece& a, const Piece& b) {
+        if (b.hit == Hit::MediaButton) return a.hit == Hit::Media || a.hit == Hit::MediaButton;
         return a.hit == b.hit && (a.hit == Hit::Workspace || a.hit == Hit::Tray || a.hit == Hit::Task);
     };
     auto gap_after = [&](const std::vector<Piece>& v, size_t i) {
-        if (i + 1 < v.size() && same_widget(v[i], v[i + 1])) return v[i].hit == Hit::Workspace ? WS_GAP : GAP;
+        if (i + 1 < v.size() && same_widget(v[i], v[i + 1]))
+            return v[i].hit == Hit::Workspace ? (v[i].face ? WS_DOT_GAP : WS_GAP) : GAP;
         return islands ? ISLAND_GAP : GAP;
     };
     auto span = [&](const std::vector<Piece>& v) {
@@ -618,7 +919,7 @@ void Bar::draw(cairo_t* cr, int w, int h) {
     // still too wide (a narrow screen, islands): leave out whole widgets, the least needed
     // first, until it fits. They come back as soon as there is room again.
     static const Hit drop_order[] = {Hit::Viz,   Hit::Clipboard, Hit::Awake, Hit::Mem,   Hit::Cpu,  Hit::Custom,
-                                     Hit::Layout, Hit::Brightness, Hit::Weather, Hit::Media, Hit::Bluetooth, Hit::Notifications,
+                                     Hit::Layout, Hit::Brightness, Hit::Weather, Hit::MediaButton, Hit::Media, Hit::Focus, Hit::Bluetooth, Hit::Notifications,
                                      Hit::Tray, Hit::Net, Hit::Volume}; // battery and power always stay
     for (Hit h : drop_order) {
         if (PAD + span(right) - (w - centre_r) <= 0) break;
@@ -681,6 +982,7 @@ void Bar::draw(cairo_t* cr, int w, int h) {
                 paint(cr, p, cy);
                 m_pieces.push_back(p);
             }
+    if (cfg.bar_workspaces == "pills") pill_highlight(cr, cy);
 }
 
 // ------------------------------------------------------------------ input
@@ -712,6 +1014,18 @@ void Bar::click(uint32_t button, double x) {
             if (s.hypr) s.hypr->focus_workspace(p->ws);
             break;
         case Hit::Clock: open_panel("--calendar", *p); break;
+        case Hit::MediaButton:
+            if (!s.status || !s.media.ok) break;
+            s.status->media_command(s.media.player, p->sub == 0 ? "Previous" : p->sub == 2 ? "Next" : "PlayPause");
+            s.media = s.status->media();
+            redraw();
+            break;
+        case Hit::Focus:
+            if (!s.timer) break;
+            if (button == BTN_RIGHT) s.timer->reset();
+            else if (left) s.timer->toggle();
+            redraw();
+            break;
         case Hit::Media:
             if (left || !s.status || !s.media.ok) { open_panel("--media", *p); break; }
             s.status->media_command(s.media.player, button == BTN_RIGHT ? "Next" : "Previous");

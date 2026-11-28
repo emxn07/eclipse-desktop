@@ -411,8 +411,10 @@ int main(int argc, char** argv) {
     Notifier notifier(client);
     notifier.start();
     notifier.on_change = redraw_all;
+    state.timer     = &timer;
     timer.on_change = [&] {
         for (auto& t : timer_cards) t->redraw();
+        if (on_bar("focus")) redraw_all(); // the bar's focus widget: once a second while it runs
     };
     timer.on_alarm = [&](const std::string& summary, const std::string& body) { // a period ended: say so, and ring
         notifier.post("Timer", summary, body, 10000);

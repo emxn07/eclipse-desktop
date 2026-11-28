@@ -63,6 +63,7 @@ desk_usage = ${USAGE:-off}
 desk_usage_position = center
 desk_clock = off
 desk_media = off
+dock = off
 launcher_standby = off
 idle_lock = 0
 idle_screen_off = 0

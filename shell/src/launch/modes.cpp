@@ -1572,6 +1572,20 @@ std::vector<Item> settings_items(Panel& p) {
                            [cycle] {
                                return cycle("bar_height", {"28", "30", "32", "34", "38", "42"}, std::to_string(bar_geometry().height));
                            }));
+    // after Serpantinum's bar
+    auto bar_look = [&p](const char* key, const char* on, const char* off) {
+        return [&p, key, on, off](bool v) {
+            config_set(key, v ? on : off);
+            config().load();
+            p.rebuild();
+        };
+    };
+    items.push_back(toggle("Workspaces as pills", "Dots, the current one a wide pill that slides along", icon::dock_top,
+                           c.bar_workspaces == "pills", bar_look("bar_workspaces", "pills", "numbers")));
+    items.push_back(toggle("Media as a card", "Album art, title over artist, previous / play / next", icon::music,
+                           c.bar_media == "card", bar_look("bar_media", "card", "text")));
+    items.push_back(toggle("Filled pills", "Wi-Fi and volume filled in, the battery filling up with its charge", icon::dock_top,
+                           c.bar_pills == "on", bar_look("bar_pills", "on", "off")));
 
     items.push_back(header("Clock"));
     bool h24  = c.clock_format.find("%H") != std::string::npos || c.clock_format.find("%R") != std::string::npos;
@@ -1582,6 +1596,8 @@ std::vector<Item> settings_items(Panel& p) {
     };
     items.push_back(toggle("24-hour clock", "", icon::clock, h24, [&p, set_clock, date](bool v) { set_clock(v, date); config().load(); p.rebuild(); }));
     items.push_back(toggle("Show the date", "", icon::calendar, date, [&p, set_clock, h24](bool v) { set_clock(h24, v); config().load(); p.rebuild(); }));
+    items.push_back(toggle("Material clock", "A big hour, the minutes lower beside it, then the date", icon::clock,
+                           c.bar_clock == "material", bar_look("bar_clock", "material", "text")));
 
     // set one key, read the file back, show the new state
     auto save = [&p](const std::string& key, const std::string& value) {

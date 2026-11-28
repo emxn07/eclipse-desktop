@@ -158,6 +158,26 @@ and versions follow [semantic versioning](https://semver.org/). Every number und
   middle-click: another. Icons from your icon theme (no gdk-pixbuf, as the 0.1 dock had).
   Settings → Appearance. Tested in `bar-test.sh`.
 
+- **Serpantinum's bar faces**, each a setting (Settings → Look, and the Clock section), its sizes
+  and motion read from its bar (AGPL-3.0, Copyright (C) 2026 Illia Miroshnichenko; drawn anew
+  in C++, no code copied):
+  - `bar_workspaces = pills`: a dot per workspace (lighter with windows on it), the current one
+    a wide pill in the accent that slides to the next, its leading edge quicker than the
+    trailing one (out-quint, 0.3 / 0.4 s). One frame per screen refresh while it moves, none after.
+  - `bar_clock = material`: a big hour in the accent, the minutes set lower beside it, then the
+    day with the weekday over the month (the date only if `clock_format` shows one; 12-hour
+    clocks get a small AM / PM). Redrawn once a minute, as before: no seconds.
+  - `bar_media = card`: the album art (a note while there is none), the title over the artist,
+    and previous / play-pause / next buttons. The buttons go before the card when the bar is short of room.
+  - `bar_pills = on`: Wi-Fi (with the network's name) and volume as filled pills, grey while
+    off or muted; the battery a pill filling up with its charge, the text turning dark over
+    the filled part; Bluetooth saying "Off".
+  - The `focus` widget: the timer, stopwatch or pomodoro on the bar while it runs or is paused
+    part-way (click: pause / go on, right-click: reset); redrawn once a second only then.
+  Tested in `bar-look-test.sh` (new: screenshots and a virtual pointer, its own D-Bus session).
+  Idle with all of them on: 11.3 MB PSS, 0.017 % of a core, 0.92 wake-ups/s; before: 11.4 MB,
+  0.017 %, 0.98 (`bench/results/2026-11-28-eclipse-*barfaces-idle.json`; the first minute after a restart reads higher).
+
 - **`eclipse-switch serpantinum`**: Serpantinum (its own package) as a third setup, on **your
   own Hyprland config** (`~/.config/hypr.serpantinum` is `hypr.eclipse` with only the shell, the
   lock and `apps.msg` changed), so every keybind stays yours. `eclipse-serpantinum` passes the
@@ -172,6 +192,9 @@ and versions follow [semantic versioning](https://semver.org/). Every number und
   (`Panel::ask_for`); it behaves as before.
 
 ### Fixed
+
+- `wallpaper-test.sh` failed its "fit" check since the dock came back (on by default, it covered
+  the spot sampled at the bottom): the test turns the dock off.
 
 - The desktop cards (now playing, calendar, analog clock, usage rings) follow a change of look:
   light/dark, theme, accent (a new wallpaper's too), opacity and font. They had kept the

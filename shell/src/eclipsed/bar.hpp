@@ -14,6 +14,7 @@
 #include "sysinfo.hpp"
 #include "theme.hpp"
 #include "taskbar.hpp"
+#include "timer.hpp"
 #include "tray.hpp"
 #include "visualizer.hpp"
 #include "weather.hpp"
@@ -50,6 +51,7 @@ struct BarState {
     std::vector<std::string> camera_apps; // programs holding a camera themselves (CameraWatch)
     bool                     caps_lock = false;
     Custom*                  custom = nullptr; // your own widgets (custom.NAME)
+    Timer*                   timer  = nullptr; // the `focus` widget
     std::string              next_event; // from the calendars: "CS118 at 14:00 (in 25 min)"
     weather::Report          weather;
     std::string              weather_problem; // why there's no weather (no place set...)
@@ -60,6 +62,7 @@ struct BarState {
 class Bar {
   public:
     Bar(Client& c, Output* o, BarState& st);
+    ~Bar();
     Output* output() const { return m_output; }
     // bar_autohide: shrink to the strip along the edge, unless the pointer is on the bar
     void    tuck();
@@ -70,7 +73,7 @@ class Bar {
     enum class Hit {
         None, Claude, Logo, Search, Wallpaper, Workspace, Title, Clock, Media, Notifications,
         Clipboard, Net, Bluetooth, Volume, Brightness, Battery, Cpu, Mem, Power, Tray, Task, Awake, Layout, Viz,
-        Privacy, Weather, LockKeys, Custom, Control
+        Privacy, Weather, LockKeys, Custom, Control, MediaButton, Focus
     };
     struct Piece {
         Hit          hit = Hit::None;
@@ -89,6 +92,11 @@ class Bar {
         bool             active = false, dim = false; // taskbar: focused; minimised
         std::string      tip;             // shown when the pointer rests on it
         cairo_surface_t* image = nullptr; // its icon, if it has one (the tray owns it)
+        int          face = 0;            // drawn another way: 1 = the material clock, the media card, a filled pill
+        int          sub  = 0;            // media buttons: 0 previous, 1 play / pause, 2 next
+        double       level = -1;          // a pill filling up (the battery): 0..1
+        theme::Color fill  = theme::surface1;
+        std::vector<std::string> parts;   // the material clock: hour, minutes, am/pm, day, weekday, month
         double       x = 0, w = 0;
     };
 
@@ -116,4 +124,14 @@ class Bar {
     bool                          m_full = true;      // something besides the visualizer changed
     bool                          m_viz_only = false; // this frame repaints only the visualizer
     const Piece*                  viz_piece() const;
+    // bar_workspaces = pills: the highlight under the current workspace slides to the next one,
+    // its leading edge a little ahead of the trailing one. Edges in bar px, now and where to.
+    double                        m_hl_l = -1, m_hl_r = -1, m_hl_from_l = 0, m_hl_from_r = 0, m_hl_to_l = -1, m_hl_to_r = -1;
+    double                        m_hl_start = 0;
+    void                          pill_highlight(cairo_t* cr, double cy);
+    // bar_media = card: the album art, scaled for this screen
+    std::string                   m_art_path;
+    cairo_surface_t*              m_art = nullptr;
+    bool                          m_art_waiting = false;
+    void                          load_art();
 };

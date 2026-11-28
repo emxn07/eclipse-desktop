@@ -26,19 +26,19 @@ for detail on a piece before building it.
 | --- | --- | --- |
 | Top bar, full width or islands | 🟡 | `bar_style` floating / full / islands; top or bottom |
 | Side bar (a vertical bar) | ⬜ | `SideBar.qml` |
-| Workspaces: pills (dots, the active one stretched) | ⬜ | preview 1, 3: small dots, the active a wide pill |
+| Workspaces: pills (dots, the active one stretched) | ✅ | `bar_workspaces = pills`; the slide with its stretch (PillsFace.qml's timings) |
 | Workspaces: numbers, morph, trace, pacman | 🟡 | numbers only |
-| Clock: material (big hour, minutes and seconds small and stacked) | ⬜ | preview 1: "21 37/18" |
+| Clock: material (big hour, minutes lower beside it, then the date) | ✅ | `bar_clock = material` (MaterialFace.qml; its seconds variant left out: a wake-up a second) |
 | Clock: classic, pill, badge | 🟡 | one format string |
 | Weather | ✅ | |
-| Media (art, title, time, controls on the bar) | 🟡 | title only; preview 2, 4 show art, two lines and prev/play/next |
+| Media (art, title, time, controls on the bar) | ✅ | `bar_media = card`: art, title over artist, prev / play / next |
 | Visualizer | ✅ | |
 | System monitor | 🟡 | CPU and memory text |
 | Keyboard layout ("EN") | ✅ | |
-| Wi-Fi as a filled pill with the network's name | 🟡 | island shows it, not filled |
-| Bluetooth "Off" | 🟡 | icon only |
-| Volume, battery as filled pills | 🟡 | |
-| Focus (pomodoro) on the bar | ⬜ | `focus/FocusFace.qml`; the timer exists (`desk_timer`) |
+| Wi-Fi as a filled pill with the network's name | ✅ | `bar_pills = on` |
+| Bluetooth "Off" | ✅ | `bar_pills = on` |
+| Volume, battery as filled pills | ✅ | `bar_pills = on`; the battery fills with its charge (no wave while charging yet) |
+| Focus (pomodoro) on the bar | ✅ | the `focus` widget |
 | Tray | ✅ | |
 | Actions (left: settings, search...) | 🟡 | `logo`, `search`, `control` |
 
@@ -91,8 +91,8 @@ for detail on a piece before building it.
 
 ## Order of work
 
-1. The bar: pills workspaces, the material clock, the media module with art and buttons,
-   filled Wi-Fi / volume / battery pills, a focus (pomodoro) module.
+1. ✅ The bar (2026-11-28): pills workspaces, the material clock, the media card, filled pills,
+   the focus widget.
 2. The dashboard (calendar, weather, sun arc).
 3. The settings window with a sidebar and search (the Settings rows already exist: lay them out).
 4. Notifications and the network popup in its card style.

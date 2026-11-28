@@ -131,6 +131,11 @@ const App* find_app(const std::vector<App>& apps, const std::string& key) {
         if (lower(a.id) == k || lower(a.id) == k + ".desktop") return &a;
     for (auto& a : apps)
         if (lower(a.name) == k) return &a;
+    for (auto& a : apps) { // the command it runs: "code" for Visual Studio Code (com.microsoft.VSCode)
+        std::string cmd = a.exec.substr(0, a.exec.find(' '));
+        cmd             = cmd.substr(cmd.rfind('/') + 1);
+        if (lower(cmd) == k) return &a;
+    }
     return nullptr;
 }
 

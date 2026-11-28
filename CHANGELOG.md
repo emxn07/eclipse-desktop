@@ -92,6 +92,8 @@ and versions follow [semantic versioning](https://semver.org/). Every number und
 
 ### Fixed
 
+- An app in `dock_apps` can be named by the command it runs too (`code` finds Visual Studio Code,
+  whose desktop file is `com.microsoft.VSCode`); before, such a name was quietly left out.
 - Any click on a dock app with no window open started it, a right-click included.
 - **The memory leak check passes again.** What grew was cairo's cache of glyph images for the
   desktop clock's big digits (20-30 KB each): every new minute, theme change or reload made

@@ -14,7 +14,7 @@
 // that drop down from the bar.
 enum class Mode {
     Apps, Power, Wallpaper, Notifications, Wifi, Bluetooth, Audio, Brightness,
-    Battery, Media, Calendar, Clipboard, Settings, Keys, TrayMenu, Windows, Weather, Emoji, Dmenu, System, Control, Side
+    Battery, Media, Calendar, Clipboard, Settings, Keys, TrayMenu, Windows, Weather, Emoji, Dmenu, System, Control, Side, Dashboard
 };
 
 enum class Kind {
@@ -105,6 +105,7 @@ struct Panel {
     std::string output;       // the screen we were opened on (--output), if we know
     Ask         ask;          // typing one value instead of searching (see ask_for)
     int         cal_offset = 0; // Calendar: months away from this one
+    int         dash_day   = 0; // Dashboard: which day's weather (0 = today)
     std::string bar_screen;     // Settings: whose bar "Show on the bar" arranges ("": the shared one)
     int         wall_hue = -1;  // Wallpaper: only pictures of this colour group (-1: all)
     std::string menu_service, menu_path; // TrayMenu: whose menu (bus name, object)
@@ -131,7 +132,7 @@ struct Panel {
     bool        running = true;
     bool        changed = true; // rows need rebuilding
 
-    void switch_to(Mode m) { mode = m; query.clear(); ask = {}; cal_offset = 0; changed = true; }
+    void switch_to(Mode m) { mode = m; query.clear(); ask = {}; cal_offset = 0; dash_day = 0; changed = true; }
     void rebuild() { changed = true; }
     // Start typing a value; `initial` is put in the line to be edited (the current setting).
     void ask_for(Ask a, const std::string& initial = "") { ask = std::move(a); query = initial; }

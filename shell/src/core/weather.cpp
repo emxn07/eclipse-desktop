@@ -11,7 +11,7 @@ namespace weather {
 
 std::string dir() { return util::env_or("XDG_CACHE_HOME", util::home() + "/.cache") + "/eclipse/weather"; }
 
-Report read() {
+Report read(bool hourly) {
     Report r;
     auto   text = util::read_file(dir() + "/forecast.json");
     auto   meta = util::read_file(dir() + "/place.json");
@@ -26,6 +26,12 @@ Report read() {
         r.code     = cur.value("weather_code", 0);
         r.day      = cur.value("is_day", 1) != 0;
         r.unit     = j.value("current_units", nlohmann::json::object()).value("temperature_2m", "°C");
+        auto num   = [](const nlohmann::json& o, const char* k, int fallback) {
+            return o.contains(k) && o[k].is_number() ? (int)std::lround(o[k].get<double>()) : fallback;
+        };
+        r.humidity  = num(cur, "relative_humidity_2m", -1);
+        r.wind      = num(cur, "wind_speed_10m", -1);
+        r.wind_unit = j.value("current_units", nlohmann::json::object()).value("wind_speed_10m", "km/h");
         auto& d    = j.at("daily");
         for (size_t i = 0; i < d.at("time").size(); i++) {
             Day day;
@@ -35,7 +41,24 @@ Report read() {
             day.lo   = d["temperature_2m_min"][i].is_number() ? (int)std::lround(d["temperature_2m_min"][i].get<double>()) : 0;
             if (d.contains("precipitation_probability_max") && d["precipitation_probability_max"][i].is_number())
                 day.rain = d["precipitation_probability_max"][i].get<int>();
+            auto at = [&](const char* k, int fallback) {
+                return d.contains(k) && d[k].size() > i && d[k][i].is_number() ? (int)std::lround(d[k][i].get<double>()) : fallback;
+            };
+            day.wind     = at("wind_speed_10m_max", -1);
+            day.humidity = at("relative_humidity_2m_mean", -1);
+            day.feels    = at("apparent_temperature_max", day.hi);
             r.days.push_back(day);
+        }
+        if (hourly && j.contains("hourly")) {
+            auto& h = j["hourly"];
+            for (size_t i = 0; i < h.at("time").size(); i++) {
+                Hour hr;
+                hr.time = h["time"][i].get<std::string>();
+                hr.temp = h["temperature_2m"][i].is_number() ? (int)std::lround(h["temperature_2m"][i].get<double>()) : 0;
+                hr.code = h["weather_code"][i].is_number() ? h["weather_code"][i].get<int>() : 0;
+                hr.day  = !h.contains("is_day") || !h["is_day"][i].is_number() || h["is_day"][i].get<int>() != 0;
+                r.hours.push_back(hr);
+            }
         }
         struct stat st{};
         if (stat((dir() + "/forecast.json").c_str(), &st) == 0) r.fetched = st.st_mtime;

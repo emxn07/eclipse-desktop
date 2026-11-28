@@ -37,6 +37,7 @@
 #include "panel.hpp"
 #include "surface.hpp"
 #include "util.hpp"
+#include "weather.hpp"
 
 namespace {
 
@@ -116,9 +117,15 @@ constexpr int TILE_H = 80, TILE_SMALL_H = 64, TILE_GAP = 8; // control-centre ti
 constexpr int CAR_W = 1100, CAR_CHIPS = 48, CAR_CARD_W = 440, CAR_CARD_H = 280, CAR_SKEW = 30, CAR_CAPTION = 44;
 constexpr int CAR_H = CAR_CHIPS + CAR_CARD_H + 16 + CAR_CAPTION;
 bool carousel_mode(Mode m) { return m == Mode::Wallpaper && wallpaper_carousel(); }
-int  panel_w(Mode m) { return carousel_mode(m) ? CAR_W : mode_info(m).width; }
-int list_max(Mode m) { return m == Mode::Control ? 17 * ROW_H : carousel_mode(m) ? CAR_H : MAX_LIST_H; }
-int surf_h(Mode m) { return INPUT_H + PAD + list_max(m) + PAD + 2 * EDGE; }
+// The dashboard (after Serpantinum's): drawn at this size, made smaller to fit a small screen
+constexpr int DASH_W = 1360, DASH_H = 510;
+double        g_dash_k = 1.0;
+int  panel_w(Mode m) { return m == Mode::Dashboard ? (int)std::round(DASH_W * g_dash_k) : carousel_mode(m) ? CAR_W : mode_info(m).width; }
+int list_max(Mode m) {
+    if (m == Mode::Dashboard) return (int)std::round(DASH_H * g_dash_k) - 2 * PAD;
+    return m == Mode::Control ? 17 * ROW_H : carousel_mode(m) ? CAR_H : MAX_LIST_H;
+}
+int surf_h(Mode m) { return (m == Mode::Dashboard ? 0 : INPUT_H) + PAD + list_max(m) + PAD + 2 * EDGE; } // (the dashboard has no top line)
 int row_h(const Item& it) {
     return it.kind == Kind::Header ? HEAD_H : it.kind == Kind::Cover ? COVER_H : it.kind == Kind::Player ? PLAYER_H : ROW_H;
 }
@@ -359,6 +366,8 @@ int main(int argc, char** argv) {
         cfg.anchor     = ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP | (side_right ? ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT : ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT);
         cfg.margin_top = BAR_BOTTOM - EDGE, cfg.margin_bottom = 0;
     }
+    if (mode == Mode::Dashboard) // centred under the bar, whichever widget opened it
+        cfg.anchor = from_below ? ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM : ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP;
     cfg.output   = output;
     cfg.paced    = true; // the music card's animation: one frame per screen refresh, none while covered
     LayerSurface surf(client, cfg);
@@ -374,6 +383,11 @@ int main(int argc, char** argv) {
             surf.set_margins(top, 0, 0, 0); // (anchored to its edge already)
             return;
         }
+        if (m == Mode::Dashboard) {
+            if (from_below) surf.set_margins(0, 0, BAR_BOTTOM - EDGE + 6, 0);
+            else surf.set_margins(BAR_BOTTOM - EDGE + 6, 0, 0, 0);
+            return;
+        }
         const int w = panel_w(m);
         if (at >= 0 && !carousel_mode(m)) { // (the carousel is too wide to hang under a widget: it is centred)
             const int x = std::clamp(at - w / 2, 12, std::max(12, screen_w - w - 12));
@@ -385,6 +399,13 @@ int main(int argc, char** argv) {
     };
     backdrop.on_resize = [&](int w, int h) {
         screen_w = w, screen_h = h + bcfg.margin_top + bcfg.margin_bottom;
+        if (p.mode == Mode::Dashboard) { // too big for this screen: drawn smaller
+            const double k = std::clamp(std::min((screen_w - 24.0) / DASH_W, (screen_h - BAR_BOTTOM - 24.0) / DASH_H), 0.3, 1.0);
+            if (std::abs(k - g_dash_k) > 0.001) {
+                g_dash_k = k;
+                surf.set_size(panel_w(p.mode) + 2 * EDGE, surf_h(p.mode));
+            }
+        }
         place(p.mode);
     };
     wl_display_flush(client.display);
@@ -484,6 +505,7 @@ int main(int argc, char** argv) {
     auto list_height = [&] {
         if (p.mode == Mode::Calendar) return 30.0 + 6 * CAL_CELL_H + 34 + (cal_events.empty() ? 0 : 10 + 26.0 * cal_events.size());
         if (carousel_mode(p.mode)) return (double)CAR_H;
+        if (p.mode == Mode::Dashboard) return (double)list_max(p.mode);
         if (!rows.empty() && !rows[0].picture.empty())
             return (double)std::min(G_ROWS, ((int)rows.size() + G_COLS - 1) / G_COLS) * G_CELL_H;
         if (rows.empty()) return (double)ROW_H;
@@ -493,7 +515,7 @@ int main(int argc, char** argv) {
     };
     auto layout = [&](int sw, int sh) {
         L.w     = panel_w(p.mode);
-        L.top_h = has_input() ? INPUT_H : TITLE_H;
+        L.top_h = p.mode == Mode::Dashboard ? 0 : has_input() ? INPUT_H : TITLE_H;
         L.h     = L.top_h + PAD + list_height() + PAD;
         L.x     = EDGE; // the surface is the panel plus a small edge; where it sits on screen is place()'s job
         L.y     = from_below ? sh - EDGE - L.h : EDGE; // a panel rising from the bar sits at the bottom of its surface
@@ -881,6 +903,304 @@ int main(int argc, char** argv) {
         }
     };
 
+    // ---------------------------------------------------------------- the dashboard
+    // Translated from Serpantinum's calendar/CalendarPopup.qml (AGPL-3.0-or-later, Copyright (C)
+    // 2026 Illia Miroshnichenko): its sizes, layout, motion and colours, drawn with cairo. Left,
+    // the month; in the middle the clock, inside a dashed orbit that carries the day's weather
+    // every three hours, the nearest hour in front and largest; right, the day's weather.
+    // Left / Right step the month and the weather's day together, as in Serpantinum. Its ambient
+    // glows and giant weather glyph (1-1.5 % opacity) and its endless sway are left out: they
+    // would draw frames all the time the dashboard is open, for next to nothing to see.
+    struct DashHit { double x = 0, y = 0, w = 0, h = 0; bool in(double px, double py) const { return px >= x && px < x + w && py >= y && py < y + h; } };
+    DashHit         dash_cal_prev, dash_cal_next, dash_wx_prev, dash_wx_next;
+    weather::Report dash_wx;
+    double          dash_wx_read = -1e9, dash_t0 = -1;
+    // The hour cards, each drawn once into a small image at the largest size it is shown, then
+    // scaled into place: their text is laid out at one size only (drawn at eight scales, cairo
+    // would make glyphs for each: ~50 ms on the first frame). Freed with the panel.
+    struct CardImage {
+        cairo_surface_t* s = nullptr;
+        ~CardImage() { if (s) cairo_surface_destroy(s); }
+    };
+    std::vector<std::unique_ptr<CardImage>> dash_cards;
+    std::string                             dash_cards_key;
+    auto dash_day = [&](int d) {
+        p.dash_day = std::clamp(p.dash_day + d, 0, std::max(0, (int)dash_wx.days.size() - 1));
+    };
+    auto draw_dashboard = [&](cairo_t* cr) {
+        const double now_s = mono_s();
+        if (dash_t0 < 0) dash_t0 = now_s;
+        if (now_s - dash_wx_read > 60) { dash_wx = weather::read(true); dash_wx_read = now_s; } // eclipsed fetches it; read it again now and then
+        // the intro: each part fades and rises in turn (Serpantinum's timings)
+        const double T  = now_s - dash_t0;
+        auto stage = [&](double delay, double len, int ease) {
+            const double x = std::clamp((T - delay) / len, 0.0, 1.0);
+            if (ease == 0) return 1 - std::pow(1 - x, 5);                    // out-quint
+            const double c = 1.15 + 1, y = x - 1;                            // out-back, overshoot 1.15
+            return 1 + c * y * y * y + 1.15 * y * y;
+        };
+        const double in_clock = stage(0.25, 0.9, 1), in_cal = stage(0.35, 0.85, 0), in_wx = stage(0.40, 0.85, 0);
+        if (T < 1.3) surf.another_frame();
+
+        const double k = g_dash_k;
+        cairo_save(cr);
+        cairo_translate(cr, L.x, L.y);
+        cairo_scale(cr, k, k);
+        auto to_surface = [&](double x, double y, double w, double h) { return DashHit{L.x + x * k, L.y + y * k, w * k, h * k}; };
+        // (five text sizes in all: 10, 12, 14, 68, 84. Each size is a font loaded on the first frame)
+        auto txt = [](double px, theme::Color c, bool bold = true) {
+            draw::TextOpts o{bold ? theme::font_bold : theme::font, c};
+            o.px = px;
+            return o;
+        };
+        auto size_of = [](const std::string& s, const draw::TextOpts& o, int& w, int& h) { draw::measure(s.empty() ? " " : s, o, w, h); };
+        auto centred = [&](double cx, double cy, const std::string& s, const draw::TextOpts& o) {
+            int w, h;
+            size_of(s, o, w, h);
+            draw::text_vcenter(cr, cx - w / 2.0, cy, s, o);
+        };
+        // What follows fades and slides in with its stage: drawn into a layer while it does,
+        // straight onto the panel once it has, not at all while it can't be seen yet (the
+        // first frame is then just the panel, quick; its text is laid out in the frames after)
+        auto group = [&](double alpha, double dy) {
+            if (alpha < 0.999) cairo_push_group(cr);
+            else cairo_save(cr);
+            cairo_translate(cr, 0, dy);
+            return alpha;
+        };
+        auto end_group = [&](double alpha) {
+            if (alpha >= 0.999) { cairo_restore(cr); return; }
+            cairo_pop_group_to_source(cr);
+            cairo_paint_with_alpha(cr, std::clamp(alpha, 0.0, 1.0));
+        };
+        auto arrow_button = [&](double x, double y, const char* glyph, DashHit& hit) {
+            draw::fill_rounded(cr, x, y, 28, 28, 8, theme::fade(theme::surface0, 0.7));
+            centred(x + 14, y + 14, glyph, {theme::font, theme::subtext});
+            hit = to_surface(x, y, 28, 28);
+        };
+        const theme::Color accent = theme::lavender;
+        time_t now = time(nullptr);
+        tm     t;
+        localtime_r(&now, &t);
+
+        // ---- the month
+        if (in_cal > 0.001) {
+            const double a = group(in_cal, 20 * (1 - in_cal));
+            const double X = 40, Y = (DASH_H - 350) / 2.0, W = 310, H = 350;
+            draw::fill_rounded(cr, X, Y, W, H, 14, theme::fade(theme::surface0, 0.2));
+            draw::rounded_rect(cr, X + 0.5, Y + 0.5, W - 1, H - 1, 14);
+            draw::color(cr, theme::fade(theme::surface1, 0.4));
+            cairo_set_line_width(cr, 1);
+            cairo_stroke(cr);
+            const double ix = X + 16, iw = W - 32;
+            double       y = Y + 12;
+            tm first{};
+            first.tm_year = t.tm_year, first.tm_mon = t.tm_mon + p.cal_offset, first.tm_mday = 1, first.tm_isdst = -1;
+            mktime(&first);
+            tm last = first;
+            last.tm_mon += 1, last.tm_mday = 0;
+            mktime(&last);
+            char name[64];
+            strftime(name, sizeof name, "%B %Y", &first);
+            std::string up = name;
+            for (auto& ch : up) ch = (char)toupper((unsigned char)ch);
+            arrow_button(ix, y, icon::left, dash_cal_prev);
+            arrow_button(ix + iw - 28, y, icon::right, dash_cal_next);
+            centred(ix + iw / 2, y + 14, up, txt(14, theme::text));
+            y += 28 + 14;
+            const double cw = (iw - 6 * 3) / 7.0;
+            const char*  wd[] = {"MO", "TU", "WE", "TH", "FR", "SA", "SU"};
+            for (int i = 0; i < 7; i++) centred(ix + i * (cw + 3) + cw / 2, y + 8, wd[i], txt(12, theme::overlay0));
+            y += 16 + 4;
+            const double ch = (Y + H - 12 - y - 5 * 2) / 6.0;
+            std::set<int> busy; // days with something on (calendar.NAME feeds): a dot
+            {
+                tm m = first;
+                m.tm_hour = m.tm_min = m.tm_sec = 0;
+                const time_t from = mktime(&m);
+                m.tm_mon += 1;
+                for (auto& e : calendar::between(from, mktime(&m))) {
+                    tm lt;
+                    localtime_r(&e.start, &lt);
+                    busy.insert(lt.tm_mday);
+                }
+            }
+            const int start = (first.tm_wday + 6) % 7, days = last.tm_mday;
+            tm prev_last = first;
+            prev_last.tm_mday = 0;
+            mktime(&prev_last);
+            for (int cell = 0; cell < 42; cell++) {
+                const int    col = cell % 7, row = cell / 7, d = cell - start + 1;
+                const bool   in_month = d >= 1 && d <= days;
+                const int    shown = in_month ? d : d < 1 ? prev_last.tm_mday + d : d - days;
+                const bool   today = in_month && d == t.tm_mday && first.tm_mon == t.tm_mon && first.tm_year == t.tm_year;
+                const double cx = ix + col * (cw + 3), cy = y + row * (ch + 2);
+                if (today) draw::fill_rounded(cr, cx, cy, cw, ch, 5, accent);
+                centred(cx + cw / 2, cy + ch / 2, std::to_string(shown),
+                        txt(12, today ? theme::base : in_month ? theme::text : theme::fade(theme::overlay0, 0.45)));
+                if (in_month && busy.count(d)) {
+                    cairo_arc(cr, cx + cw / 2, cy + ch - 5, 1.8, 0, 2 * M_PI);
+                    draw::color(cr, today ? theme::base : accent);
+                    cairo_fill(cr);
+                }
+            }
+            end_group(a);
+        }
+
+        // ---- the weather: the day chosen (today first)
+        const bool has_wx = dash_wx.ok && !dash_wx.days.empty();
+        const int  view   = has_wx ? std::clamp(p.dash_day, 0, (int)dash_wx.days.size() - 1) : 0;
+        if (in_wx > 0.001) {
+            const double a = group(in_wx, 20 * (1 - in_wx));
+            const double X = DASH_W - 40 - 320, W = 320, Y = (DASH_H - 430) / 2.0, cx = X + W / 2;
+            double       y = Y + 10;
+            std::string  day = "WEATHER";
+            if (has_wx) {
+                tm d{};
+                if (sscanf(dash_wx.days[view].date.c_str(), "%d-%d-%d", &d.tm_year, &d.tm_mon, &d.tm_mday) == 3) {
+                    d.tm_year -= 1900, d.tm_mon -= 1, d.tm_hour = 12, d.tm_isdst = -1;
+                    mktime(&d);
+                    char b[32];
+                    strftime(b, sizeof b, view == 0 ? "Today, %A" : "%A", &d);
+                    day = b;
+                    for (auto& ch : day) ch = (char)toupper((unsigned char)ch);
+                }
+            }
+            arrow_button(X, y, icon::left, dash_wx_prev);
+            arrow_button(X + W - 28, y, icon::right, dash_wx_next);
+            centred(cx, y + 14, day, txt(14, theme::text));
+            y += 28 + 26;
+            if (!has_wx) {
+                centred(cx, y + 40, "No weather yet", txt(14, theme::overlay0));
+                centred(cx, y + 66, "Set a town in Settings → Weather", txt(12, theme::overlay0, false));
+            } else {
+                const auto& w = dash_wx;
+                const auto& d = w.days[view];
+                const std::string temp = view == 0 ? std::to_string(w.temp) + w.unit : std::to_string(d.hi) + "°/" + std::to_string(d.lo) + "°";
+                int tw, th;
+                size_of(temp, txt(68, theme::text), tw, th);
+                centred(cx, y + th / 2.0, temp, txt(68, theme::text));
+                y += th;
+                centred(cx, y + 10, w.place, txt(14, theme::text));
+                y += 24;
+                centred(cx, y + 10, weather::describe(view == 0 ? w.code : d.code), txt(14, accent, false));
+                // four tiles at the bottom: wind, humidity, rain, feels like
+                const int   wind = view == 0 ? w.wind : d.wind, hum = view == 0 ? w.humidity : d.humidity;
+                const std::string vals[4] = {wind >= 0 ? std::to_string(wind) + " " + w.wind_unit : "--", hum >= 0 ? std::to_string(hum) + "%" : "--",
+                                             d.rain >= 0 ? std::to_string(d.rain) + "%" : "--", std::to_string(view == 0 ? w.feels : d.feels) + "°"};
+                const char* names[4] = {"Wind", "Humidity", "Rain", "Feels like"};
+                const char* glyphs[4] = {"\U000F059D", "\U000F058E", "\U000F054A", "\U000F050F"}; // windy, water-percent, umbrella, thermometer
+                const double gx = cx - (2 * 118 + 8) / 2.0, gy = Y + 430 - (2 * 42 + 8);
+                for (int i = 0; i < 4; i++) {
+                    const double tx = gx + (i % 2) * (118 + 8), ty = gy + (i / 2) * (42 + 8);
+                    draw::fill_rounded(cr, tx, ty, 118, 42, 9, theme::fade(theme::surface0, 0.8));
+                    draw::text_vcenter(cr, tx + 10, ty + 21, glyphs[i], {theme::font_big, accent});
+                    draw::text(cr, tx + 36, ty + 6, vals[i], txt(12, theme::text));
+                    draw::text(cr, tx + 36, ty + 22, names[i], txt(10, theme::overlay0, false));
+                }
+            }
+            end_group(a);
+        }
+
+        // ---- the middle: the orbit, the hours on it, the clock
+        if (in_clock > 0.001) {
+            const double a  = group(in_clock, 25 * (1 - in_clock));
+            const double cx = DASH_W / 2.0, cy = DASH_H / 2.0, rx = 268, ry = 124;
+            // (Serpantinum also zooms it in from 85 %: left out, as a new size each frame means
+            // new glyphs for the big clock each frame)
+            // the dashed orbit
+            cairo_new_path(cr); // (no line in from wherever the last text ended)
+            cairo_save(cr);
+            cairo_translate(cr, cx, cy);
+            cairo_scale(cr, rx, ry);
+            cairo_arc(cr, 0, 0, 1, 0, 2 * M_PI);
+            cairo_restore(cr);
+            const double dash[2] = {4, 12};
+            cairo_set_dash(cr, dash, 2, 0);
+            cairo_set_line_width(cr, 2);
+            draw::color(cr, theme::fade(accent, 0.45 * 0.35));
+            cairo_stroke(cr);
+            cairo_set_dash(cr, nullptr, 0, 0);
+            // the hours: every three hours of the day shown; today, the one nearest now in front
+            struct Card { double ang; bool hi; const weather::Hour* h; };
+            std::vector<Card> cards;
+            if (has_wx) {
+                const std::string date = dash_wx.days[view].date;
+                std::vector<const weather::Hour*> hs;
+                for (auto& h : dash_wx.hours)
+                    if (h.time.rfind(date, 0) == 0 && h.time.size() >= 13 && std::atoi(h.time.c_str() + 11) % 3 == 0) hs.push_back(&h);
+                if (hs.size() > 8) hs.resize(8);
+                int active = -1, best = 99;
+                if (view == 0)
+                    for (int i = 0; i < (int)hs.size(); i++) {
+                        const int diff = std::abs(std::atoi(hs[i]->time.c_str() + 11) - t.tm_hour);
+                        if (diff < best) best = diff, active = i;
+                    }
+                for (int i = 0; i < (int)hs.size(); i++)
+                    cards.push_back({view == 0 ? 65.0 + (i - active) * 30.0 : i * 360.0 / hs.size(), i == active, hs[i]});
+            }
+            auto depth = [](const Card& c) { return std::sin(c.ang * M_PI / 180) * 100 + (c.hi ? 10 : 0); };
+            std::sort(cards.begin(), cards.end(), [&](const Card& a, const Card& b) { return depth(a) < depth(b); });
+            const double F = 1.35 * std::max(1, icon_scale) * k; // the largest a card gets, in device pixels per unit
+            {
+                std::string key = std::to_string(view) + "|" + std::to_string(F) + "|" + std::to_string(dash_wx.fetched);
+                for (auto& c : cards) key += c.hi ? "*" : ".";
+                if (key != dash_cards_key) { // new day, new forecast, other screen: draw them again
+                    dash_cards_key = key;
+                    dash_cards.clear();
+                    for (auto& c : cards) {
+                        auto img = std::make_unique<CardImage>();
+                        img->s   = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, (int)std::ceil(52 * F), (int)std::ceil(86 * F));
+                        cairo_t* g = cairo_create(img->s);
+                        cairo_scale(g, F, F);
+                        cairo_translate(g, 26, 43);
+                        std::swap(cr, g); // the helpers draw on `cr`
+                        draw::fill_rounded(cr, -26, -43, 52, 86, 24, c.hi ? accent : theme::surface0);
+                        draw::rounded_rect(cr, -25.5, -42.5, 51, 85, 24);
+                        draw::color(cr, c.hi ? accent : theme::fade(theme::surface1, 0.6));
+                        cairo_set_line_width(cr, 1);
+                        cairo_stroke(cr);
+                        const theme::Color fg = c.hi ? theme::base : theme::subtext;
+                        centred(0, -22, c.h->time.substr(11, 5), txt(12, fg));
+                        centred(0, 1, weather::icon(c.h->code, c.h->day), {theme::font_big, c.hi ? theme::base : theme::text});
+                        centred(0, 23, std::to_string(c.h->temp) + "°", txt(12, c.hi ? theme::base : theme::text));
+                        std::swap(cr, g);
+                        cairo_destroy(g);
+                        dash_cards.push_back(std::move(img));
+                    }
+                }
+            }
+            auto draw_card = [&](const Card& c) {
+                const double rad = c.ang * M_PI / 180, df = (std::sin(rad) + 1) / 2;
+                const double s = c.hi ? 0.80 + 0.55 * df : 0.68 + 0.42 * df, op = c.hi ? 0.75 + 0.25 * df : 0.55 + 0.45 * df;
+                cairo_surface_t* img = dash_cards[&c - cards.data()]->s;
+                cairo_save(cr);
+                cairo_translate(cr, cx + std::cos(rad) * rx, cy + std::sin(rad) * ry);
+                cairo_scale(cr, s / F, s / F);
+                cairo_set_source_surface(cr, img, -26 * F, -43 * F);
+                cairo_paint_with_alpha(cr, op);
+                cairo_restore(cr);
+            };
+            for (auto& c : cards) // behind the clock first (the top half of the orbit)
+                if (std::sin(c.ang * M_PI / 180) < 0) draw_card(c);
+            char hm[16], date[64];
+            strftime(hm, sizeof hm, config().clock_format.find("%H") != std::string::npos || config().clock_format.find("%R") != std::string::npos ? "%H:%M" : "%l:%M", &t);
+            strftime(date, sizeof date, "%A, %d %B", &t);
+            std::string clock = hm;
+            clock.erase(0, clock.find_first_not_of(' '));
+            int chh, cww, dh, dw;
+            size_of(clock, txt(84, theme::text), cww, chh);
+            size_of(date, txt(14, theme::subtext), dw, dh);
+            const double top = cy - (chh + dh) / 2.0;
+            centred(cx, top + chh / 2.0, clock, txt(84, theme::text));
+            centred(cx, top + chh + dh / 2.0, date, txt(14, theme::fade(theme::subtext, 0.9)));
+            for (auto& c : cards) // in front of it (the bottom half)
+                if (std::sin(c.ang * M_PI / 180) >= 0) draw_card(c);
+            end_group(a);
+        }
+        cairo_restore(cr);
+    };
+
     // Only the panel changes between frames, so only it is redrawn and sent
     surf.damage_hint = [&](int sw, int sh, double& x, double& y, double& w, double& h) {
         layout(sw, sh);
@@ -917,6 +1237,7 @@ int main(int argc, char** argv) {
         cairo_set_line_width(cr, at < 0 ? 1.5 : 1);
         cairo_stroke(cr);
 
+        if (p.mode == Mode::Dashboard) { draw_dashboard(cr); if (first) mark("first draw done"); first = false; return; }
         // top line: search box, or the panel's title
         const auto& info = mode_info(p.mode);
         const double icy = L.y + L.top_h / 2.0 + 2;
@@ -1308,6 +1629,7 @@ int main(int argc, char** argv) {
             case XKB_KEY_Right: {
                 int d = sym == XKB_KEY_Left ? -1 : 1;
                 if (p.mode == Mode::Calendar) month(d);
+                else if (p.mode == Mode::Dashboard) { dash_day(d); month(d); } // both, as in Serpantinum
                 else if (selected < (int)rows.size() && rows[selected].kind == Kind::Player) { // 5 % of the track
                     if (rows[selected].seek_to) rows[selected].seek_to(player_frac(rows[selected]) + 0.05 * d);
                     refresh();
@@ -1318,7 +1640,7 @@ int main(int argc, char** argv) {
                 return;
             }
             case XKB_KEY_Home:
-                if (p.mode == Mode::Calendar) { p.cal_offset = 0; full_redraw(); }
+                if (p.mode == Mode::Calendar || p.mode == Mode::Dashboard) { p.cal_offset = 0; p.dash_day = 0; full_redraw(); }
                 return;
             case XKB_KEY_Delete:
                 if (selected < (int)rows.size() && rows[selected].remove) { rows[selected].remove(); after_change(); full_redraw(); }
@@ -1417,6 +1739,13 @@ int main(int argc, char** argv) {
             else if (player_play.in(x, y)) activate(player_row);
             else if (player_bar.in(x, y) && it.seek_to) seek_drag = std::clamp((x - player_bar.x) / player_bar.w, 0.0, 1.0);
             full_redraw();
+            return;
+        }
+        if (p.mode == Mode::Dashboard) {
+            if (dash_cal_prev.in(x, y)) month(-1);
+            else if (dash_cal_next.in(x, y)) month(1);
+            else if (dash_wx_prev.in(x, y)) { dash_day(-1); full_redraw(); }
+            else if (dash_wx_next.in(x, y)) { dash_day(1); full_redraw(); }
             return;
         }
         if (p.mode == Mode::Calendar) {

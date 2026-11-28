@@ -180,6 +180,24 @@ and versions follow [semantic versioning](https://semver.org/). Every number und
   Idle with all of them on: 11.3 MB PSS, 0.017 % of a core, 0.92 wake-ups/s; before: 11.4 MB,
   0.017 %, 0.98 (`bench/results/2026-11-28-eclipse-*barfaces-idle.json`; the first minute after a restart reads higher).
 
+- **The dashboard** (`dashboard = on`; Settings → Clock: the clock opens it, right-click still
+  the calendar with its events), translated from Serpantinum's `calendar/CalendarPopup.qml`
+  (AGPL-3.0-or-later, Copyright (C) 2026 Illia Miroshnichenko): its sizes (1360 x 510, smaller
+  to fit a small screen), layout, colours and intro (each part fading and rising in turn).
+  Left, the month (arrows, a dot on days with calendar events); in the middle the clock and
+  date inside a dashed orbit carrying the day's weather every three hours, the hour nearest now
+  in front and largest, the rest smaller and fainter round the back; right, the day's weather:
+  temperature, place, sky, and tiles for wind, humidity, rain and feels-like. Left / Right
+  step the month and the weather's day together, Home goes back to today. Left out: its
+  ambient glows and giant weather glyph (1-1.5 % opacity) and its endless sway, which would
+  draw frames all the while it is open. It is redrawn every 15 s while open (the clock) and
+  exists only while open, like every panel. The weather now includes the hourly forecast,
+  wind and humidity (one request every 30 minutes, as before; eclipsed doesn't keep the hours).
+  Opens in 6.2 ms (median of 5, `bench/results/2026-11-28-eclipse-dashboard.json`; 83 ms before
+  optimising: the hour cards are drawn once into small images and scaled, not laid out at eight
+  sizes; five text sizes instead of eleven; parts not yet faded in aren't drawn, so the first
+  frame is just the panel). eclipsed idle unchanged: 11.3 MB PSS.
+
 - **`eclipse-switch serpantinum`**: Serpantinum (its own package) as a third setup, on **your
   own Hyprland config** (`~/.config/hypr.serpantinum` is `hypr.eclipse` with only the shell, the
   lock and `apps.msg` changed), so every keybind stays yours. `eclipse-serpantinum` passes the

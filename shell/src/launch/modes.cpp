@@ -1598,6 +1598,8 @@ std::vector<Item> settings_items(Panel& p) {
     items.push_back(toggle("Show the date", "", icon::calendar, date, [&p, set_clock, h24](bool v) { set_clock(h24, v); config().load(); p.rebuild(); }));
     items.push_back(toggle("Material clock", "A big hour, the minutes lower beside it, then the date", icon::clock,
                            c.bar_clock == "material", bar_look("bar_clock", "material", "text")));
+    items.push_back(toggle("The clock opens the dashboard", "The month, the hours' weather round the clock, the day's weather · right-click: the calendar",
+                           icon::calendar, c.dashboard == "on", bar_look("dashboard", "on", "off")));
 
     // set one key, read the file back, show the new state
     auto save = [&p](const std::string& key, const std::string& value) {
@@ -2622,6 +2624,7 @@ const std::vector<ModeInfo>& all_modes() {
         {Mode::System, "--system", "System", icon::gauge, false, 560},
         {Mode::Control, "--control", "Control centre", icon::tune, false, 460},
         {Mode::Side, "--side", "Quick", icon::tune, false, 320},
+        {Mode::Dashboard, "--dashboard", "Dashboard", icon::calendar, false, 1360},
     };
     return m;
 }
@@ -2653,6 +2656,7 @@ std::vector<Item> build_items(Panel& p) {
         case Mode::Battery: return battery_items(p);
         case Mode::Media: return media_items(p);
         case Mode::Calendar: return {};
+        case Mode::Dashboard: p.live_ms = 15000; return {}; // its clock: redrawn every 15 s while open
         case Mode::Clipboard: return clipboard_items(p);
         case Mode::Settings: return settings_items(p);
         case Mode::Keys: return keys_items();

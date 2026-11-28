@@ -43,6 +43,8 @@ above compare the two shells as they are, not like for like.
   big hour, the minutes lower beside it, the day and month), the media card (album art,
   title over artist, previous / play / next), Wi-Fi, volume and battery as filled pills, and
   `focus`: the timer or pomodoro on the bar while it runs.
+- **Dashboard** (Serpantinum's, `dashboard = on`): the clock opens the month, the clock with
+  the day's weather orbiting it, and the day's weather with wind, humidity, rain and feels-like.
 - **Recording indicator** (`privacy` widget): red icons while an app uses the microphone, a
   camera or shares the screen, saying which app; nothing at all otherwise.
 - **Weather** (`weather` widget) from Open-Meteo, with a six-day forecast panel.
@@ -317,6 +319,7 @@ ones:
 | `bar_left`, `bar_center`, `bar_right` | see file | widgets, in order |
 | `bar_position`, `bar_style` | `top`, `floating` | `bottom`; `full` (edge to edge), `islands` (a pill per widget, no strip) |
 | `bar_height` | `34` | 24 to 56 |
+| `dashboard` | `off` | `on`: the clock opens the dashboard (right-click: the calendar) |
 | `bar_workspaces`, `bar_clock`, `bar_media`, `bar_pills` | `numbers`, `text`, `text`, `off` | Serpantinum's faces: `pills`, `material`, `card`, `on` |
 | `bar_autohide` | `off` | `on`: hidden until the pointer touches the edge |
 | `dock`, `dock_apps` | `smart`, `foot firefox ...` | the dock (Serpantinum's): `smart` (up on an empty workspace, else at the touch of the bottom edge), `on`, `autohide`, `off`; the pinned apps in order |

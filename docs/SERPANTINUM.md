@@ -49,7 +49,7 @@ for detail on a piece before building it.
 | Music popup: disc, lyrics, equalizer tabs, "select a local file" | 🟡 | the music card (disc, wave, buttons); no lyrics or equalizer tabs |
 | Lyrics (synced) | ⬜ | `singletons/audio/Lyrics.qml` |
 | Equalizer | ❓ | needs its own audio daemon (serpantinum-audio): skip unless asked |
-| Dashboard with sun arc (`calendar/Dashboard.qml`, `SunArc.qml`) | ⬜ | calendar panel exists |
+| Dashboard (`calendar/CalendarPopup.qml`: month, clock in an orbit of hourly weather, weather tiles) | ✅ | `dashboard = on`; no ambient glows or sway (constant frames) |
 | Network popup (cards) | 🟡 | Wi-Fi and Bluetooth panels, list style |
 | Volume popup | 🟡 | sound panel |
 | Notification centre and popups (typed: battery, weather...) | 🟡 | |
@@ -93,7 +93,7 @@ for detail on a piece before building it.
 
 1. ✅ The bar (2026-11-28): pills workspaces, the material clock, the media card, filled pills,
    the focus widget.
-2. The dashboard (calendar, weather, sun arc).
+2. ✅ The dashboard (2026-11-28).
 3. The settings window with a sidebar and search (the Settings rows already exist: lay them out).
 4. Notifications and the network popup in its card style.
 5. Desktop widgets: more faces, then a picker with drag and snap.

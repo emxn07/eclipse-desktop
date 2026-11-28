@@ -1,0 +1,21 @@
+{
+  "mode": "latency",
+  "layer": "^eclipse-launcher$",
+  "command": [
+    "eclipse-msg",
+    "launch",
+    "--dashboard"
+  ],
+  "runs": 5,
+  "seen": 5,
+  "ms": [
+    76.5,
+    81.7,
+    83.4,
+    85.5,
+    88.0
+  ],
+  "median_ms": 83.4,
+  "min_ms": 76.5,
+  "max_ms": 88.0
+}

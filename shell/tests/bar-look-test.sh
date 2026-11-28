@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # The Serpantinum-like bar faces: workspaces as pills (the highlight slides to the current
-# one), the media card's buttons, the focus widget (the timer on the bar). Checked from
+# one), the media card's buttons, the focus widget (the timer on the bar), the clock opening the
+# dashboard. Checked from
 # screenshots and with a virtual pointer, in a throwaway nested Hyprland with its own eclipsed
 # and its own D-Bus session (the stand-in music player must not reach your real desktop).
 #
@@ -65,7 +66,7 @@ idle_screen_off = 0
 idle_suspend = 0
 CONF
 touch "$work/config/eclipse/.welcomed"
-env XDG_RUNTIME_DIR="$work/run" XDG_CONFIG_HOME="$work/config" XDG_STATE_HOME="$work/state" \
+env PATH="$build:$PATH" XDG_RUNTIME_DIR="$work/run" XDG_CONFIG_HOME="$work/config" XDG_STATE_HOME="$work/state" XDG_CACHE_HOME="$work/cache" \
     WAYLAND_DISPLAY="$real_runtime/$sock" HYPRLAND_INSTANCE_SIGNATURE="$sig" "$build/eclipsed" 2> "$work/eclipsed.log" &
 daemon=$!
 msg() { XDG_RUNTIME_DIR="$work/run" "$build/eclipse-msg" "$@"; }
@@ -135,6 +136,20 @@ pd click $((screen_w / 2)) "$(bar_mid)"; sleep 0.4
 check "  the pomodoro running, a click on it pauses it ($(msg timer))" 'msg timer | grep -q "^pomodoro paused"'
 pd click $((screen_w / 2)) "$(bar_mid)"; sleep 0.4
 check "  and another goes on ($(msg timer))" 'msg timer | grep -q "^pomodoro running"'
+
+# the dashboard: dashboard = on, the clock opens it (made smaller to fit this small screen)
+launcher_w() { hyprctl -i "$sig" -j layers | python3 -c '
+import json, sys
+for mon in json.load(sys.stdin).values():
+    for level in mon["levels"].values():
+        for l in level:
+            if l["namespace"] == "eclipse-launcher": print(l["w"])'; }
+msg timer reset > /dev/null
+sed -i 's/^bar_center = focus$/bar_center = clock/' "$conf"; echo "dashboard = on" >> "$conf"; msg reload > /dev/null; sleep 0.8
+pd click $((screen_w / 2)) "$(bar_mid)"
+for _ in $(seq 40); do [ -n "$(launcher_w)" ] && break; sleep 0.1; done
+lw="$(launcher_w)"
+check "dashboard: a click on the clock opens it, fitted to the screen (${lw:-none} of $screen_w px)" '[ -n "$lw" ] && [ "$lw" -gt $((screen_w * 3 / 4)) ] && [ "$lw" -le "$screen_w" ]'
 
 check "eclipsed is still running" 'kill -0 $daemon 2>/dev/null && msg ping > /dev/null'
 [ -s "$work/eclipsed.log" ] && grep -v "PipeWire\|notification daemon\|pipewire\|tray" "$work/eclipsed.log" | sed 's/^/  log: /' | head -5

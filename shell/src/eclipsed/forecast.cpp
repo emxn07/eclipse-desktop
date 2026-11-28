@@ -42,7 +42,7 @@ bool coords(const std::string& s, double& lat, double& lon) {
 } // namespace
 
 std::string Forecast::key() const {
-    return util::trim(config().weather_location) + "|" + config().weather_units;
+    return util::trim(config().weather_location) + "|" + config().weather_units + "|2"; // 2: with hourly, wind, humidity
 }
 
 void Forecast::configure(bool wanted) {
@@ -127,10 +127,12 @@ void Forecast::fetch_forecast(double lat, double lon, const std::string& k) {
     char              where[96];
     snprintf(where, sizeof where, "latitude=%.4f&longitude=%.4f", lat, lon);
     std::string url = std::string("https://api.open-meteo.com/v1/forecast?") + where +
-                      "&current=temperature_2m,apparent_temperature,weather_code,is_day"
-                      "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max"
+                      "&current=temperature_2m,apparent_temperature,weather_code,is_day,relative_humidity_2m,wind_speed_10m"
+                      "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,"
+                      "wind_speed_10m_max,relative_humidity_2m_mean,apparent_temperature_max"
+                      "&hourly=temperature_2m,weather_code,is_day"
                       "&timezone=auto&forecast_days=6";
-    if (config().weather_units == "fahrenheit") url += "&temperature_unit=fahrenheit";
+    if (config().weather_units == "fahrenheit") url += "&temperature_unit=fahrenheit&wind_speed_unit=mph";
     m_busy = true;
     util::spawn("mkdir -p " + shell_quote(d) + " && curl -sf --connect-timeout 5 --max-time 12 --retry 2 -o " + shell_quote(f + ".part") + " " + shell_quote(url) +
                 " && mv " + shell_quote(f + ".part") + " " + shell_quote(f) + " && printf %s " + shell_quote(k) + " > " +

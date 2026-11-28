@@ -47,6 +47,7 @@ struct Config {
     std::string bar_workspaces = "numbers"; // numbers, or pills (dots; the current one a wide pill that slides along)
     std::string bar_clock      = "text";    // text (clock_format), or material (a big hour, the minutes lower beside it, then the date)
     std::string bar_media      = "text";    // text (one line), or card (art, title over artist, previous / play / next)
+    std::string dashboard      = "off";     // on: the clock opens the dashboard (calendar, clock with the hours' weather round it, weather); right-click: the calendar
     std::string bar_pills      = "off";     // on: Wi-Fi and volume as filled pills, the battery as a pill filling up
     std::string bar_autohide = "off";
     std::string dock         = "smart";       // smart (shown while the workspace is empty, else at the touch of the bottom edge), on, autohide, off

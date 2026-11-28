@@ -1025,7 +1025,9 @@ void Bar::click(uint32_t button, double x) {
         case Hit::Workspace:
             if (s.hypr) s.hypr->focus_workspace(p->ws);
             break;
-        case Hit::Clock: open_panel("--calendar", *p); break;
+        case Hit::Clock: // dashboard = on: the dashboard, right-click the calendar (with its events)
+            open_panel(cfg.dashboard == "on" && button != BTN_RIGHT ? "--dashboard" : "--calendar", *p);
+            break;
         case Hit::MediaButton:
             if (!s.status || !s.media.ok) break;
             s.status->media_command(s.media.player, p->sub == 0 ? "Previous" : p->sub == 2 ? "Next" : "PlayPause");

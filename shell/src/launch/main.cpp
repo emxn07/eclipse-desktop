@@ -120,8 +120,16 @@ bool carousel_mode(Mode m) { return m == Mode::Wallpaper && wallpaper_carousel()
 // The dashboard (after Serpantinum's): drawn at this size, made smaller to fit a small screen
 constexpr int DASH_W = 1360, DASH_H = 510;
 double        g_dash_k = 1.0;
-int  panel_w(Mode m) { return m == Mode::Dashboard ? (int)std::round(DASH_W * g_dash_k) : carousel_mode(m) ? CAR_W : mode_info(m).width; }
+// Settings as a window (after Serpantinum's): a sidebar of its pages, the page's rows as cards.
+// Smaller on a small screen; on a very small one, no sidebar (the plain list)
+int g_set_w = 1000, g_set_h = 640;
+int set_side() { return g_set_w >= 640 ? 230 : 0; }
+int  panel_w(Mode m) {
+    if (m == Mode::Settings) return g_set_w;
+    return m == Mode::Dashboard ? (int)std::round(DASH_W * g_dash_k) : carousel_mode(m) ? CAR_W : mode_info(m).width;
+}
 int list_max(Mode m) {
+    if (m == Mode::Settings) return g_set_h - INPUT_H - 2 * PAD;
     if (m == Mode::Dashboard) return (int)std::round(DASH_H * g_dash_k) - 2 * PAD;
     return m == Mode::Control ? 17 * ROW_H : carousel_mode(m) ? CAR_H : MAX_LIST_H;
 }
@@ -366,8 +374,11 @@ int main(int argc, char** argv) {
         cfg.anchor     = ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP | (side_right ? ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT : ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT);
         cfg.margin_top = BAR_BOTTOM - EDGE, cfg.margin_bottom = 0;
     }
-    if (mode == Mode::Dashboard) // centred under the bar, whichever widget opened it
+    const uint32_t hang_anchor = cfg.anchor; // under the widget that opened it
+    auto centred_mode = [](Mode m) { return m == Mode::Dashboard || m == Mode::Settings; };
+    if (centred_mode(mode)) // centred, whichever widget opened it
         cfg.anchor = from_below ? ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM : ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP;
+    uint32_t anchor_now = cfg.anchor;
     cfg.output   = output;
     cfg.paced    = true; // the music card's animation: one frame per screen refresh, none while covered
     LayerSurface surf(client, cfg);
@@ -383,9 +394,18 @@ int main(int argc, char** argv) {
             surf.set_margins(top, 0, 0, 0); // (anchored to its edge already)
             return;
         }
+        // (a panel can turn into another: Settings opened from the control centre, the wallpaper picker from Settings)
+        const uint32_t want = centred_mode(m) ? (uint32_t)(from_below ? ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM : ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP) : hang_anchor;
+        if (want != anchor_now) { surf.set_anchor(want); anchor_now = want; }
         if (m == Mode::Dashboard) {
             if (from_below) surf.set_margins(0, 0, BAR_BOTTOM - EDGE + 6, 0);
             else surf.set_margins(BAR_BOTTOM - EDGE + 6, 0, 0, 0);
+            return;
+        }
+        if (m == Mode::Settings) { // the middle of the screen (below the bar)
+            const int top = std::max(BAR_BOTTOM + 8, (screen_h - g_set_h) / 2) - EDGE;
+            if (from_below) surf.set_margins(0, 0, std::max(BAR_BOTTOM + 8, (screen_h - g_set_h) / 2) - EDGE, 0);
+            else surf.set_margins(top, 0, 0, 0);
             return;
         }
         const int w = panel_w(m);
@@ -399,6 +419,13 @@ int main(int argc, char** argv) {
     };
     backdrop.on_resize = [&](int w, int h) {
         screen_w = w, screen_h = h + bcfg.margin_top + bcfg.margin_bottom;
+        { // Settings: as big as the screen allows
+            const int sw2 = std::clamp(screen_w - 24, 360, 1000), sh2 = std::clamp(screen_h - BAR_BOTTOM - 40, 300, 640);
+            if (sw2 != g_set_w || sh2 != g_set_h) {
+                g_set_w = sw2, g_set_h = sh2;
+                if (p.mode == Mode::Settings) surf.set_size(panel_w(p.mode) + 2 * EDGE, surf_h(p.mode));
+            }
+        }
         if (p.mode == Mode::Dashboard) { // too big for this screen: drawn smaller
             const double k = std::clamp(std::min((screen_w - 24.0) / DASH_W, (screen_h - BAR_BOTTOM - 24.0) / DASH_H), 0.3, 1.0);
             if (std::abs(k - g_dash_k) > 0.001) {
@@ -432,7 +459,17 @@ int main(int argc, char** argv) {
     // Control-centre tiles sit three to a line: tcol[i] is a tile's column (-1: not a tile). Only
     // the first tile of a line takes height in the list, so the row-by-row code still adds up.
     std::vector<int> tcol;
+    // Settings as a window: its pages (headers marked `page`) in the sidebar, one shown at a time.
+    // Not while searching or typing a value (then the rows are a plain list).
+    auto paged = [&] { return p.mode == Mode::Settings && set_side() > 0 && !p.ask.active() && p.query.empty(); };
+    auto page_of = [&](int i) { // the page row at or before row i (or -1)
+        for (int k = std::min(i, (int)rows.size() - 1); k >= 0; k--)
+            if (rows[k].page) return k;
+        return -1;
+    };
     auto rh = [&](int i) {
+        if (rows[i].page && paged()) return 0; // its name is the window's title line instead
+        if (p.mode == Mode::Settings && set_side() > 0 && rows[i].kind != Kind::Header) return 58; // a card: the title over what it does
         if (rows[i].kind != Kind::Tile) return row_h(rows[i]);
         return tcol[i] == 0 ? (rows[i].subtitle.empty() ? TILE_SMALL_H : TILE_H) : 0;
     };
@@ -505,7 +542,7 @@ int main(int argc, char** argv) {
     auto list_height = [&] {
         if (p.mode == Mode::Calendar) return 30.0 + 6 * CAL_CELL_H + 34 + (cal_events.empty() ? 0 : 10 + 26.0 * cal_events.size());
         if (carousel_mode(p.mode)) return (double)CAR_H;
-        if (p.mode == Mode::Dashboard) return (double)list_max(p.mode);
+        if (p.mode == Mode::Dashboard || p.mode == Mode::Settings) return (double)list_max(p.mode);
         if (!rows.empty() && !rows[0].picture.empty())
             return (double)std::min(G_ROWS, ((int)rows.size() + G_COLS - 1) / G_COLS) * G_CELL_H;
         if (rows.empty()) return (double)ROW_H;
@@ -513,17 +550,24 @@ int main(int argc, char** argv) {
         for (int i = 0; i < (int)rows.size(); i++) h += rh(i);
         return std::min(h, (double)list_max(p.mode));
     };
+    Layout Win; // the whole panel (the same as L, except in the Settings window: L is its right-hand side)
     auto layout = [&](int sw, int sh) {
         L.w     = panel_w(p.mode);
-        L.top_h = p.mode == Mode::Dashboard ? 0 : has_input() ? INPUT_H : TITLE_H;
+        L.top_h = p.mode == Mode::Dashboard ? 0 : has_input() || p.mode == Mode::Settings ? INPUT_H : TITLE_H;
         L.h     = L.top_h + PAD + list_height() + PAD;
         L.x     = EDGE; // the surface is the panel plus a small edge; where it sits on screen is place()'s job
         L.y     = from_below ? sh - EDGE - L.h : EDGE; // a panel rising from the bar sits at the bottom of its surface
         L.list_y = L.y + L.top_h + PAD;
+        Win      = L;
+        if (p.mode == Mode::Settings) L.x += set_side(), L.w -= set_side();
     };
     // keep the selected row on screen
     auto ensure_visible = [&] {
         if (carousel_mode(p.mode)) { scroll = 0; return; } // the carousel moves its cards instead
+        if (paged()) { // stay on the selected row's page
+            const int pg = page_of(selected);
+            if (pg >= 0 && page_of(scroll) != pg) scroll = pg;
+        }
         if (!rows.empty() && !rows[0].picture.empty()) { // the grid scrolls by rows of pictures
             const int row = selected / G_COLS;
             if (row < scroll) scroll = row;
@@ -549,7 +593,9 @@ int main(int argc, char** argv) {
     // which row is at surface (x, y) (or -1)
     auto row_at = [&](double x, double y) {
         double ry = L.list_y;
+        if (x < L.x) return -1; // (the Settings sidebar)
         for (int i = scroll; i < (int)rows.size(); i++) {
+            if (paged() && i > scroll && rows[i].page) break; // the next page isn't shown
             double h = rh(i);
             if (h == 0) continue; // a tile after the first on its line
             if (ry + h > L.list_y + list_max(p.mode) + 0.5) break;
@@ -1201,6 +1247,45 @@ int main(int argc, char** argv) {
         cairo_restore(cr);
     };
 
+    // ---------------------------------------------------------------- the Settings sidebar
+    // After Serpantinum's settings window (guide/GuideSidebar.qml): the title, then a line per
+    // page, the one shown filled with the accent. Clicking one goes there.
+    std::vector<std::pair<DashHit, int>> side_hits;
+    auto draw_sidebar = [&](cairo_t* cr) {
+        side_hits.clear();
+        const double sx = Win.x, sy = Win.y, sw = set_side(), sh = Win.h;
+        cairo_save(cr); // a slightly darker strip down the left, inside the window's rounded corner
+        draw::rounded_rect(cr, Win.x, Win.y, Win.w, Win.h, 14);
+        cairo_clip(cr);
+        cairo_rectangle(cr, sx, sy, sw, sh);
+        draw::color(cr, theme::fade(theme::mantle, 0.55));
+        cairo_fill(cr);
+        cairo_rectangle(cr, sx + sw - 1, sy, 1, sh);
+        draw::color(cr, theme::fade(theme::surface0, 0.8));
+        cairo_fill(cr);
+        cairo_restore(cr);
+        draw::text_vcenter(cr, sx + 22, sy + INPUT_H / 2.0 + 2, "Settings", {theme::font_big, theme::text});
+        std::vector<int> pages;
+        for (int i = 0; i < (int)rows.size(); i++)
+            if (rows[i].page) pages.push_back(i);
+        if (pages.empty()) {
+            draw::text_vcenter(cr, sx + 22, sy + INPUT_H + 30, paged() ? "" : "Searching all pages", {theme::font, theme::overlay0, (int)sw - 30});
+            return;
+        }
+        const double top = sy + INPUT_H + 6, room = sh - INPUT_H - 14;
+        const double eh  = std::min(36.0, room / pages.size());
+        const int    cur = paged() ? page_of(std::max(scroll, 0)) : -1;
+        for (size_t k = 0; k < pages.size(); k++) {
+            const int    pg = pages[k];
+            const double ey = top + k * eh, ecy = ey + eh / 2;
+            const bool   on = pg == cur;
+            if (on) draw::fill_rounded(cr, sx + 10, ey + 2, sw - 20, eh - 4, 10, theme::lavender);
+            draw::text_vcenter(cr, sx + 22, ecy, rows[pg].icon ? rows[pg].icon : icon::cog, {theme::font_big, on ? theme::crust : theme::subtext});
+            draw::text_vcenter(cr, sx + 50, ecy, rows[pg].title, {on ? theme::font_bold : theme::font, on ? theme::crust : theme::text, (int)sw - 64});
+            side_hits.push_back({DashHit{sx + 10, ey, sw - 20, eh}, pg});
+        }
+    };
+
     // Only the panel changes between frames, so only it is redrawn and sent
     surf.damage_hint = [&](int sw, int sh, double& x, double& y, double& w, double& h) {
         layout(sw, sh);
@@ -1208,7 +1293,7 @@ int main(int argc, char** argv) {
             x = player_rect.x, y = player_rect.y, w = player_rect.w, h = player_rect.h;
             return true;
         }
-        x = L.x - 4, y = L.y - 4, w = L.w + 8, h = L.h + 8;
+        x = Win.x - 4, y = Win.y - 4, w = Win.w + 8, h = Win.h + 8;
         return true;
     };
 
@@ -1221,23 +1306,24 @@ int main(int argc, char** argv) {
         // slightly see-through): a few widening outlines, fading out
         cairo_save(cr);
         cairo_rectangle(cr, 0, 0, sw, sh);
-        draw::rounded_rect(cr, L.x, L.y, L.w, L.h, 14);
+        draw::rounded_rect(cr, Win.x, Win.y, Win.w, Win.h, 14);
         cairo_set_fill_rule(cr, CAIRO_FILL_RULE_EVEN_ODD);
         cairo_clip(cr);
         cairo_set_line_width(cr, 2);
         for (int k = 1; k < EDGE; k += 2) {
-            draw::rounded_rect(cr, L.x - k + 1, L.y - k + 3, L.w + 2 * k - 2, L.h + 2 * k - 2, 14 + k);
+            draw::rounded_rect(cr, Win.x - k + 1, Win.y - k + 3, Win.w + 2 * k - 2, Win.h + 2 * k - 2, 14 + k);
             cairo_set_source_rgba(cr, 0, 0, 0, 0.16 * (1.0 - (double)k / EDGE));
             cairo_stroke(cr);
         }
         cairo_restore(cr);
-        draw::fill_rounded(cr, L.x, L.y, L.w, L.h, 14, theme::fade(theme::base, std::min(1.0, theme::opacity + 0.03)));
-        draw::rounded_rect(cr, L.x + 0.5, L.y + 0.5, L.w - 1, L.h - 1, 14);
+        draw::fill_rounded(cr, Win.x, Win.y, Win.w, Win.h, 14, theme::fade(theme::base, std::min(1.0, theme::opacity + 0.03)));
+        draw::rounded_rect(cr, Win.x + 0.5, Win.y + 0.5, Win.w - 1, Win.h - 1, 14);
         draw::color(cr, at < 0 ? theme::lavender : theme::surface1);
         cairo_set_line_width(cr, at < 0 ? 1.5 : 1);
         cairo_stroke(cr);
 
         if (p.mode == Mode::Dashboard) { draw_dashboard(cr); if (first) mark("first draw done"); first = false; return; }
+        if (p.mode == Mode::Settings && set_side() > 0) draw_sidebar(cr);
         // top line: search box, or the panel's title
         const auto& info = mode_info(p.mode);
         const double icy = L.y + L.top_h / 2.0 + 2;
@@ -1260,6 +1346,9 @@ int main(int argc, char** argv) {
             }
         } else {
             std::string title = info.title;
+            const char* title_icon = info.icon;
+            if (paged()) // the page's own name and icon
+                if (int pg = page_of(std::max(scroll, 0)); pg >= 0) title = rows[pg].title, title_icon = rows[pg].icon ? rows[pg].icon : info.icon;
             if (p.mode == Mode::Calendar) {
                 time_t now = time(nullptr);
                 tm     m;
@@ -1275,7 +1364,7 @@ int main(int argc, char** argv) {
                 draw::text_vcenter(cr, L.x + L.w - 64, icy, icon::left, {theme::font_big, theme::subtext});
                 draw::text_vcenter(cr, L.x + L.w - 34, icy, icon::right, {theme::font_big, theme::subtext});
             }
-            draw::text_vcenter(cr, L.x + 18, icy, info.icon, {theme::font_big, theme::lavender});
+            draw::text_vcenter(cr, L.x + 18, icy, title_icon, {theme::font_big, theme::lavender});
             draw::text_vcenter(cr, L.x + 46, icy, title, {theme::font_bold, theme::text});
         }
         cairo_rectangle(cr, L.x + 14, L.y + L.top_h + 1, L.w - 28, 1);
@@ -1342,8 +1431,10 @@ int main(int argc, char** argv) {
         player_row = -1, player_rect = {}; // (set again if this frame draws the music card)
         double y = L.list_y, line_y = y;
         for (int i = scroll; i < (int)rows.size() && (tcol[i] > 0 || y < L.list_y + list_max(p.mode)); i++) {
+            if (paged() && i > scroll && rows[i].page) break; // the next page has its own place in the sidebar
             const Item& it  = rows[i];
             const int   h   = rh(i);
+            if (h == 0) continue;
             const double cy = y + h / 2.0;
             if (it.kind == Kind::Player) {
                 draw_player(cr, it, i, y);
@@ -1392,7 +1483,15 @@ int main(int argc, char** argv) {
                 continue;
             }
             bool sel = i == selected && it.selectable();
-            if (sel) draw::fill_rounded(cr, L.x + 8, y + 2, L.w - 16, h - 4, 9, theme::surface0);
+            if (p.mode == Mode::Settings && set_side() > 0) { // each setting a card (Serpantinum's rows)
+                draw::fill_rounded(cr, L.x + 8, y + 2, L.w - 16, h - 4, 12, sel ? theme::surface0 : theme::fade(theme::surface0, 0.4));
+                if (sel) {
+                    draw::rounded_rect(cr, L.x + 8.75, y + 2.75, L.w - 17.5, h - 5.5, 12);
+                    draw::color(cr, theme::fade(theme::lavender, 0.8));
+                    cairo_set_line_width(cr, 1.5);
+                    cairo_stroke(cr);
+                }
+            } else if (sel) draw::fill_rounded(cr, L.x + 8, y + 2, L.w - 16, h - 4, 9, theme::surface0);
             if (it.kind == Kind::Cover) {
                 if (!covers) covers = std::make_unique<Thumbs>(COVER * icon_scale, COVER * icon_scale);
                 const double ax = L.x + 16, ay = y + (h - COVER) / 2.0;
@@ -1477,6 +1576,15 @@ int main(int argc, char** argv) {
                 draw::color(cr, it.icon_color);
                 cairo_set_line_width(cr, 1.5);
                 cairo_stroke(cr);
+            }
+            if (p.mode == Mode::Settings && set_side() > 0) { // a card: the title, what it does under it
+                const int room = (int)(L.x + L.w - right - x - 8);
+                const bool two = !it.subtitle.empty();
+                draw::text_vcenter(cr, x, two ? cy - 9 : cy, it.title, {theme::font_bold, it.faded ? theme::overlay0 : theme::text, room});
+                if (two) draw::text_vcenter(cr, x, cy + 10, it.subtitle, {theme::font, theme::overlay0, room});
+                if (it.kind == Kind::Toggle) draw_switch(cr, L.x + L.w - 54, cy, it.on);
+                y += h;
+                continue;
             }
             int nw = draw::text_vcenter(cr, x, cy, it.title,
                                         {it.faded ? theme::font : sel || it.kind == Kind::Info || it.kind == Kind::Graph ? theme::font_bold : theme::font,
@@ -1718,6 +1826,16 @@ int main(int argc, char** argv) {
         }
     };
     surf.on_click = [&](uint32_t button, double x, double y) {
+        if (p.mode == Mode::Settings && x >= Win.x && x < L.x && y >= Win.y && y < Win.y + Win.h) { // the sidebar: go to that page
+            for (auto& [hit, pg] : side_hits)
+                if (hit.in(x, y)) {
+                    scroll = pg;
+                    const int s = first_selectable(pg, 1);
+                    if (s >= 0 && page_of(s) == pg) selected = s;
+                    full_redraw();
+                }
+            return;
+        }
         if (x < L.x || x >= L.x + L.w || y < L.y || y >= L.y + L.h) { p.running = false; return; } // clicked outside
         if (button != BTN_LEFT) return;
         if (carousel_mode(p.mode)) {
@@ -1796,11 +1914,17 @@ int main(int argc, char** argv) {
         if (i >= 0 && rows[i].kind == Kind::Slider) { nudge(i, dir > 0 ? -5 : 5); return; }
         // the wheel scrolls the list
         int last = (int)rows.size() - 1;
-        scroll   = std::clamp(scroll + dir, 0, std::max(0, last));
+        int first_row = 0;
+        if (paged()) { // within the page shown
+            first_row = std::max(0, page_of(scroll));
+            for (int k = first_row + 1; k < (int)rows.size(); k++)
+                if (rows[k].page) { last = k - 1; break; }
+        }
+        scroll   = std::clamp(scroll + dir, first_row, std::max(first_row, last));
         double h = 0;
         while (scroll > 0 && tcol[scroll] > 0) scroll--; // to the start of a line of tiles
         for (int k = scroll; k <= last; k++) h += rh(k);
-        while (scroll > 0 && h < list_max(p.mode)) h += rh(--scroll); // don't scroll past the end
+        while (scroll > first_row && h < list_max(p.mode)) h += rh(--scroll); // don't scroll past the end
         while (scroll > 0 && tcol[scroll] > 0) scroll--;
         if (selected < scroll) selected = std::max(0, first_selectable(scroll, 1));
         full_redraw();

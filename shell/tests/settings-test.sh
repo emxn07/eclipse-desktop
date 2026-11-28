@@ -225,5 +225,38 @@ else
     ok "(no red pictures in the wallpaper folder: the red chip has nothing to set)"
 fi
 
+# ---- Settings as a window, on a screen big enough for its sidebar (a headless 1920 x 1080
+# screen added to the test compositor): Down still walks every row, page after page, and a
+# click on a sidebar entry goes to that page
+echo "the Settings window"
+HYPRLAND_INSTANCE_SIGNATURE="$sig" hyprctl output create headless BIG > /dev/null
+sleep 0.5
+hyprctl -i "$sig" eval 'hl.monitor({ output = "BIG", mode = "1920x1080@60", position = "3000x0", scale = 1 })' > /dev/null 2>&1
+sleep 1
+: > "$conf"
+big() { L --settings --output BIG > /dev/null 2>&1 & local lp=$!; keys "$@" escape; sleep 0.5
+        local pf="$real_runtime/ecl-st/eclipse-launch.pid"
+        [ -f "$pf" ] && kill "$(cut -d' ' -f1 "$pf")" 2>/dev/null
+        wait $lp 2>/dev/null; rm -f "$pf"; }
+# Look (7 rows), Bar (7), then Clock: its first row is the 24-hour clock
+big $(downs 14) enter
+check "Down walks on into the next pages: the 15th row is Clock's 24-hour switch ($(val clock_format))" 'val clock_format | grep -q "%I:%M %p"'
+: > "$conf"
+# (the virtual pointer spans the box round all the screens: its corner and size)
+read -r lx ly lw lh bx < <(hyprctl -i "$sig" -j monitors | python3 -c '
+import json, sys
+ms = json.load(sys.stdin)
+x0, y0 = min(m["x"] for m in ms), min(m["y"] for m in ms)
+x1 = max(round(m["x"] + m["width"] / m["scale"]) for m in ms); y1 = max(round(m["y"] + m["height"] / m["scale"]) for m in ms)
+big = [m for m in ms if m["name"] == "BIG"][0]
+print(x0, y0, x1 - x0, y1 - y0, big["x"])')
+L --settings --output BIG > /dev/null 2>&1 & lp=$!; sleep 1.5
+# the window is 1000 x 640, in the middle of the screen; the sidebar's lines are 36 high, under a
+# 52-high title; Clock is the third
+WAYLAND_DISPLAY="$real_runtime/$sock" "$build/tests/pointerdrag" "$lw" "$lh" click $((bx - lx + 460 + 100)) $((220 + 52 + 6 + 2 * 36 + 18 - ly)) > /dev/null 2>&1
+keys enter escape; sleep 0.5
+pf="$real_runtime/ecl-st/eclipse-launch.pid"; [ -f "$pf" ] && kill "$(cut -d' ' -f1 "$pf")" 2>/dev/null; wait $lp 2>/dev/null; rm -f "$pf"
+check "a click on Clock in the sidebar, then Enter: its first row ($(val clock_format))" 'val clock_format | grep -q "%I:%M %p"'
+
 [ "$fails" -eq 0 ] && echo "all passed" || echo "$fails failed"
 exit "$fails"

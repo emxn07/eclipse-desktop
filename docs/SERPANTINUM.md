@@ -85,7 +85,7 @@ for detail on a piece before building it.
 
 | Serpantinum | Eclipse | Notes |
 | --- | --- | --- |
-| A settings window with a sidebar (General, Display, Theme, Bar, Dock, Launcher, OSD, Notifications, Screenshot, Wellbeing, Idle, About) and search | 🟡 | a Settings panel: a long list |
+| A settings window with a sidebar (General, Display, Theme, Bar, Dock, Launcher, OSD, Notifications, Screenshot, Wellbeing, Idle, About) and search | 🟡 | the window, sidebar and cards (2026-11-28); no search box yet, no collapsible groups |
 | Welcome tour | 🟡 | a welcome notification |
 | Wellbeing (screen time) | ⬜ | |
 
@@ -94,7 +94,7 @@ for detail on a piece before building it.
 1. ✅ The bar (2026-11-28): pills workspaces, the material clock, the media card, filled pills,
    the focus widget.
 2. ✅ The dashboard (2026-11-28).
-3. The settings window with a sidebar and search (the Settings rows already exist: lay them out).
+3. 🟡 The settings window (2026-11-28: sidebar and cards; search still to come).
 4. Notifications and the network popup in its card style.
 5. Desktop widgets: more faces, then a picker with drag and snap.
 6. Lock dashboard; lyrics; the desktop menu; the rest.

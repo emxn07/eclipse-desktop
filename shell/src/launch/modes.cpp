@@ -55,6 +55,8 @@ std::vector<std::string> lines_of(const std::string& s) {
 std::string runtime_file(const char* name) { return util::env_or("XDG_RUNTIME_DIR", "/tmp") + "/" + name; }
 
 Item header(const std::string& t) { Item i; i.kind = Kind::Header; i.title = t; return i; }
+// A Settings page: a header that has its own entry in the window's sidebar
+Item page(const std::string& t, const char* ic) { Item i = header(t); i.page = true; i.icon = ic; return i; }
 Item info(const std::string& t, const std::string& sub = "", const char* ic = nullptr, theme::Color c = theme::subtext) {
     Item i; i.kind = Kind::Info; i.title = t; i.subtitle = sub; i.icon = ic; i.icon_color = c; return i;
 }
@@ -1482,7 +1484,7 @@ std::vector<Item> settings_items(Panel& p) {
         return true;
     };
 
-    items.push_back(header("Look"));
+    items.push_back(page("Look", icon::palette));
     items.push_back(action("Wallpaper", "Pick a picture for the desktop", icon::images, theme::blue,
                            [&p] { p.switch_to(Mode::Wallpaper); return true; }));
     {
@@ -1549,6 +1551,7 @@ std::vector<Item> settings_items(Panel& p) {
         p.rebuild();
     }));
 
+    items.push_back(page("Bar", icon::dock_top));
     items.push_back(toggle("Bar at the bottom", "Instead of the top", icon::dock_top, c.bar_position == "bottom", [&p](bool v) {
         config_set("bar_position", v ? "bottom" : "top");
         config().load();
@@ -1587,7 +1590,7 @@ std::vector<Item> settings_items(Panel& p) {
     items.push_back(toggle("Filled pills", "Wi-Fi and volume filled in, the battery filling up with its charge", icon::dock_top,
                            c.bar_pills == "on", bar_look("bar_pills", "on", "off")));
 
-    items.push_back(header("Clock"));
+    items.push_back(page("Clock", icon::clock));
     bool h24  = c.clock_format.find("%H") != std::string::npos || c.clock_format.find("%R") != std::string::npos;
     bool date = c.clock_format.find("%d") != std::string::npos;
     auto set_clock = [](bool h24, bool date) {
@@ -1609,7 +1612,7 @@ std::vector<Item> settings_items(Panel& p) {
         p.rebuild();
     };
 
-    items.push_back(header("Notifications"));
+    items.push_back(page("Notifications", icon::bell));
     items.push_back(toggle("Do Not Disturb", "Only urgent notifications pop up", icon::bell_off, dnd_on(),
                            [&p](bool v) { tell_eclipsed(v ? "dnd on" : "dnd off"); p.rebuild(); }));
     items.push_back(action("Popups: " + c.notify_position, "Enter moves them to the next corner", icon::tune, theme::blue, [cycle, &c] {
@@ -1660,7 +1663,7 @@ apps.begin(), apps.end(), [&](const std::string& a, const std::string& b) {
         }));
     }
 
-    items.push_back(header("Clock on the wallpaper"));
+    items.push_back(page("Desktop clock", icon::clock));
     const bool desk_on = c.desk_clock != "off";
     items.push_back(toggle("Show a big clock on the desktop", "It takes its colour from the wallpaper", icon::clock, desk_on, [&p](bool v) {
         config_set("desk_clock", v ? "on" : "off");
@@ -1695,7 +1698,7 @@ apps.begin(), apps.end(), [&](const std::string& a, const std::string& b) {
                                [](int v) { config_set("desk_clock_size", std::to_string(60 + v * 2)); }));
     }
 
-    items.push_back(header("When you're away"));
+    items.push_back(page("When you're away", icon::lock));
     // Enter steps through the usual choices; any number of minutes can be typed into the settings file
     auto idle_row = [&p](const char* key, const std::string& current, const char* label, const char* ic) {
         const double m = minutes(current);
@@ -1734,7 +1737,7 @@ apps.begin(), apps.end(), [&](const std::string& a, const std::string& b) {
                            "After an automatic lock, a key in this time unlocks · Enter changes", icon::lock, theme::blue,
                            [cycle, &c] { return cycle("lock_grace", {"0", "5", "10", "30"}, std::to_string(c.lock_grace)); }));
 
-    items.push_back(header("On the desktop"));
+    items.push_back(page("On the desktop", icon::monitor));
     const std::vector<std::string> places{"top-left", "top", "top-right", "right", "bottom-right", "bottom", "bottom-left", "left", "center"};
     items.push_back(toggle("What's playing", "Album art and title; click it to play or pause", icon::music, c.desk_media != "off", [&p](bool v) {
         config_set("desk_media", v ? "on" : "off");
@@ -1778,7 +1781,7 @@ apps.begin(), apps.end(), [&](const std::string& a, const std::string& b) {
         items.push_back(action("  Where: " + c.desk_timer_position, "Enter moves it", icon::tune, theme::blue,
                                [cycle, places, &c] { return cycle("desk_timer_position", places, c.desk_timer_position); }));
 
-    items.push_back(header("Sound"));
+    items.push_back(page("Sound", icon::vol_hi));
     items.push_back(toggle("Play a sound when the volume changes", "So you can hear the new level", icon::vol_hi,
                            c.volume_sound != "off", [&p](bool v) {
                                config_set("volume_sound", v ? Config().volume_sound : "off");
@@ -1787,7 +1790,7 @@ apps.begin(), apps.end(), [&](const std::string& a, const std::string& b) {
                            }));
 
     // ---- weather
-    items.push_back(header("Weather"));
+    items.push_back(page("Weather", weather::icon(2, true)));
     items.push_back(action("Town: " + (c.weather_location.empty() ? std::string("not set") : c.weather_location),
                            "A town or latitude,longitude · Enter to change", icon::sun, theme::yellow, [&p, save, &c] {
                                Ask a;
@@ -1810,7 +1813,7 @@ apps.begin(), apps.end(), [&](const std::string& a, const std::string& b) {
                            [save](bool v) { save("weather_units", v ? "fahrenheit" : "celsius"); }));
 
     // ---- calendars
-    items.push_back(header("Calendars"));
+    items.push_back(page("Calendars", icon::calendar));
     for (auto& [name, address] : c.calendars) {
         Item row = action(name, short_address(address) + " · Enter edits, Delete removes", icon::calendar, theme::blue,
                           [&p, save, name, address] {
@@ -1870,7 +1873,7 @@ apps.begin(), apps.end(), [&](const std::string& a, const std::string& b) {
     } catch (...) {
     }
     if (screens.size() > 1) {
-        items.push_back(header("Screens"));
+        items.push_back(page("Screens", icon::monitor));
         for (auto& s : screens) {
             items.push_back(toggle("Bar on " + s, "", icon::monitor, c.bar_shown_on(s),
                                    [save, s](bool v) { save("bar." + s, v ? "" : "off"); }));
@@ -1891,7 +1894,7 @@ apps.begin(), apps.end(), [&](const std::string& a, const std::string& b) {
     }
 
     // ---- your own widgets (custom.NAME)
-    items.push_back(header("Your own widgets"));
+    items.push_back(page("Your own widgets", icon::pencil));
     for (auto& [name, w] : c.customs) {
         Item row = action(name, (w.exec.empty() ? std::string("no command") : w.exec) + " · Enter edits, Delete removes", icon::pencil,
                           theme::mauve, [&p, save, name, exec = w.exec] {
@@ -1969,7 +1972,7 @@ apps.begin(), apps.end(), [&](const std::string& a, const std::string& b) {
             };
         return row;
     };
-    items.push_back(header("Show on the bar"));
+    items.push_back(page("Bar widgets", icon::dock_top));
     if (!own.empty())
         items.push_back(action(screen.empty() ? "Arranging: the shared bar" : "Arranging: " + screen + "'s own bar",
                                own.size() == screens.size() ? "Every screen has its own · Enter for the next"
@@ -1998,7 +2001,7 @@ apps.begin(), apps.end(), [&](const std::string& a, const std::string& b) {
         if (!shown.count("custom." + name)) items.push_back(widget_row("custom." + name, label_of("custom." + name)));
 
     // ---- more of eclipse.conf, without opening it
-    items.push_back(header("Appearance"));
+    items.push_back(page("Appearance", icon::palette));
     items.push_back(slider("Bar and panels", icon::palette, (int)std::lround(theme::opacity * 100), [](int v) {
         char buf[16];
         snprintf(buf, sizeof buf, "%.2f", std::max(30, v) / 100.0);
@@ -2045,7 +2048,7 @@ apps.begin(), apps.end(), [&](const std::string& a, const std::string& b) {
                                    config().load();
                                    p.rebuild();
                                }));
-    items.push_back(header("Notifications and bar"));
+    items.push_back(page("More", icon::tune));
     {
         const int t = c.notify_timeout_ms;
         const std::string now = t <= 0 ? "until clicked" : std::to_string(t / 1000) + " seconds";
@@ -2093,7 +2096,7 @@ apps.begin(), apps.end(), [&](const std::string& a, const std::string& b) {
     }));
 
     // ---- which apps things open
-    items.push_back(header("Apps"));
+    items.push_back(page("Apps", icon::app));
     {
         // a setting holding a command; empty goes back to the default
         auto app_row = [&p](const char* key, const std::string& label, const std::string& now, const std::string& sub,
@@ -2129,7 +2132,7 @@ apps.begin(), apps.end(), [&](const std::string& a, const std::string& b) {
                                 icon::claude));
     }
 
-    items.push_back(header("Help and more"));
+    items.push_back(page("Help and more", icon::help));
     items.push_back(action("Keyboard shortcuts", "Every key combination", icon::keyboard, theme::blue,
                            [&p] { p.switch_to(Mode::Keys); return true; }));
     items.push_back(command("Edit the settings file", "Everything above, and the rarer ones (colours, commands...)", icon::file_edit,

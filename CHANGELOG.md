@@ -180,6 +180,16 @@ and versions follow [semantic versioning](https://semver.org/). Every number und
   Idle with all of them on: 11.3 MB PSS, 0.017 % of a core, 0.92 wake-ups/s; before: 11.4 MB,
   0.017 %, 0.98 (`bench/results/2026-11-28-eclipse-*barfaces-idle.json`; the first minute after a restart reads higher).
 
+- **Settings is a window** (after Serpantinum's settings window, `guide/GuideSidebar.qml`): a
+  sidebar of its pages (Look, Bar, Clock, Notifications, Desktop clock, When you're away, On the
+  desktop, Sound, Weather, Calendars, Your own widgets, Bar widgets, Appearance, More, Apps, Help
+  and more), the page's settings on the right as cards, each its title over what it does, its
+  switch on the right. Centred, 1000 x 640 (smaller on a smaller screen; on a very small one the
+  plain list as before). The rows and what they do are unchanged: Up / Down still walk every
+  row, onto the next page at the end of one; a click on the sidebar goes to that page. Tested in
+  `settings-test.sh` (a big headless screen for the sidebar). Opens in 15.5 ms (median of 5,
+  `bench/results/2026-11-28-eclipse-settings-window.json`); while open, its surface is larger than the old list's.
+
 - **The dashboard** (`dashboard = on`; Settings → Clock: the clock opens it, right-click still
   the calendar with its events), translated from Serpantinum's `calendar/CalendarPopup.qml`
   (AGPL-3.0-or-later, Copyright (C) 2026 Illia Miroshnichenko): its sizes (1360 x 510, smaller

@@ -38,7 +38,8 @@ above compare the two shells as they are, not like for like.
   stay-awake button, power, with tooltips. At the top or bottom, floating or full width;
   SUPER + SHIFT + B (`eclipse-msg bar toggle`) hides it and gives its space to windows.
   Each screen can have widgets of its own, or no bar.
-- **Serpantinum's bar faces** (each a setting, Settings → Look): workspaces as pills (the
+- **Settings window** (SUPER + K, after Serpantinum's): a sidebar of pages, each setting a card.
+- **Serpantinum's bar faces** (each a setting, Settings → Bar): workspaces as pills (the
   current one a wide pill that slides along, stretching on the way), the material clock (a
   big hour, the minutes lower beside it, the day and month), the media card (album art,
   title over artist, previous / play / next), Wi-Fi, volume and battery as filled pills, and
@@ -241,7 +242,7 @@ shell/tests/privacy-test.sh shell/build
 shell/tests/notify-test.sh shell/build
 shell/tests/launch-test.sh shell/build
 shell/tests/widgets-test.sh shell/build      # about 90 s (waits for a reminder)
-shell/tests/settings-test.sh shell/build     # Settings: typed values, pasting, Delete, choices
+shell/tests/settings-test.sh shell/build     # Settings: typed values, pasting, Delete, choices, the sidebar
 shell/tests/wallpaper-test.sh shell/build    # fill modes, by the colours of a screenshot
 shell/tests/soak-test.sh shell/build 300     # leak check; SOAK_ONLY=panel etc. for one kind of event
 shell/build/tests/calendar-test

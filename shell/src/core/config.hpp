@@ -114,6 +114,7 @@ struct Config {
     std::string desk_usage             = "off";           // processor, memory and disk as rings
     std::string desk_usage_position    = "bottom-right";
     std::string desk_usage_style       = "rings";         // rings, or graph: the processor and memory over the last readings
+    std::string login_animation        = "on";            // on: at login the wallpaper rises out of black as the bar's widgets rise in
     std::string desk_battery           = "off";           // the battery on a card: a big battery filling up, the charge, the time left
     std::string desk_battery_position  = "right";
     std::string desk_timer             = "off";           // the timer, stopwatch and pomodoro, played with on the desktop

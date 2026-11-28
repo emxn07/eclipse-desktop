@@ -12,6 +12,7 @@
 
 namespace {
 constexpr double REVEAL = 0.65; // seconds a circle or wipe takes
+constexpr double INTRO  = 1.4;  // the login animation: the picture rising out of black
 double now_s() {
     timespec t;
     clock_gettime(CLOCK_MONOTONIC, &t);
@@ -24,7 +25,10 @@ Wallpaper::~Wallpaper() {
 }
 
 Wallpaper::Wallpaper(Client& c, Output* o, const std::string& transition) : m_output(o) {
-    m_style = transition == "circle" || transition == "wipe" || transition == "blinds" || transition == "pixels" || transition == "slide" ? transition : "";
+    m_style = transition == "circle" || transition == "wipe" || transition == "blinds" || transition == "pixels" || transition == "slide" ||
+                      transition == "intro"
+                  ? transition
+                  : "";
     LayerSurface::Config cfg;
     cfg.layer  = ZWLR_LAYER_SHELL_V1_LAYER_BACKGROUND;
     cfg.anchor = ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP | ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM |
@@ -44,6 +48,29 @@ Wallpaper::Wallpaper(Client& c, Output* o, const std::string& transition) : m_ou
 void Wallpaper::draw(cairo_t* cr, int w, int h) {
     cairo_surface_t* target = cairo_get_target(cr);
     const int        dw = cairo_image_surface_get_width(target), dh = cairo_image_surface_get_height(target);
+    if (m_style == "intro" && m_full) { // login: out of black, settling from a little closer (1.08x) into place
+        const double t = std::clamp((now_s() - m_start) / INTRO, 0.0, 1.0);
+        const double zoom = 1 + 0.08 * std::pow(1 - t, 4);                           // out-quart: most of the settling early
+        const double alpha = std::clamp(t / 0.7, 0.0, 1.0), a = alpha * alpha * (3 - 2 * alpha); // smooth, in the first 70 %
+        cairo_set_source_rgb(cr, 0, 0, 0);
+        cairo_paint(cr);
+        cairo_save(cr);
+        cairo_translate(cr, w / 2.0, h / 2.0);
+        cairo_scale(cr, zoom * w / dw, zoom * h / dh);
+        cairo_translate(cr, -dw / 2.0, -dh / 2.0);
+        cairo_set_source_surface(cr, m_full, 0, 0);
+        cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_BILINEAR);
+        cairo_paint_with_alpha(cr, a);
+        cairo_restore(cr);
+        if (t < 1) {
+            m_surface->another_frame();
+        } else {
+            cairo_surface_destroy(m_full);
+            m_full = nullptr;
+            malloc_trim(0);
+        }
+        return;
+    }
     if (!m_style.empty() && m_full) { // the reveal goes on: the picture, clipped to how far it has got
         const double t = std::clamp((now_s() - m_start) / REVEAL, 0.0, 1.0), e = 1 - std::pow(1 - t, 3); // eased out
         cairo_save(cr);

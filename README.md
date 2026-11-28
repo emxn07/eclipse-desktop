@@ -359,6 +359,7 @@ ones:
 | `desk_analog`, `desk_analog_position` | `off`, `right` | an analog clock with a wavy edge |
 | `desk_usage`, `desk_usage_position` | `off`, `bottom-right` | processor, memory and disk as rings |
 | `desk_usage_style` | `rings` | `graph`: processor and memory as curves over time |
+| `login_animation` | `on` | the wallpaper rising out of black as the bar's widgets rise in, at login |
 | `desk_battery`, `desk_battery_position` | `off`, `right` | the battery: a big battery filling up, the charge, the time left |
 | `desk_..._position` | | a named place (`top-right`...) or `X,Y`: where you dragged the card to |
 | `desk_timer`, `desk_timer_position` | `off`, `left` | timer, stopwatch and pomodoro, clicked and scrolled on directly |

@@ -163,7 +163,8 @@ hl.layer_rule({ match = { namespace = "launcher" }, animation = "popin 80%", blu
 -- parts, shadows included, stay clear). Blur costs the shell nothing; Hyprland does it.
 for _, ns in ipairs({ "^eclipse-bar$", "^eclipse-launcher$", "^eclipse-notifications$", "^eclipse-osd$",
                       "^eclipse-tooltip$", "^eclipse-desk-media$", "^eclipse-desk-calendar$", "^eclipse-side$",
-                      "^eclipse-desk-usage$", "^eclipse-desk-timer$", "^eclipse-dock$" }) do
+                      "^eclipse-desk-usage$", "^eclipse-desk-timer$", "^eclipse-desk-weather$", "^eclipse-desk-battery$",
+                      "^eclipse-desk-analog$", "^eclipse-dock$" }) do
     hl.layer_rule({ match = { namespace = ns }, blur = true, ignore_alpha = 0.3 })
 end
 -- Movement, only while opening and closing: panels and the launcher grow a little into place,
@@ -173,6 +174,9 @@ hl.layer_rule({ match = { namespace = "^eclipse-launcher-backdrop$" }, animation
 hl.layer_rule({ match = { namespace = "^eclipse-notifications$" }, animation = "slide" })
 hl.layer_rule({ match = { namespace = "^eclipse-side$" }, animation = "slide" }) -- the side drawer, from its edge
 hl.layer_rule({ match = { namespace = "^eclipse-dock$" }, animation = "slide" }) -- the dock, up from the bottom
+-- the desktop's cards and clock fade in and out (at login, with the wallpaper rising under them)
+hl.layer_rule({ match = { namespace = "^eclipse-desk-" }, animation = "fade" })
+hl.layer_rule({ match = { namespace = "^eclipse-clock$" }, animation = "fade" })
 hl.layer_rule({ match = { namespace = "^eclipse-edge$" }, no_anim = true })      -- the strip that opens it
 hl.layer_rule({ match = { namespace = "^eclipse-osd$" }, animation = "popin 90%" })
 hl.layer_rule({ match = { namespace = "^eclipse-tooltip$" }, animation = "fade" })

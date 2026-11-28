@@ -294,8 +294,15 @@ int main(int argc, char** argv) {
     // The desktop cards are drawn in the theme's colours: a new look (light/dark, theme, accent,
     // font...) means drawing them again. Set below, once add_cards exists.
     std::function<void()> remake_cards;
-    auto add_wallpaper = [&](Output* o, bool changed = false) { // changed: show it with the transition
-        walls.push_back(std::make_unique<Wallpaper>(client, o, changed ? config().wallpaper_transition : ""));
+    // The login animation: for the screens there when eclipsed starts (not after a crash, nor a
+    // monitor plugged in later)
+    const bool   intro_wanted = config().login_animation != "off" && !getenv("ECLIPSE_RESTARTED");
+    const double started_at   = [] { timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec + t.tv_nsec / 1e9; }();
+    auto add_wallpaper = [&, intro_wanted, started_at](Output* o, bool changed = false) { // changed: show it with the transition
+        timespec now;
+        clock_gettime(CLOCK_MONOTONIC, &now);
+        const bool intro = !changed && intro_wanted && now.tv_sec + now.tv_nsec / 1e9 - started_at < 5;
+        walls.push_back(std::make_unique<Wallpaper>(client, o, changed ? config().wallpaper_transition : intro ? "intro" : ""));
         walls.back()->on_click = [&, o](uint32_t b, double x, double y) { // right-click on the desktop: its menu, there
             if (b != BTN_RIGHT || !state.launch) return;
             state.launch({"--desktop-menu", "--at", std::to_string((int)x), "--at-y", std::to_string((int)y), "--output", o->name});

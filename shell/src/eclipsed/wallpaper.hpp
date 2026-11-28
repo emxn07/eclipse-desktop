@@ -16,7 +16,8 @@ class Wallpaper {
     // none (the first picture). "fade": it goes over the old one under another name
     // ("eclipse-wallpaper-fade"), which Hyprland's rules fade in. "circle", "wipe": it is drawn
     // over the old one a frame at a time, a growing circle or a slanted edge sweeping across.
-    // Either way eclipsed removes the old one afterwards.
+    // Either way eclipsed removes the old one afterwards. "intro": the login animation (the
+    // picture rising out of black, settling from a little closer), for the first picture.
     Wallpaper(Client& c, Output* o, const std::string& transition = "");
     ~Wallpaper();
     Output* output() const { return m_output; }

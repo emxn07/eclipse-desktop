@@ -8,6 +8,11 @@ and versions follow [semantic versioning](https://semver.org/). Every number und
 
 ### Added
 
+- **A login animation** (`login_animation = on`): the wallpaper rises out of black, settling from a
+  little closer (1.08x) into place over 1.4 s, while the bar's widgets rise in one after another
+  and the desktop's cards and clock fade in (a new Hyprland rule; the weather, battery and analog
+  cards also get the blur the others had). Once per start, on the screens there at the time; not
+  after a crash. The frames are the wallpaper's own, paced to the screen, then its copy is freed.
 - Typing the dock's apps in Settings says, as you type, which names find no installed app ("Not
   installed (left out): …", in red), or that all were found. Tested in `settings-test.sh`.
 - **Into the dock from the launcher**: right-click an app (or Ctrl + D on it) to add it to the end

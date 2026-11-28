@@ -395,7 +395,6 @@ never overwrite files in `~/.config/eclipse`.
 
 ```
 install.sh                  installer for Arch
-CLAUDE.md                   notes for AI coding sessions: layout, commands, rules for testing on a live desktop, where things stand
 bin/eclipse-switch          switch between Hyprland setups
 bin/eclipse-shell           runs eclipsed and restarts it after a crash
 bin/eclipse-checklist       the checks a person at the computer has to do, one at a time

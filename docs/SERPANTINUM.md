@@ -1,14 +1,14 @@
 # Serpantinum look-alike: checklist
 
-The user wants Eclipse to look and behave like [Serpantinum](https://github.com/ilyamiro/serpantinum)
+The author wants Eclipse to look and behave like [Serpantinum](https://github.com/ilyamiro/serpantinum)
 (ilyamiro, QML on Quickshell, AGPL-3.0), "near 1:1, with your own spin". Rules for this work:
 
-- **Forking is allowed** (the user, 2026-11-27): Eclipse is AGPL-3.0-or-later like Serpantinum,
+- **Forking is allowed** (the author, 2026-11-27): Eclipse is AGPL-3.0-or-later like Serpantinum,
   so its code can be translated and its assets (icons, images, fonts, sounds) reused. Keep its
   notice ("Copyright (C) 2026 Illia Miroshnichenko", AGPL-3.0-or-later) in every file that takes
   from it, put whole files under `shell/third_party/serpantinum/`, and record each use in the
   CHANGELOG. Its QML can't run in Eclipse (C++ on Wayland): translate the logic and layout.
-- Fonts are fine to share: its default, Adwaita Mono (OFL), is Eclipse's `font` for the user.
+- Fonts are fine to share: its default, Adwaita Mono (OFL), is the author's `font`.
 - Eclipse's own rules still hold: idle cost measured with `bench/bench.py`, nothing kept running
   that isn't on screen, tests in the nested Hyprland.
 - Where a Serpantinum piece costs a lot all the time (video wallpapers and lock screen, shader
@@ -18,7 +18,7 @@ Sources looked at (2026-11-27): the README, `docs/assets/previews/preview_{1..4}
 tree (`src/quickshell/*`), `config/serpantinum/settings.json` (default font). Re-read the tree
 for detail on a piece before building it.
 
-**Status:** ✅ done · 🟡 partly / in a different form · ⬜ not yet · ❓ ask the user first
+**Status:** ✅ done · 🟡 partly / in a different form · ⬜ not yet · ❓ ask the author first
 
 ## Bar (`src/quickshell/bar`)
 
@@ -67,7 +67,7 @@ for detail on a piece before building it.
 | --- | --- | --- |
 | Widgets with several faces each (clock analog/digital/material/minimal/stretched; CPU/RAM/disk as text, circle, graph; battery; music, lyrics; timer/stopwatch/pomodoro; notes; image; GitHub; snake) | 🟡 | analog (wavy) clock, clock faces line / stacked / digital, usage rings, timer, now-playing card, calendar, weather (compact) |
 | Widget picker; drag, snap and resize | 🟡 | dragged anywhere, snapping to the screen's middle and each other (2026-11-28); chosen in Settings → On the desktop (rows, not a gallery); resized from the bottom-right corner (2026-11-28) |
-| Dock (apps, running windows, picker) | 🟡 | back (the user, 2026-11-27): Serpantinum's defaults (44 px, 120 % hover, smart hide, running dots, focus running); no app picker, drag to reorder, or menu yet |
+| Dock (apps, running windows, picker) | 🟡 | back (the author, 2026-11-27): Serpantinum's defaults (44 px, 120 % hover, smart hide, running dots, focus running); no app picker, drag to reorder, or menu yet |
 | Wallpaper picker: slanted carousel, colour chips | ✅ | `wallpaper_picker = carousel` |
 | Wallpaper transitions (fade, wipe, circle...) | ✅ | fade, circle, wipe, blinds, pixels, slide (its are shaders; these are drawn) |
 | Live (video) wallpapers | ❓ | constant cost |

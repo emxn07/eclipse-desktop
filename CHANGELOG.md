@@ -13,6 +13,10 @@ and versions follow [semantic versioning](https://semver.org/). Every number und
   by its name) in a raised box, the title, when, the message on up to two lines; a × on the
   card under the pointer (or Delete) takes just that one away (`notifications-forget`, new in
   eclipsed). Click still copies it, Ctrl+Enter still silences its app.
+- **Three more wallpaper transitions** (`wallpaper_transition`; Settings → Look → Wallpaper
+  change): `blinds` (fourteen slats opening downwards), `pixels` (32 px blocks in a scattered
+  order) and `slide` (the new picture in from the right), drawn like circle and wipe: frames
+  only for the 0.65 s it takes. Tested partway through in `wallpaper-test.sh`.
 - **Two more workspace styles** (`bar_workspaces`; Settings → Bar → Workspaces, which now steps
   through them), after Serpantinum's `NumbersFace.qml` and `PacmanFace.qml`: `numbers` now has
   equal cells and a highlight sliding behind the current one (0.2 / 0.35 s); `pacman` shows a

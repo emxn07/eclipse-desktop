@@ -30,7 +30,7 @@ struct Config {
     std::string wallpaper    = "~/.config/hypr/wallpapers/eclipse.png"; // "none" leaves it to another tool
     std::string wallpaper_dir = "~/Pictures/Wallpapers";                // what the wallpaper picker lists
     std::string wallpaper_fill = "cover";                               // cover, fit, center or tile
-    std::string wallpaper_transition = "fade";                          // fade, circle, wipe or none
+    std::string wallpaper_transition = "fade";                          // fade, circle, wipe, blinds, pixels, slide or none
     std::string wallpaper_picker = "carousel";                          // carousel (slanted cards, colour chips) or grid
     std::map<std::string, std::string> wallpaper_on; // `wallpaper.HDMI-A-1 = ...`: one screen's own picture
     // The picture for this screen: its own if it has one, else `wallpaper`

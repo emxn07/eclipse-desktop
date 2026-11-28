@@ -151,6 +151,37 @@ check "circle: partway, the new picture in the middle and the old one in the cor
 sleep 1.5; shot
 check "  and then everywhere, the old one gone ($(walls))" 'blue "$(at 0.02,0.98)" && blue "$(at 0.5,0.5)" && [ "$(walls)" = "eclipse-wallpaper " ]'
 
+# blinds, pixels, slide: partway (0.2 s of 0.65), the new picture (blue) part of the way over the old (red)
+partway() { # transition: from red to blue, a screenshot 0.2 s in
+    setconf "$work/small.png" cover "$1"; sleep 2.5
+    setconf "$work/blue.png" cover "$1"; sleep 0.2
+    WAYLAND_DISPLAY="$real_runtime/$sock" grim -t ppm "$work/shot.ppm"
+}
+# how the shot is split: "blue red" counts over a grid; or, per slat of 14, whether its top is blue and its foot red
+census() { python3 -I -c '
+import sys
+data = open(sys.argv[1], "rb").read(); parts = data.split(b"\n", 3)
+w, h = map(int, parts[1].split()); px = parts[3]
+col = lambda x, y: px[(y * w + x) * 3:(y * w + x) * 3 + 3]
+B, R = bytes((0, 0, 255)), bytes((255, 0, 0))
+if sys.argv[2] == "grid":
+    s = [col(x, y) for y in range(h // 4, h, h // 8) for x in range(8, w, 40)]
+    print(s.count(B), s.count(R))
+else:
+    slat = h / 14
+    print(sum(col(w // 2, int(k * slat + 3)) == B and col(w // 2, int((k + 1) * slat - 3)) == R for k in range(14)))
+' "$work/shot.ppm" "$1"; }
+partway slide
+check "slide: partway, the new picture in from the right ($(at 0.98,0.5) / $(at 0.02,0.5))" 'blue "$(at 0.98,0.5)" && red "$(at 0.02,0.5)"'
+partway blinds
+open_slats="$(census slats)"
+check "blinds: partway, the slats open at their tops, not yet at their feet ($open_slats of 14)" '[ "$open_slats" -ge 3 ]'
+partway pixels
+mix="$(census grid)"
+check "pixels: partway, scattered blocks of the new picture among the old (blue, red: $mix)" 'read -r nb nr <<< "$mix"; [ "$nb" -gt 3 ] && [ "$nr" -gt 3 ]'
+sleep 1; shot
+check "  and then all of it" 'blue "$(at 0.5,0.5)" && blue "$(at 0.02,0.98)"'
+
 # the desktop cards follow light and dark (they used to keep the colours they were drawn in)
 card_px() { at 0.5,0.5 | awk '{print $1 + $2 + $3}'; } # the middle of the usage card (centred), between its rings
 USAGE=on setconf "$work/blue.png" cover none; sleep 1.5; shot; dark_px="$(card_px)"

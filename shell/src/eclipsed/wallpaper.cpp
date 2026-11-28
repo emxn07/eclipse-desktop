@@ -24,7 +24,7 @@ Wallpaper::~Wallpaper() {
 }
 
 Wallpaper::Wallpaper(Client& c, Output* o, const std::string& transition) : m_output(o) {
-    m_style = transition == "circle" || transition == "wipe" ? transition : "";
+    m_style = transition == "circle" || transition == "wipe" || transition == "blinds" || transition == "pixels" || transition == "slide" ? transition : "";
     LayerSurface::Config cfg;
     cfg.layer  = ZWLR_LAYER_SHELL_V1_LAYER_BACKGROUND;
     cfg.anchor = ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP | ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM |
@@ -47,8 +47,24 @@ void Wallpaper::draw(cairo_t* cr, int w, int h) {
     if (!m_style.empty() && m_full) { // the reveal goes on: the picture, clipped to how far it has got
         const double t = std::clamp((now_s() - m_start) / REVEAL, 0.0, 1.0), e = 1 - std::pow(1 - t, 3); // eased out
         cairo_save(cr);
+        double shift = 0; // slide: the new picture comes in from the right
         if (m_style == "circle") {
             cairo_arc(cr, w / 2.0, h / 2.0, e * std::hypot(w, h) / 2.0 + 1, 0, 2 * M_PI);
+        } else if (m_style == "blinds") { // horizontal slats, each opening downwards
+            constexpr int N = 14;
+            const double  slat = h / (double)N;
+            for (int i = 0; i < N; i++) cairo_rectangle(cr, 0, i * slat, w, std::ceil(slat * e) + 1);
+        } else if (m_style == "pixels") { // 32 px blocks in a scattered order (the same each time: a hash of where)
+            constexpr int B = 32;
+            for (int by = 0; by * B < h; by++)
+                for (int bx = 0; bx * B < w; bx++) {
+                    uint32_t v = (uint32_t)(bx * 73856093u) ^ (uint32_t)(by * 19349663u);
+                    v ^= v >> 13, v *= 0x5bd1e995u, v ^= v >> 15;
+                    if ((v % 1000) / 1000.0 < t * 1.05) cairo_rectangle(cr, bx * B, by * B, B, B);
+                }
+        } else if (m_style == "slide") {
+            shift = std::round((1 - e) * w);
+            cairo_rectangle(cr, shift, 0, w - shift, h);
         } else { // wipe: a slanted edge from the left
             const double slant = h * 0.35, x = e * (w + slant);
             cairo_move_to(cr, 0, 0);
@@ -58,6 +74,7 @@ void Wallpaper::draw(cairo_t* cr, int w, int h) {
             cairo_close_path(cr);
         }
         cairo_clip(cr);
+        cairo_translate(cr, shift, 0);
         cairo_scale(cr, (double)w / dw, (double)h / dh);
         cairo_set_source_surface(cr, m_full, 0, 0);
         cairo_paint(cr);

@@ -244,6 +244,11 @@ and versions follow [semantic versioning](https://semver.org/). Every number und
 
 ### Fixed
 
+- The music card's disc turned in jumps (once a second) with a player that doesn't say how
+  long the song is (seen with Spotify): it only kept animating when it knew the length. It now
+  turns smoothly whenever something plays (checked with a stand-in player sending no length:
+  the disc moved between 9 of 9 screenshots 60 ms apart, against 1 of 9 before).
+
 - `wallpaper-test.sh` failed its "fit" check since the dock came back (on by default, it covered
   the spot sampled at the bottom): the test turns the dock off.
 

@@ -757,7 +757,8 @@ int main(int argc, char** argv) {
         round_button(player_prev, mid - 54, 16, icon::prev, false);
         round_button(player_play, mid, 22, it.playing ? icon::pause : icon::play, true);
         round_button(player_next, mid + 54, 16, icon::next, false);
-        if (it.playing && it.len_us > 0) { // keep moving: the next frame repaints just this card
+        if (it.playing) { // keep moving (the disc, and the wave if the length is known): the next frame repaints just this card.
+                          // (It used to wait for a length too, so a player that gives none got a disc that jumped once a second.)
             anim_only = true;
             surf.another_frame();
         }

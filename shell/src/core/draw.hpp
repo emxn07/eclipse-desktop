@@ -21,6 +21,7 @@ struct TextOpts {
     double             px        = 0;   // > 0: this many logical pixels tall, whatever size `font` names
     double             spacing   = 0;   // extra space between letters, logical px
     bool               keep_end  = false; // too long: cut the start instead (an input line, where you type at the end)
+    cairo_pattern_t*   fill      = nullptr; // big text (filled as outlines): this instead of `color` (a gradient)
 };
 
 // Measure text without drawing it.

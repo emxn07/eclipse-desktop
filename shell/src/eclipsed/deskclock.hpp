@@ -36,5 +36,6 @@ class DeskClock {
     image::Thumb                  m_thumb;
     int                           m_screen_w = 0, m_screen_h = 0;
     theme::Color                  m_color  = theme::text;
+    theme::Color                  m_accent = theme::lavender; // the wallpaper's (desk_clock_color = gradient runs to it)
     theme::Color                  m_shadow = theme::hex(0x000000, 0.35);
 };

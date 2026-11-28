@@ -261,6 +261,7 @@ void DeskMedia::show(const Status::Media& m) {
         if (m_art) cairo_surface_destroy(m_art);
         m_art      = nullptr;
         m_art_path = path;
+        m_tint     = {0, 0, 0, 0};
         if (!path.empty()) {
             const int px = ART * std::max(1, m_output ? m_output->scale : 1);
             if (cairo_surface_t* img = image::load(path, px, px)) {
@@ -269,6 +270,8 @@ void DeskMedia::show(const Status::Media& m) {
                 image::paint_cover(cr, img, px, px);
                 cairo_destroy(cr);
                 cairo_surface_destroy(img);
+                m_tint = image::accent(image::thumb(m_art, 16, 16)); // (read once per song)
+                m_tint.a = 1;
             }
         }
     }
@@ -324,6 +327,31 @@ void DeskMedia::draw(cairo_t* cr, int w, int h) {
 void DeskMedia::paint_static(cairo_t* cr, int w, int h) {
     card(cr, w, h);
     const double ax = 12, ay = (h - ART) / 2.0;
+    if (m_tint.a > 0) { // the art's colour, washed in from the left and fading out by the right
+        const theme::Color& c = m_tint;
+        cairo_save(cr);
+        draw::rounded_rect(cr, 0, 0, w, h, 18);
+        cairo_clip(cr);
+        cairo_pattern_t* wash = cairo_pattern_create_linear(0, 0, w, 0);
+        cairo_pattern_add_color_stop_rgba(wash, 0, c.r, c.g, c.b, 0.34);
+        cairo_pattern_add_color_stop_rgba(wash, 0.55, c.r, c.g, c.b, 0.10);
+        cairo_pattern_add_color_stop_rgba(wash, 1, c.r, c.g, c.b, 0);
+        cairo_set_source(cr, wash);
+        cairo_paint(cr);
+        cairo_pattern_destroy(wash);
+        // a glow behind the cover: the colour spreading out from under it
+        cairo_pattern_t* glow = cairo_pattern_create_radial(ax + ART / 2.0, ay + ART / 2.0, ART * 0.35, ax + ART / 2.0, ay + ART / 2.0, ART * 0.95);
+        cairo_pattern_add_color_stop_rgba(glow, 0, c.r, c.g, c.b, 0.45);
+        cairo_pattern_add_color_stop_rgba(glow, 1, c.r, c.g, c.b, 0);
+        cairo_set_source(cr, glow);
+        cairo_paint(cr);
+        cairo_pattern_destroy(glow);
+        cairo_restore(cr);
+        draw::rounded_rect(cr, 0.5, 0.5, w - 1, h - 1, 18); // the edge, in the art's colour
+        cairo_set_source_rgba(cr, c.r, c.g, c.b, 0.35);
+        cairo_set_line_width(cr, 1);
+        cairo_stroke(cr);
+    }
     cairo_save(cr);
     draw::rounded_rect(cr, ax, ay, ART, ART, 12);
     cairo_clip(cr);
@@ -797,6 +825,7 @@ DeskBattery::DeskBattery(Client& c, Output* o) : m_output(o) {
     cfg.height         = (int)std::lround(BATH * scale_of("desk_battery_position"));
     cfg.ns             = "eclipse-desk-battery";
     cfg.output         = o;
+    cfg.paced          = true; // (the fill's glide)
     m_surface          = std::make_unique<LayerSurface>(c, cfg);
     m_surface->on_draw = [this](cairo_t* cr, int, int) {
         const double k = scale_of("desk_battery_position");
@@ -806,16 +835,38 @@ DeskBattery::DeskBattery(Client& c, Output* o) : m_output(o) {
     make_draggable(*m_surface, o, "desk_battery_position", nullptr);
 }
 
+namespace {
+double mono_s() {
+    timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return t.tv_sec + t.tv_nsec / 1e9;
+}
+}
+
 void DeskBattery::update(const SysInfo::Battery& b) {
-    if (b == m_bat) return;
+    if (b == m_bat && m_since >= 0) return;
+    const double to = b.ok ? std::clamp(b.percent, 0, 100) / 100.0 : 0;
+    if (m_since < 0 || to != m_to) { // glide from wherever the fill is now
+        m_from  = m_since < 0 ? 0 : level_now();
+        m_to    = to;
+        m_since = mono_s();
+    }
     m_bat = b;
     m_surface->request_redraw();
+}
+
+double DeskBattery::level_now() {
+    constexpr double GLIDE = 0.9;
+    const double     t = m_since < 0 ? 1 : std::clamp((mono_s() - m_since) / GLIDE, 0.0, 1.0);
+    if (t < 1) m_surface->another_frame();
+    const double e = 1 - std::pow(1 - t, 3); // out-cubic
+    return m_from + (m_to - m_from) * e;
 }
 
 void DeskBattery::draw(cairo_t* cr, int w, int h) {
     card(cr, w, h);
     const auto&  b   = m_bat;
-    const double pct = b.ok ? std::clamp(b.percent, 0, 100) / 100.0 : 0;
+    const double pct = level_now();
     const theme::Color level = !b.ok ? theme::overlay0 : b.charging ? theme::green : b.percent <= 20 ? theme::red : theme::lavender;
     // the battery: a rounded body with a nub, the charge filling it from the left
     const double bx = 20, bw = 100, bh = 56, by = (h - bh) / 2.0, r = 12;

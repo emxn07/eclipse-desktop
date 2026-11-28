@@ -69,6 +69,7 @@ class Notifier {
         std::vector<std::pair<std::string, std::string>> actions; // key, label; "default" isn't among them
         std::shared_ptr<cairo_surface_t> icon;                     // nullptr: no picture
         std::chrono::steady_clock::time_point expires{}; // zero: never
+        int duration_ms = 0; // how long it shows for (its countdown line)
         int         height = 0;  // laid out height
     };
 

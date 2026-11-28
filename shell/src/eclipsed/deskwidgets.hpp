@@ -7,6 +7,7 @@
 
 #include "status.hpp"
 #include "sysinfo.hpp"
+#include "theme.hpp"
 #include "timer.hpp"
 #include "weather.hpp"
 #include "surface.hpp"
@@ -48,6 +49,7 @@ class DeskMedia {
     Status::Media                 m_media;
     std::unique_ptr<LayerSurface> m_surface;
     cairo_surface_t*              m_art = nullptr;
+    theme::Color                  m_tint{0, 0, 0, 0}; // the art's own colour, washed over the card (alpha 0: none)
     std::string                   m_art_path;
     bool                          m_waiting = false;
     const std::vector<uint8_t>*   m_levels  = nullptr; // the visualizer's bars, while it runs
@@ -118,6 +120,9 @@ class DeskBattery {
     Output*                       m_output;
     std::unique_ptr<LayerSurface> m_surface;
     SysInfo::Battery              m_bat;
+    // the fill glides to a new charge (and fills up from empty when the card appears)
+    double                        m_from = 0, m_to = 0, m_since = -1;
+    double                        level_now(); // where the fill is in its glide, asking for another frame until it's there
 };
 
 // The weather now (eclipse.conf: desk_weather), after Serpantinum's compact weather face: the

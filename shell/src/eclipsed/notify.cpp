@@ -172,7 +172,7 @@ int Notifier::on_notify(sd_bus_message* m) {
     if (!rule.empty() && isdigit((unsigned char)rule[0]) && !n.critical) timeout = atoi(rule.c_str());
 
     if (timeout < 0) timeout = n.critical ? 0 : config().notify_timeout_ms;
-    if (timeout > 0) n.expires = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout);
+    if (timeout > 0) n.expires = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout), n.duration_ms = timeout;
 
     // replace an existing notification in place, or add a new one on top
     auto it = std::find_if(m_notes.begin(), m_notes.end(), [&](auto& x) { return replaces && x.id == replaces; });
@@ -380,7 +380,7 @@ void Notifier::post(const std::string& app, const std::string& summary, const st
     n.icon               = picture(picture_path);
     for (auto& a : actions)
         if (n.actions.size() < 3) n.actions.push_back(a);
-    if (timeout_ms > 0) n.expires = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout_ms);
+    if (timeout_ms > 0) n.expires = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout_ms), n.duration_ms = timeout_ms;
     m_own[n.id] = std::move(on_action);
     m_notes.insert(m_notes.begin(), n);
     layout();
@@ -392,7 +392,7 @@ void Notifier::post(const std::string& app, const std::string& summary, const st
     n.app     = app;
     n.summary = summary;
     n.body    = body;
-    if (timeout_ms > 0) n.expires = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout_ms);
+    if (timeout_ms > 0) n.expires = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout_ms), n.duration_ms = timeout_ms;
     m_notes.insert(m_notes.begin(), n);
     layout();
 }
@@ -481,6 +481,7 @@ void Notifier::layout() {
         cfg.margin_right  = centre || left ? 0 : 12;
         m_position        = pos;
         cfg.ns           = "eclipse-notifications";
+        cfg.paced        = true; // the countdown lines: a frame when the screen shows one, none while covered
         m_surface        = std::make_unique<LayerSurface>(m_client, cfg);
         m_surface->on_draw  = [this](cairo_t* cr, int w, int h) { draw(cr, w, h); };
         m_surface->on_click = [this](uint32_t b, double x, double y) { click(b, x, y); };
@@ -493,6 +494,7 @@ void Notifier::layout() {
 void Notifier::draw(cairo_t* cr, int w, int) {
     double y     = 0;
     int    shown = 0;
+    bool   counting = false;
     for (auto& n : m_notes) {
         if (shown++ == MAX_SHOWN) break;
         const double h = n.height - 2;
@@ -554,8 +556,16 @@ void Notifier::draw(cairo_t* cr, int w, int) {
                 draw::text_vcenter(cr, ax + (aw - tw) / 2, ay + BUTTON_H / 2.0, n.actions[i].second, lo);
             }
         }
+        // the time it has left: a thin line along the bottom, shrinking to the middle
+        if (n.duration_ms > 0) {
+            const double left = std::chrono::duration<double, std::milli>(n.expires - std::chrono::steady_clock::now()).count() / n.duration_ms;
+            const double f = std::clamp(left, 0.0, 1.0), full = w - 40, lw = full * f;
+            if (lw > 1) draw::fill_rounded(cr, (w - lw) / 2, y + h - 6, lw, 2.5, 1.25, theme::fade(n.critical ? theme::red : theme::lavender, 0.55 + 0.35 * f));
+            counting = true;
+        }
         y += n.height + GAP;
     }
+    if (counting) m_surface->another_frame();
 }
 
 void Notifier::invoke(uint32_t id, const std::string& key) {

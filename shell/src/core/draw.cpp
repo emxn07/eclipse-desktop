@@ -86,6 +86,7 @@ void measure(const std::string& s, const TextOpts& o, int& w, int& h) {
 static void show(cairo_t* cr, PangoLayout* l, int h, const TextOpts& o) {
     if (h >= 56 && !o.markup) {
         pango_cairo_layout_path(cr, l);
+        if (o.fill) cairo_set_source(cr, o.fill);
         cairo_fill(cr);
     } else {
         pango_cairo_show_layout(cr, l);

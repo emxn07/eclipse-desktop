@@ -31,6 +31,37 @@ draw::TextOpts time_font() {
 // or-later, Copyright (C) 2026 Illia Miroshnichenko): a card, the hour in the regular weight over the
 // minutes in the heavy one and the accent, the date in a small pill under them. In the theme's font.
 bool digital() { return config().desk_clock_style == "digital"; }
+
+// desk_clock_color = gradient. Colours as hue (degrees), saturation and lightness (0..1).
+struct Hsl { double h, s, l; };
+Hsl to_hsl(const theme::Color& c) {
+    const double mx = std::max({c.r, c.g, c.b}), mn = std::min({c.r, c.g, c.b}), l = (mx + mn) / 2, d = mx - mn;
+    if (d < 1e-6) return {0, 0, l};
+    const double s = d / (1 - std::abs(2 * l - 1));
+    double       h = mx == c.r ? std::fmod((c.g - c.b) / d + 6, 6.0) : mx == c.g ? (c.b - c.r) / d + 2 : (c.r - c.g) / d + 4;
+    return {h * 60, s, l};
+}
+theme::Color from_hsl(Hsl v, double a) {
+    v.h = std::fmod(v.h + 360, 360.0);
+    const double ch = (1 - std::abs(2 * v.l - 1)) * v.s, x = ch * (1 - std::abs(std::fmod(v.h / 60, 2.0) - 1)), m = v.l - ch / 2;
+    const double rgb[6][3] = {{ch, x, 0}, {x, ch, 0}, {0, ch, x}, {0, x, ch}, {x, 0, ch}, {ch, 0, x}};
+    const int    k = std::min(5, (int)(v.h / 60));
+    return {rgb[k][0] + m, rgb[k][1] + m, rgb[k][2] + m, a};
+}
+// A gradient across a box, from `c` at the top left to a vivid colour at the bottom right: the
+// hue of `toward` (the wallpaper's accent; or `c`'s own, turned a little), as light as `c`, so a
+// near-white clock over a pale sky still turns into colour
+cairo_pattern_t* clock_gradient(theme::Color c, theme::Color toward, double x, double y, double w, double h) {
+    const Hsl    a = to_hsl(c), b = to_hsl(toward);
+    const bool   own = b.s < 0.15; // no hue to go to: turn c's own
+    const Hsl    e{own ? a.h + 64 : b.h, std::max(own ? a.s : b.s, 0.6), std::clamp(a.l, 0.5, 0.8)};
+    const theme::Color end = from_hsl(e, c.a);
+    cairo_pattern_t*   p   = cairo_pattern_create_linear(x, y, x + w * 0.8, y + h);
+    cairo_pattern_add_color_stop_rgba(p, 0, c.r, c.g, c.b, c.a);
+    cairo_pattern_add_color_stop_rgba(p, 1, end.r, end.g, end.b, c.a);
+    return p;
+}
+bool gradient() { return config().desk_clock_color == "gradient"; }
 constexpr int CARD_PAD = 24; // inside the card, round the time
 draw::TextOpts digital_font(bool minutes) {
     draw::TextOpts o{minutes ? theme::font_bold : theme::font, minutes ? theme::lavender : theme::text};
@@ -180,7 +211,8 @@ void DeskClock::recolor() {
     if (a & ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM) y = m_screen_h - m_h - (MARGIN - PAD) - g.bottom_room();
     const image::Stats under = image::region(m_thumb, x / m_screen_w, y / m_screen_h, (x + m_w) / m_screen_w, (y + m_h) / m_screen_h);
 
-    m_color = is_fixed ? fixed : image::readable(image::accent(m_thumb), under);
+    m_accent = image::accent(m_thumb);
+    m_color  = is_fixed ? fixed : image::readable(m_accent, under);
     // A soft shadow of the opposite brightness; stronger where the picture is busy.
     const bool   light = 0.2126 * m_color.r + 0.7152 * m_color.g + 0.0722 * m_color.b > 0.5;
     const double alpha = std::clamp(0.22 + under.spread * 1.6, 0.22, 0.6);
@@ -199,7 +231,13 @@ void DeskClock::draw(cairo_t* cr, int w, int h) {
         const auto   nl = m_time.find('\n');
         const double ty = cy + CARD_PAD;
         draw::text(cr, std::round((w - m_line_w[0]) / 2.0), ty, m_time.substr(0, nl), digital_font(false));
-        if (nl != std::string::npos) draw::text(cr, std::round((w - m_line_w[1]) / 2.0), ty + m_line_h, m_time.substr(nl + 1), digital_font(true));
+        if (nl != std::string::npos) {
+            auto         mf = digital_font(true);
+            const double mx = std::round((w - m_line_w[1]) / 2.0), my = ty + m_line_h;
+            if (gradient()) mf.fill = clock_gradient(mf.color, m_accent, mx, my, m_line_w[1], m_line_h);
+            draw::text(cr, mx, my, m_time.substr(nl + 1), mf);
+            if (mf.fill) cairo_pattern_destroy(mf.fill);
+        }
         if (m_date_w > 0) {
             std::string date = m_date;
             for (auto& c : date) c = (char)toupper((unsigned char)c);
@@ -235,7 +273,9 @@ void DeskClock::draw(cairo_t* cr, int w, int h) {
     }
 
     tf.color = m_color;
+    if (gradient()) tf.fill = clock_gradient(m_color, m_accent, tx, ty, m_time_w, m_time_h);
     put_time(0, 0);
+    if (tf.fill) cairo_pattern_destroy(tf.fill);
     if (!m_date.empty()) {
         df.color   = m_color;
         df.color.a = 0.86;

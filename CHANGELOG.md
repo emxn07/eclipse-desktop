@@ -8,6 +8,16 @@ and versions follow [semantic versioning](https://semver.org/). Every number und
 
 ### Added
 
+- **Eye candy, all of it free at rest** (drawn once, or animating only for the moment something
+  changes):
+  - `desk_clock_color = gradient`: the desktop clock's digits run from their colour into the
+    wallpaper's accent (on the digital card, the minutes). Free now that big text is drawn as
+    outlines (`TextOpts::fill`).
+  - The music card takes on its album art's colour: a wash from the left, a glow behind the
+    cover, an edge in that colour. Worked out once per song.
+  - Notification popups show the time they have left: a thin line along the bottom, shrinking to
+    the middle (frames only while a popup is up, at the screen's pace).
+  - The battery card's fill glides to a new charge, and fills up from empty when it appears.
 - **Two more desktop widget looks**: `desk_usage_style = graph` draws the processor and memory as
   soft filled curves over the last readings (60 kept, a byte each), the newest at the right; and a
   **battery widget** (`desk_battery`): a big battery filling up to the charge, green while

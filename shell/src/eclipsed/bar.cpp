@@ -143,6 +143,15 @@ Bar::Bar(Client& c, Output* o, BarState& st) : m_client(c), m_output(o), m_state
             peek();
             return;
         }
+        if (m_press && !m_drag && !m_drag_widget.empty() && std::abs(x - m_press_x) > 8) { // a drag, not a click
+            m_drag = true;
+            if (m_state.tooltip) m_state.tooltip(m_output, 0, "");
+        }
+        if (m_drag) {
+            m_drag_x = x;
+            redraw();
+            return;
+        }
         const Piece* before = at(m_hover_x);
         m_hover_x           = x;
         const Piece* now    = at(x);
@@ -153,6 +162,8 @@ Bar::Bar(Client& c, Output* o, BarState& st) : m_client(c), m_output(o), m_state
     };
     m_surface->on_leave = [this] {
         m_inside = false;
+        if (m_drag) redraw(); // dragged off the bar: nothing moves
+        m_press = m_drag = false;
         if (m_state.tooltip) m_state.tooltip(m_output, 0, "");
         m_hover_x = -1;
         m_surface->request_redraw();
@@ -167,7 +178,24 @@ Bar::Bar(Client& c, Output* o, BarState& st) : m_client(c), m_output(o), m_state
     };
     m_surface->on_click  = [this](uint32_t b, double x, double) {
         if (m_state.tooltip) m_state.tooltip(m_output, 0, ""); // a click answers the question the tooltip was for
+        if (b == BTN_LEFT) { // on letting go: a click, or the end of a drag
+            const Piece* p = at(x);
+            m_press = true, m_drag = false, m_press_x = x;
+            m_drag_widget = p ? p->widget : "";
+            return;
+        }
         click(b, x);
+    };
+    m_surface->on_release = [this](uint32_t b, double, double) {
+        if (b != BTN_LEFT || !m_press) return;
+        m_press = false;
+        if (m_drag) {
+            m_drag = false;
+            drop();
+            redraw();
+        } else {
+            click(BTN_LEFT, m_press_x);
+        }
     };
     m_surface->on_scroll = [this](int dir, double x, double) { scroll(dir, x); };
 }
@@ -239,6 +267,10 @@ std::vector<Bar::Piece> Bar::build(const std::string& names) {
     std::istringstream in(names);
     std::string        name;
     while (in >> name) {
+        struct Tag { // whichever way this widget's turn ends, its pieces carry its name
+            std::vector<Piece>& v; size_t from; const std::string& n;
+            ~Tag() { for (size_t k = from; k < v.size(); k++) v[k].widget = n; }
+        } tag{out, out.size(), name};
         if (name == "claude") add(Hit::Claude, ICON_CLAUDE, theme::peach);
         else if (name == "logo") add(Hit::Logo, ICON_ARCH, theme::hex(0x1793d1));
         else if (name == "search") add(Hit::Search, ICON_SEARCH, theme::blue);
@@ -995,6 +1027,78 @@ void Bar::draw(cairo_t* cr, int w, int h) {
                 m_pieces.push_back(p);
             }
     if (cfg.bar_workspaces == "pills") pill_highlight(cr, cy);
+
+    if (m_drag) { // rearranging: where it would go
+        struct W { std::string name; double x0, x1; };
+        auto widgets = [&](const std::vector<Piece>& v) {
+            std::vector<W> out;
+            for (auto& p : v) {
+                if (p.w <= 0) continue;
+                if (!out.empty() && out.back().name == p.widget) out.back().x1 = p.x + p.w;
+                else out.push_back({p.widget, p.x, p.x + p.w});
+            }
+            return out;
+        };
+        const std::vector<W> sides[3] = {widgets(left), widgets(center), widgets(right)};
+        const char*          names[3] = {"left", "center", "right"};
+        const int            s = m_drag_x < w / 3.0 ? 0 : m_drag_x > 2 * w / 3.0 ? 2 : 1;
+        int    index = 0;
+        double mx    = s == 0 ? PAD : s == 1 ? w / 2.0 : w - PAD;
+        const W* last = nullptr;
+        m_drop_before.clear(), m_drop_after.clear();
+        for (auto& wd : sides[s]) {
+            if (wd.name == m_drag_widget) continue;
+            if ((wd.x0 + wd.x1) / 2 < m_drag_x) { index++; last = &wd; mx = wd.x1 + 6; m_drop_after = wd.name; }
+            else { if (!last) mx = wd.x0 - 6; else mx = (last->x1 + wd.x0) / 2; m_drop_before = wd.name; break; }
+        }
+        m_drop_side = names[s], m_drop_index = index;
+        for (auto& v : sides) // the widget being moved, dimmed where it is
+            for (auto& wd : v)
+                if (wd.name == m_drag_widget) draw::fill_rounded(cr, wd.x0 - 4, 2, wd.x1 - wd.x0 + 8, h - 4, (h - 4) / 2.0, theme::fade(theme::base, 0.65));
+        draw::fill_rounded(cr, mx - 1.5, 4, 3, h - 8, 1.5, theme::lavender);
+        int lw, lh;
+        draw::measure(m_drag_widget, {theme::font_bold}, lw, lh);
+        const double gx = std::clamp(m_drag_x - (lw + 20) / 2.0, 2.0, w - lw - 22.0);
+        draw::fill_rounded(cr, gx, cy - 11, lw + 20, 22, 11, theme::lavender);
+        draw::text_vcenter(cr, gx + 10, cy, m_drag_widget, {theme::font_bold, theme::crust});
+    }
+}
+
+// Put the dragged widget where the last frame showed: out of its side's list, into the other at
+// that place. A screen with its own list for a side has that list changed, else the shared one.
+void Bar::drop() {
+    if (m_drag_widget.empty() || m_drop_side.empty() || m_drop_index < 0) return;
+    auto& cfg = config();
+    const char* sides[3] = {"left", "center", "right"};
+    std::vector<std::string> lists[3];
+    for (int s = 0; s < 3; s++) {
+        std::istringstream in(cfg.bar_widgets(sides[s], m_output->name));
+        for (std::string n; in >> n;) lists[s].push_back(n);
+    }
+    int from = -1;
+    for (int s = 0; s < 3 && from < 0; s++)
+        if (auto it = std::find(lists[s].begin(), lists[s].end(), m_drag_widget); it != lists[s].end()) {
+            lists[s].erase(it);
+            from = s;
+        }
+    if (from < 0) return;
+    const int to = m_drop_side == "left" ? 0 : m_drop_side == "center" ? 1 : 2;
+    // next to the shown widget it was dropped by (counting only shown ones would put it out of
+    // place among widgets hidden just now: privacy, focus, Caps Lock...)
+    auto& dst = lists[to];
+    auto  at  = dst.end();
+    if (!m_drop_before.empty()) at = std::find(dst.begin(), dst.end(), m_drop_before);
+    else if (!m_drop_after.empty()) {
+        at = std::find(dst.begin(), dst.end(), m_drop_after);
+        if (at != dst.end()) ++at;
+    } else if (to == 0) at = dst.begin(); // an empty-looking left side: at its start
+    dst.insert(at, m_drag_widget);
+    for (int s : {from, to}) {
+        std::string joined;
+        for (auto& n : lists[s]) joined += (joined.empty() ? "" : " ") + n;
+        const bool own = cfg.bar_on.count(std::string(sides[s]) + "." + m_output->name);
+        config_set(std::string("bar_") + sides[s] + (own ? "." + m_output->name : ""), joined); // eclipsed sees the file change
+    }
 }
 
 // ------------------------------------------------------------------ input

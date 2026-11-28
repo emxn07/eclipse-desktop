@@ -190,6 +190,12 @@ and versions follow [semantic versioning](https://semver.org/). Every number und
   `settings-test.sh` (a big headless screen for the sidebar). Opens in 15.5 ms (median of 5,
   `bench/results/2026-11-28-eclipse-settings-window.json`); while open, its surface is larger than the old list's.
 
+- **Rearrange the bar with the pointer**: press on a widget and drag it along the bar (to any of
+  the three sides); it dims where it is, a label follows the pointer and a line shows where it
+  will go; letting go saves it (`bar_left` / `bar_center` / `bar_right`, or a screen's own list
+  if it has one), next to the shown widget it was dropped by, so widgets hidden just then (privacy,
+  focus...) keep their places. A click still opens the widget's panel, now on letting go.
+  Tested in `bar-test.sh`.
 - **The desktop's menu** (after Serpantinum's `popouts/DesktopMenu.qml`): right-click the
   wallpaper for a row of icons (a terminal, a screenshot of an area, night light, reload Eclipse)
   and Wallpaper, Desktop widgets, Theme and Settings (those two opening on their Settings page).

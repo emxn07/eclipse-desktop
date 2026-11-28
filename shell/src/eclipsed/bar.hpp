@@ -97,6 +97,7 @@ class Bar {
         double       level = -1;          // a pill filling up (the battery): 0..1
         theme::Color fill  = theme::surface1;
         std::vector<std::string> parts;   // the material clock: hour, minutes, am/pm, day, weekday, month
+        std::string  widget;              // which widget it belongs to (its name in bar_left / bar_center / bar_right)
         double       x = 0, w = 0;
     };
 
@@ -134,4 +135,13 @@ class Bar {
     cairo_surface_t*              m_art = nullptr;
     bool                          m_art_waiting = false;
     void                          load_art();
+    // Rearranging with the pointer: press on a widget and drag it along the bar; a line shows where
+    // it will go (any of the three sides), letting go puts it there (bar_left / _center / _right)
+    bool                          m_press = false, m_drag = false;
+    double                        m_press_x = 0, m_drag_x = 0;
+    std::string                   m_drag_widget;
+    std::string                   m_drop_side;  // where the last frame said it would go
+    int                           m_drop_index = -1;
+    std::string                   m_drop_before, m_drop_after; // the shown widgets it lands between (some may be hidden just now)
+    void                          drop();
 };

@@ -228,6 +228,19 @@ check "  away from it, it goes again" 'wait_for "[ \"\$(dock_h)\" = 2 ]"'
 kill $win 2>/dev/null; wait $win 2>/dev/null
 check "  the window gone, it is back" 'wait_for "[ \"\$(dock_h)\" = 76 ]"'
 
+# rearranging the bar with the pointer: the power button dragged from the right end to the left
+# end goes into bar_left, in front of the logo
+sed -i '/^bar_left\./d; /^bar_center\./d; /^bar_right\./d; /^bar\./d' "$conf" # (no screen's own lists from earlier)
+printf 'bar_left = logo\nbar_center =\nbar_right = power\nbar_style = floating\n' >> "$conf"; msg reload > /dev/null; sleep 0.8
+read -r bx by bw bh < <(hyprctl -i "$sig" -j layers | python3 -c '
+import json, sys
+for mon in json.load(sys.stdin).values():
+    for level in mon["levels"].values():
+        for l in level:
+            if l["namespace"] == "eclipse-bar": print(l["x"], l["y"], l["w"], l["h"])')
+pd drag $((bx + bw - 22)) $((by + bh / 2)) $((bx + 4)) $((by + bh / 2)); sleep 0.8
+check "a bar widget dragged to the other end goes there (left: $(val bar_left); right: $(val bar_right))" \
+      '[ "$(val bar_left)" = "power logo" ] && [ -z "$(val bar_right)" ]'
 check "bad arguments are refused" 'msg bar sideways 2>&1 | grep -q usage'
 check "eclipsed is still running" 'kill -0 $daemon 2>/dev/null && msg ping'
 

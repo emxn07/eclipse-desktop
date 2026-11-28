@@ -39,6 +39,8 @@ above compare the two shells as they are, not like for like.
   SUPER + SHIFT + B (`eclipse-msg bar toggle`) hides it and gives its space to windows.
   Each screen can have widgets of its own, or no bar.
 - **Settings window** (SUPER + K, after Serpantinum's): a sidebar of pages, each setting a card.
+- **Drag bar widgets** to rearrange them, across all three sides; **right-click the desktop** (or a
+  desktop widget, to remove it) for Serpantinum's desktop menu.
 - **Serpantinum's bar faces** (each a setting, Settings → Bar): workspaces as pills (the
   current one a wide pill that slides along, stretching on the way), the material clock (a
   big hour, the minutes lower beside it, the day and month), the media card (album art,

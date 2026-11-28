@@ -124,12 +124,19 @@ double        g_dash_k = 1.0;
 // Smaller on a small screen; on a very small one, no sidebar (the plain list)
 int g_set_w = 1000, g_set_h = 640;
 int set_side() { return g_set_w >= 640 ? 230 : 0; }
+// Wi-Fi and Bluetooth as Serpantinum's network popup (network/NetworkPopup.qml): the adapter a
+// core in the middle, the networks or devices cards round it. Only on a screen with room for it
+constexpr int NET_W = 760, NET_H = 540;
+bool          g_net_orbit = false;
+bool net_mode(Mode m) { return m == Mode::Wifi || m == Mode::Bluetooth; }
 int  panel_w(Mode m) {
     if (m == Mode::Settings) return g_set_w;
+    if (net_mode(m) && g_net_orbit) return NET_W;
     return m == Mode::Dashboard ? (int)std::round(DASH_W * g_dash_k) : carousel_mode(m) ? CAR_W : mode_info(m).width;
 }
 int list_max(Mode m) {
     if (m == Mode::Settings) return g_set_h - INPUT_H - 2 * PAD;
+    if (net_mode(m) && g_net_orbit) return NET_H - INPUT_H - 2 * PAD;
     if (m == Mode::Dashboard) return (int)std::round(DASH_H * g_dash_k) - 2 * PAD;
     return m == Mode::Control ? 17 * ROW_H : carousel_mode(m) ? CAR_H : MAX_LIST_H;
 }
@@ -215,6 +222,11 @@ class Thumbs {
     std::vector<std::string>                m_todo;
 };
 
+// a place on the panel that answers a click (the dashboard's arrows, the Settings sidebar, the network popup)
+struct DashHit {
+    double x = 0, y = 0, w = 0, h = 0;
+    bool   in(double px, double py) const { return px >= x && px < x + w && py >= y && py < y + h; }
+};
 struct Layout {
     double x = 0, y = 0, w = 0, h = 0; // the panel, in surface coordinates
     double top_h = 0;                  // input line or title
@@ -419,6 +431,10 @@ int main(int argc, char** argv) {
     };
     backdrop.on_resize = [&](int w, int h) {
         screen_w = w, screen_h = h + bcfg.margin_top + bcfg.margin_bottom;
+        if (const bool orbit = screen_w >= 820 && screen_h >= 660; orbit != g_net_orbit) { // room for the network popup?
+            g_net_orbit = orbit;
+            if (net_mode(p.mode)) surf.set_size(panel_w(p.mode) + 2 * EDGE, surf_h(p.mode));
+        }
         { // Settings: as big as the screen allows
             const int sw2 = std::clamp(screen_w - 24, 360, 1000), sh2 = std::clamp(screen_h - BAR_BOTTOM - 40, 300, 640);
             if (sw2 != g_set_w || sh2 != g_set_h) {
@@ -542,7 +558,7 @@ int main(int argc, char** argv) {
     auto list_height = [&] {
         if (p.mode == Mode::Calendar) return 30.0 + 6 * CAL_CELL_H + 34 + (cal_events.empty() ? 0 : 10 + 26.0 * cal_events.size());
         if (carousel_mode(p.mode)) return (double)CAR_H;
-        if (p.mode == Mode::Dashboard || p.mode == Mode::Settings) return (double)list_max(p.mode);
+        if (p.mode == Mode::Dashboard || p.mode == Mode::Settings || (net_mode(p.mode) && g_net_orbit)) return (double)list_max(p.mode);
         if (!rows.empty() && !rows[0].picture.empty())
             return (double)std::min(G_ROWS, ((int)rows.size() + G_COLS - 1) / G_COLS) * G_CELL_H;
         if (rows.empty()) return (double)ROW_H;
@@ -591,7 +607,14 @@ int main(int argc, char** argv) {
         x    = L.x + 8 + col * (w + TILE_GAP);
     };
     // which row is at surface (x, y) (or -1)
+    auto orbit_on = [&] { return net_mode(p.mode) && g_net_orbit && !p.ask.active(); };
+    std::vector<std::pair<DashHit, int>> net_hits; // the orbit: what is where (row index; -1 / -2: the Wi-Fi / Bluetooth tab)
     auto row_at = [&](double x, double y) {
+        if (orbit_on()) {
+            for (auto it = net_hits.rbegin(); it != net_hits.rend(); ++it) // the top-most first
+                if (it->second >= 0 && it->first.in(x, y)) return it->second;
+            return -1;
+        }
         double ry = L.list_y;
         if (x < L.x) return -1; // (the Settings sidebar)
         for (int i = scroll; i < (int)rows.size(); i++) {
@@ -957,7 +980,6 @@ int main(int argc, char** argv) {
     // Left / Right step the month and the weather's day together, as in Serpantinum. Its ambient
     // glows and giant weather glyph (1-1.5 % opacity) and its endless sway are left out: they
     // would draw frames all the time the dashboard is open, for next to nothing to see.
-    struct DashHit { double x = 0, y = 0, w = 0, h = 0; bool in(double px, double py) const { return px >= x && px < x + w && py >= y && py < y + h; } };
     DashHit         dash_cal_prev, dash_cal_next, dash_wx_prev, dash_wx_next;
     weather::Report dash_wx;
     double          dash_wx_read = -1e9, dash_t0 = -1;
@@ -1247,6 +1269,148 @@ int main(int argc, char** argv) {
         cairo_restore(cr);
     };
 
+    // ---------------------------------------------------------------- the network popup
+    // Translated from Serpantinum's network/NetworkPopup.qml and NetworkCardLayer.qml (AGPL-3.0-or-
+    // later, Copyright (C) 2026 Illia Miroshnichenko): tabs at the top; the adapter as a round
+    // core (a click switches it on or off); the networks or devices as 150 x 52 pill cards on
+    // two rings round it (260 x 160, the second 32 further out), the connected one filled with
+    // the accent; the panel's other rows as pills along the foot. The cards fly out from the
+    // core when it opens. Serpantinum keeps them circling for as long as it is open: here they
+    // stay put, so nothing is drawn while nothing changes.
+    double net_t0 = -1;
+    Mode   net_t0_mode = Mode::Apps;
+    auto draw_orbit = [&](cairo_t* cr) {
+        net_hits.clear();
+        const double now_s = mono_s();
+        if (net_t0 < 0 || net_t0_mode != p.mode) net_t0 = now_s, net_t0_mode = p.mode;
+        const double T = now_s - net_t0;
+        auto px_text = [](double px, theme::Color c, bool bold = true, int w = -1) {
+            draw::TextOpts o{bold ? theme::font_bold : theme::font, c, w};
+            o.px = px;
+            return o;
+        };
+        auto centred = [&](double x, double y, const std::string& s, const draw::TextOpts& o) {
+            int w, h;
+            draw::measure(s.empty() ? " " : s, o, w, h);
+            draw::text_vcenter(cr, x - w / 2.0, y, s, o);
+        };
+        const bool         wifi = p.mode == Mode::Wifi;
+        const theme::Color acc  = theme::lavender;
+        // what goes where
+        int toggle_row = -1;
+        std::vector<int> cards, others;
+        std::string caption;
+        for (int i = 0; i < (int)rows.size(); i++) {
+            const Item& it = rows[i];
+            if (it.kind == Kind::Toggle && toggle_row < 0) toggle_row = i;
+            else if (it.card) cards.push_back(i);
+            else if (it.kind == Kind::Header) { if (caption.empty()) caption = it.title; }
+            else others.push_back(i);
+        }
+        const bool   power = toggle_row >= 0 && rows[toggle_row].on;
+        const double foot  = others.empty() ? 0 : 50;
+        const double cx = L.x + L.w / 2, cy = L.y + 60 + (L.h - 60 - foot) / 2;
+        // rings behind it all (Serpantinum's: 220, 350 and 480 across)
+        for (int r = 0; r < 3; r++) {
+            cairo_new_path(cr);
+            cairo_arc(cr, cx, cy, (220 + 130 * r) / 2.0, 0, 2 * M_PI);
+            draw::color(cr, theme::fade(theme::surface1, power ? 0.35 - 0.08 * r : 0.18));
+            cairo_set_line_width(cr, 1);
+            cairo_stroke(cr);
+        }
+        // the cards, flying out from the core
+        const size_t n = std::min<size_t>(cards.size(), 16);
+        for (size_t k = 0; k < n; k++) {
+            const int    i   = cards[k];
+            const Item&  it  = rows[i];
+            const double e   = std::clamp((T - 0.04 * k) / 0.5, 0.0, 1.0);
+            const double c3 = 2.0, y3 = e - 1, out = 1 + c3 * y3 * y3 * y3 + 1.0 * y3 * y3; // out-back
+            const int    ring = (int)(k % 2);
+            const double ang = -M_PI / 2 + (double)k / n * 2 * M_PI;
+            const double x = cx + std::cos(ang) * (260 + 32 * ring) * out, y = cy + std::sin(ang) * (160 + 32 * ring) * out;
+            const double w = 150, h = 52, x0 = x - w / 2, y0 = y - h / 2;
+            const bool   sel = i == selected;
+            net_hits.push_back({DashHit{x0, y0, w, h}, i});
+            if (e <= 0) continue; // not out yet (the first frame: just the core, quick)
+            cairo_push_group(cr);
+            draw::fill_rounded(cr, x0, y0, w, h, h / 2, it.current ? acc : sel ? theme::surface1 : theme::surface0);
+            if (sel) {
+                draw::rounded_rect(cr, x0 + 0.75, y0 + 0.75, w - 1.5, h - 1.5, h / 2);
+                draw::color(cr, it.current ? theme::text : acc);
+                cairo_set_line_width(cr, 1.5);
+                cairo_stroke(cr);
+            }
+            const theme::Color fg = it.current ? theme::crust : theme::text;
+            draw::text_vcenter(cr, x0 + 18, y, it.icon ? it.icon : icon::app, {theme::font_big, it.current ? theme::crust : it.icon_color});
+            draw::text_vcenter(cr, x0 + 44, y - (it.subtitle.empty() ? 0 : 7), it.title, px_text(12, fg, true, (int)w - 58));
+            if (!it.subtitle.empty()) draw::text_vcenter(cr, x0 + 44, y + 9, it.subtitle, px_text(10, it.current ? theme::fade(theme::crust, 0.75) : theme::overlay0, false, (int)w - 58));
+            cairo_pop_group_to_source(cr);
+            cairo_paint_with_alpha(cr, std::min(1.0, e * 1.6));
+        }
+        // the core
+        {
+            const double r = 58, e = std::clamp(T / 0.35, 0.0, 1.0), rr = r * (0.85 + 0.15 * e);
+            cairo_new_path(cr);
+            cairo_arc(cr, cx, cy, rr, 0, 2 * M_PI);
+            draw::color(cr, power ? theme::fade(acc, 0.18) : theme::fade(theme::surface0, 0.9));
+            cairo_fill_preserve(cr);
+            draw::color(cr, power ? acc : theme::surface1);
+            cairo_set_line_width(cr, toggle_row == selected ? 3 : 2);
+            cairo_stroke(cr);
+            std::string state = power ? "On" : "Off";
+            for (int i : cards)
+                if (rows[i].current) { state = rows[i].title; break; }
+            if (toggle_row < 0 && !rows.empty()) state = rows[0].title; // (no adapter: what the panel says)
+            const draw::TextOpts big{theme::font_big, power ? acc : theme::overlay0, -1, 1, false, 30};
+            centred(cx, cy - 12, wifi ? icon::wifi[power ? 3 : 0] : icon::bt, big);
+            centred(cx, cy + 22, state, {theme::font_bold, power ? theme::text : theme::subtext, (int)(2 * r - 20)});
+            if (toggle_row >= 0) net_hits.push_back({DashHit{cx - r, cy - r, 2 * r, 2 * r}, toggle_row});
+            if (n == 0 && !caption.empty() && power) centred(cx, cy + r + 30, caption, px_text(12, theme::overlay0, false));
+            if (cards.size() > n) centred(cx, cy + r + 30, "+" + std::to_string(cards.size() - n) + " more", px_text(12, theme::overlay0, false));
+        }
+        // the panel's other rows, as pills along the foot
+        if (!others.empty()) {
+            std::vector<double> ws;
+            double total = 0;
+            for (int i : others) {
+                int tw, th;
+                draw::measure(rows[i].title, {theme::font}, tw, th);
+                ws.push_back(std::min(260, tw) + 44);
+                total += ws.back() + 8;
+            }
+            double x = cx - (total - 8) / 2;
+            const double y = L.y + L.h - 14 - 32;
+            for (size_t k = 0; k < others.size(); k++) {
+                const int  i = others[k];
+                const bool sel = i == selected && rows[i].selectable();
+                draw::fill_rounded(cr, x, y, ws[k], 32, 16, sel ? theme::surface1 : theme::fade(theme::surface0, 0.7));
+                if (rows[i].icon) draw::text_vcenter(cr, x + 14, y + 16, rows[i].icon, {theme::font, rows[i].icon_color});
+                draw::text_vcenter(cr, x + 34, y + 16, rows[i].title, {theme::font, rows[i].selectable() ? theme::text : theme::subtext, (int)ws[k] - 44});
+                if (rows[i].selectable()) net_hits.push_back({DashHit{x, y, ws[k], 32}, i});
+                x += ws[k] + 8;
+            }
+        }
+        // the tabs, on top of the rings
+        {
+            const double tw = 128, th = 32, ty = L.y + 14, tx0 = L.x + L.w / 2 - tw - 4;
+            const char*  names[2] = {"Wi-Fi", "Bluetooth"};
+            const char*  glyph[2] = {icon::wifi[3], icon::bt};
+            for (int k = 0; k < 2; k++) {
+                const double x = tx0 + k * (tw + 8);
+                const bool   on = (k == 0) == wifi;
+                draw::fill_rounded(cr, x, ty, tw, th, th / 2, on ? acc : theme::fade(theme::surface0, 0.7));
+                int gw, gh, nw, nh;
+                draw::measure(glyph[k], {theme::font_big}, gw, gh);
+                draw::measure(names[k], {theme::font_bold}, nw, nh);
+                const double cx0 = x + (tw - gw - 8 - nw) / 2;
+                draw::text_vcenter(cr, cx0, ty + th / 2, glyph[k], {theme::font_big, on ? theme::crust : theme::subtext});
+                draw::text_vcenter(cr, cx0 + gw + 8, ty + th / 2, names[k], {theme::font_bold, on ? theme::crust : theme::text});
+                net_hits.push_back({DashHit{x, ty, tw, th}, -1 - k});
+            }
+        }
+        if (T < 0.5 + 0.04 * 16) surf.another_frame();
+    };
+
     // ---------------------------------------------------------------- the Settings sidebar
     // After Serpantinum's settings window (guide/GuideSidebar.qml): the title, then a line per
     // page, the one shown filled with the accent. Clicking one goes there.
@@ -1339,6 +1503,7 @@ int main(int argc, char** argv) {
 
         if (p.mode == Mode::Dashboard) { draw_dashboard(cr); if (first) mark("first draw done"); first = false; return; }
         if (p.mode == Mode::Settings && set_side() > 0) draw_sidebar(cr);
+        if (orbit_on()) { draw_orbit(cr); if (first) mark("first draw done"); first = false; return; }
         // top line: search box, or the panel's title
         const auto& info = mode_info(p.mode);
         const double icy = L.y + L.top_h / 2.0 + 2;
@@ -1852,6 +2017,13 @@ int main(int argc, char** argv) {
         }
     };
     surf.on_click = [&](uint32_t button, double x, double y) {
+        if (orbit_on() && button == BTN_LEFT)
+            for (auto& [hit, k] : net_hits)
+                if (k < 0 && hit.in(x, y)) { // a tab: the other panel
+                    const Mode to = k == -1 ? Mode::Wifi : Mode::Bluetooth;
+                    if (to != p.mode) { p.switch_to(to); after_change(); full_redraw(); }
+                    return;
+                }
         if (p.mode == Mode::Settings && x >= Win.x && x < L.x && y >= Win.y && y < Win.y + Win.h) { // the sidebar: go to that page
             for (auto& [hit, k] : side_hits)
                 if (hit.in(x, y)) {

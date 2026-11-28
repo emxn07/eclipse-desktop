@@ -61,6 +61,7 @@ struct Item {
     std::string           note;            // Cover rows: a third, smaller line
     bool faded = false;                   // Info: drawn dim (a menu entry that is switched off)
     bool page  = false;                   // Header: starts a page of Settings (its sidebar entry, with `icon`)
+    bool card  = false;                   // a network or device: a card round the Wi-Fi / Bluetooth popup's core (current: connected)
     std::vector<float> graph;             // Graph: the last readings, oldest first, 0..1
     int  tile_cols = 3;                   // Tile: how many to a line (a change of count starts a new set of tiles)
     int  meter     = -1;                  // Tile: 0-100 draws a level bar along its foot (CPU, memory...)

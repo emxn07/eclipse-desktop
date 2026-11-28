@@ -200,6 +200,17 @@ and versions follow [semantic versioning](https://semver.org/). Every number und
   12 px); buttons as pills under the text. An urgent one gets a red edge and a red tint (no
   pulsing: it would draw frames all the while it is up). Tested in `notify-test.sh`.
 
+- **Wi-Fi and Bluetooth as Serpantinum's network popup** (`network/NetworkPopup.qml`,
+  `NetworkCardLayer.qml`), on screens with room for it (760 x 540; otherwise the list as
+  before): Wi-Fi / Bluetooth tabs at the top; the adapter a round core in the middle (its
+  state, or the network it is on; a click switches it on or off); each network or device a
+  150 x 52 pill card on two rings round it, the connected one filled with the accent; the
+  panel's other rows (network settings, look for new devices, pair with a code) as pills along
+  the foot. The cards fly out from the core when it opens (half a second), then stay put:
+  Serpantinum's keep circling, which would mean frames all the while. Typing a password goes
+  back to the list for that. Everything a row did, it still does. Opens in 23.3 ms (median of
+  5, `bench/results/2026-11-28-eclipse-wifi-orbit.json`; most of it is asking NetworkManager).
+
 - **The dashboard** (`dashboard = on`; Settings → Clock: the clock opens it, right-click still
   the calendar with its events), translated from Serpantinum's `calendar/CalendarPopup.qml`
   (AGPL-3.0-or-later, Copyright (C) 2026 Illia Miroshnichenko): its sizes (1360 x 510, smaller

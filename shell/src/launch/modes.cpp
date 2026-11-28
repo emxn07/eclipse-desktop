@@ -679,10 +679,13 @@ std::vector<Item> wifi_items(Panel& p) {
     if (nets.empty()) p.recheck_ms = 700; // just switched on, or still scanning: look again shortly
     items.push_back(header(nets.empty() ? "Looking for networks…" : "Networks"));
     for (auto& n : nets) {
+        const size_t      before = items.size();
+        struct Mark { std::vector<Item>& v; size_t at; ~Mark() { if (v.size() > at) v[at].card = true; } } mark{items, before}; // (whichever kind of row it gets)
         const std::string sig = std::to_string(n.signal) + "%";
         const char*       ic  = icon::wifi[std::clamp(n.signal / 25, 0, 3)];
         if (n.in_use) {
             items.push_back(action(n.ssid, "connected · " + sig, ic, theme::green, [] { return true; }));
+            items.back().current = true;
         } else if (n.saved || !n.secured) {
             items.push_back(action(n.ssid, (n.saved ? "saved · " : "open · ") + sig, ic, theme::teal, [&p, n] {
                 wifi_connect(p, n, "");
@@ -748,6 +751,8 @@ std::vector<Item> bluetooth_items(Panel& p) {
                                            p.status.bluetooth_connect(d.path, !d.connected);
                                        return false;
                                    }));
+            items.back().card    = true;
+            items.back().current = d.connected;
         }
     }
     if (bt.powered && !p.bt_search) {
@@ -773,6 +778,7 @@ std::vector<Item> bluetooth_items(Panel& p) {
                     p.status.bluetooth_pair(d.path, [](const std::string&) {});
                 return false;
             }));
+            items.back().card = true;
         }
         p.recheck_ms = 1500; // new devices keep turning up
     }

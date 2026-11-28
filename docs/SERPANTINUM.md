@@ -50,7 +50,7 @@ for detail on a piece before building it.
 | Lyrics (synced) | ⬜ | `singletons/audio/Lyrics.qml` |
 | Equalizer | ❓ | needs its own audio daemon (serpantinum-audio): skip unless asked |
 | Dashboard (`calendar/CalendarPopup.qml`: month, clock in an orbit of hourly weather, weather tiles) | ✅ | `dashboard = on`; no ambient glows or sway (constant frames) |
-| Network popup (cards) | 🟡 | Wi-Fi and Bluetooth panels, list style |
+| Network popup (cards) | ✅ | the orbit: core, cards on two rings, tabs (2026-11-28); no wired tab, no continuous circling |
 | Volume popup | 🟡 | sound panel |
 | Notification centre and popups (typed: battery, weather...) | 🟡 | popups restyled (2026-11-28); the history panel and typed cards not yet |
 | OSD | ✅ | different look |
@@ -95,6 +95,6 @@ for detail on a piece before building it.
    the focus widget.
 2. ✅ The dashboard (2026-11-28).
 3. 🟡 The settings window (2026-11-28: sidebar and cards; search still to come).
-4. Notifications and the network popup in its card style.
+4. ✅ Notifications (popups) and the network popup (2026-11-28).
 5. Desktop widgets: more faces, then a picker with drag and snap.
 6. Lock dashboard; lyrics; the desktop menu; the rest.

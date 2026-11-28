@@ -6,7 +6,7 @@
 # end; open files must come back, and memory must not keep growing.
 #
 #   soak-test.sh <build> [ROUNDS]        (default 300; about two seconds a round)
-#   SOAK_ONLY=notify|panel|osd|theme|reload|bar soak-test.sh ...   one kind of event alone
+#   SOAK_ONLY=notify|panel|osd|theme|reload|bar soak-test.sh ...   one kind of event alone; notify+theme: those together
 set -u
 build="$(cd "${1:?usage: soak-test.sh <build> [ROUNDS]}" && pwd)"
 rounds="${2:-300}"
@@ -65,7 +65,9 @@ only="${SOAK_ONLY:-}" # notify, panel, osd, theme, reload or bar: just that, to 
 day() { # one round of a day's events
     local i=$1
     if [ -n "$only" ]; then
-        case "$only" in
+      local kind
+      for kind in ${only//+/ }; do # several kinds: notify+theme
+        case "$kind" in
             notify) notify-send -a soak "Message $i" "round $i"; notify-send -a soak -i dialog-information "Icon" "round $i"
                     [ $((i % 25)) = 0 ] && msg notifications dismiss >/dev/null ;;
             panel)  msg launch ${panels[$((i % ${#panels[@]}))]} >/dev/null; sleep 0.5; close_panel ;;
@@ -74,6 +76,7 @@ day() { # one round of a day's events
             reload) msg reload >/dev/null ;;
             bar)    msg bar hide >/dev/null; msg bar show >/dev/null ;;
         esac
+      done
         sleep 0.3
         return
     fi

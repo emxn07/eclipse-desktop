@@ -6,6 +6,14 @@ and versions follow [semantic versioning](https://semver.org/). Every number und
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-11-28
+
+Serpantinum's look, in Eclipse's code: its bar faces (pill workspaces, the material clock, the
+media card, tinted pills, the focus timer), its dashboard, settings window (sidebar, cards,
+search), notification cards, network popup, desktop menu and widgets (weather, a digital clock,
+snapping), and its lock screen dashboard; widgets dragged along the bar; a test that checks what
+panels draw; smaller programs (eclipsed 11.4 -> 10.3 MB idle). Licence: AGPL-3.0-or-later.
+
 ### Added
 
 - Settings (SUPER + K) now covers what could only be set in `eclipse.conf` before:

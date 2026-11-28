@@ -538,11 +538,12 @@ notification history as cards). The rest, in rough order of value:
 2. **Eye candy.** Done after 0.2.0: blur behind every see-through surface, panels growing
    into place, notifications sliding in, popups popping in (all Hyprland layer rules), panel
    shadows, a wallpaper crossfade. Left: the bar sliding out when auto-hidden, wallpaper
-   transitions other than a fade.
-3. **Launcher and desktop.** Pinned favourites, hot corners, grouped notifications. (The
+   transitions other than a fade (done: circle, wipe, blinds, pixels, slide).
+3. **Launcher and desktop.** Pinned favourites. (Hot corners and edges, and grouped
+   notifications, are done.) (The
    control centre's home page is done.)
 4. **Bar, the rest.** ~~Bar height, auto-hide, islands, dropping widgets that don't fit~~
-   (done after 0.2.0); left/right bars.
+   (done after 0.2.0); ~~left/right bars~~ (done: `bar_position = left` / `right`).
 5. **Network, the rest.** Enterprise Wi-Fi and Bluetooth pairing codes without blueman
    and nmtui.
 6. ~~**Wallpaper.** Fill modes other than "cover".~~ Done after 0.2.0 (fit, centre, tile).

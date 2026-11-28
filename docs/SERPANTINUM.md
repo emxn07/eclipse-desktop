@@ -24,7 +24,7 @@ for detail on a piece before building it.
 
 | Serpantinum | Eclipse | Notes |
 | --- | --- | --- |
-| Top bar, full width or islands | 🟡 | `bar_style` floating / full / islands; top or bottom |
+| Top bar, full width or islands | ✅ | `bar_style` floating / full / islands; top, bottom, or a side bar |
 | Side bar (a vertical bar) | ✅ | `SideBar.qml`; `bar_position = left` / `right` (2026-11-28) |
 | Workspaces: pills (dots, the active one stretched) | ✅ | `bar_workspaces = pills`; the slide with its stretch (PillsFace.qml's timings) |
 | Workspaces: numbers, pacman (morph and trace: README only, not in its code) | ✅ | numbers with a sliding highlight, pacman (2026-11-28) |
@@ -59,7 +59,7 @@ for detail on a piece before building it.
 | Launcher, emoji | ✅ | different look |
 | Screenshot overlay, colour picker overlay | 🟡 | grim / slurp / swappy, hyprpicker |
 | Polkit agent of its own | ⬜ | polkit-gnome |
-| Desktop menu (right-click on the desktop) | ⬜ | `popouts/DesktopMenu.qml` |
+| Desktop menu (right-click on the desktop) | ✅ | `--desktop-menu` (2026-11-28): right-click the wallpaper or a widget (Remove, Widget settings) |
 
 ## Desktop
 
@@ -94,7 +94,7 @@ for detail on a piece before building it.
 1. ✅ The bar (2026-11-28): pills workspaces, the material clock, the media card, filled pills,
    the focus widget.
 2. ✅ The dashboard (2026-11-28).
-3. 🟡 The settings window (2026-11-28: sidebar and cards; search still to come).
+3. 🟡 The settings window (2026-11-28: sidebar, cards and search; no collapsible groups).
 4. ✅ Notifications (popups) and the network popup (2026-11-28).
 5. Desktop widgets: more faces, then a picker with drag and snap.
 6. Lock dashboard; lyrics; the desktop menu; the rest.

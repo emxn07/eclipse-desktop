@@ -68,6 +68,8 @@ class Bar {
     void    tuck();
     void    redraw() { m_full = true; m_surface->request_redraw(); }
     void    redraw_visualizer(); // a new frame: repaint just that widget, if it is on this bar
+    void    replay_intro() { m_born = mono_now(); redraw(); } // the widgets rise in again (after unlocking)
+    static double mono_now();
 
   private:
     enum class Hit {

@@ -8,6 +8,11 @@ and versions follow [semantic versioning](https://semver.org/). Every number und
 
 ### Added
 
+- **Unlocking has a transition too**: when the password is right, the lock screen dissolves into
+  the desktop's own wallpaper over 0.55 s, opening out a little, and then unlocks; the bar's
+  widgets then rise in as at login (`eclipse-msg unlocked`; not with `login_animation = off`). The
+  unlock keeps its time whether frames come or not. Tested in `lock-test.sh`, which caught two
+  hangs on the way (the password checker heard twice; a roundtrip inside a read).
 - **A login animation** (`login_animation = on`): the wallpaper rises out of black, settling from a
   little closer (1.08x) into place over 1.4 s, while the bar's widgets rise in one after another
   and the desktop's cards and clock fade in (a new Hyprland rule; the weather, battery and analog

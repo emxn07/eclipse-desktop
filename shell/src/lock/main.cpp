@@ -341,6 +341,7 @@ int main(int argc, char** argv) {
     struct Screen {
         std::unique_ptr<LayerSurface> surface;
         cairo_surface_t*              back = nullptr; // blurred wallpaper, small
+        cairo_surface_t*              sharp = nullptr; // leaving: the wallpaper as the desktop shows it
         theme::Color                  ink  = theme::text;
         int                           w = 0, h = 0;   // last drawn size, for clicks
         bool                          full = true;    // next frame repaints everything
@@ -372,7 +373,13 @@ int main(int argc, char** argv) {
     std::function<void(cairo_t*, int, double, double)>              draw_field;     // the password box and the lines under it
     std::function<void(cairo_t*, int, int)>                          draw_buttons;   // shut down, restart
     std::function<void(Screen&, cairo_t*, int, int, double, double)> draw_dashboard; // lock_dashboard
-    auto draw = [&](Screen& s, cairo_t* cr, int w, int h) {
+    // Leaving (the password was right): over LEAVE seconds the lock screen dissolves into the
+    // desktop's own wallpaper, opening out a little, and then the session unlocks. The unlock
+    // happens at that time whether frames came or not (the main loop keeps the deadline).
+    constexpr double LEAVE      = 0.55;
+    double           leaving_at = -1;
+    auto             leave_t    = [&] { return leaving_at < 0 ? 0.0 : std::clamp((boot_seconds() - leaving_at) / LEAVE, 0.0, 1.0); };
+    auto draw_lock = [&](Screen& s, cairo_t* cr, int w, int h) {
         s.w = w, s.h = h;
         if (!s.back && w > 0 && h > 0) {
             s.back = backdrop(w, h, s.surface->output() ? s.surface->output()->name : "");
@@ -744,6 +751,39 @@ int main(int argc, char** argv) {
         cairo_paint_with_alpha(cr, std::clamp(mid, 0.0, 1.0));
         cairo_restore(cr);
     };
+    auto draw = [&](Screen& s, cairo_t* cr, int w, int h) {
+        if (leaving_at < 0 || !s.sharp) return draw_lock(s, cr, w, h);
+        const double t = leave_t(), e = 1 - std::pow(1 - t, 3); // eased out
+        cairo_set_source_surface(cr, s.sharp, 0, 0); // the desktop's picture underneath
+        cairo_paint(cr);
+        cairo_push_group(cr);
+        draw_lock(s, cr, w, h);
+        cairo_pattern_t* lockp = cairo_pop_group(cr);
+        cairo_save(cr);
+        const double k = 1 + 0.05 * e; // opening out, from the middle
+        cairo_translate(cr, w / 2.0, h / 2.0);
+        cairo_scale(cr, k, k);
+        cairo_translate(cr, -w / 2.0, -h / 2.0);
+        cairo_set_source(cr, lockp);
+        cairo_paint_with_alpha(cr, 1 - e);
+        cairo_restore(cr);
+        cairo_pattern_destroy(lockp);
+        if (t < 1) s.surface->another_frame();
+    };
+    // the wallpaper at the screen's size, filled as eclipsed fills it, for the dissolve
+    auto sharp_wallpaper = [&](Screen& s) {
+        const auto wp = config().wallpaper_for(s.surface->output() ? s.surface->output()->name : "");
+        if (s.w <= 0 || s.h <= 0 || wp.empty() || wp == "none") return;
+        const image::Fill fill = image::fill_mode(config().wallpaper_fill);
+        const bool        own  = fill == image::Fill::center || fill == image::Fill::tile;
+        cairo_surface_t*  img  = image::load(expand_home(wp), own ? 0 : s.w, own ? 0 : s.h);
+        if (!img) return;
+        s.sharp     = cairo_image_surface_create(CAIRO_FORMAT_RGB24, s.w, s.h);
+        cairo_t* cr = cairo_create(s.sharp);
+        image::paint_fill(cr, img, s.w, s.h, fill, 1.0, theme::crust);
+        cairo_destroy(cr);
+        cairo_surface_destroy(img);
+    };
 
     // The only two ways out: PAM accepted the password, or the grace period after an
     // automatic lock. Tell the compositor, and wait until it has heard.
@@ -771,7 +811,7 @@ int main(int argc, char** argv) {
         };
         // Typing only changes the password box and the line under it: repaint just that.
         s.surface->damage_hint = [&, o](int w, int h, double& x, double& y, double& dw, double& dh) {
-            if (screens[o].full || screens[o].moving) return false;
+            if (screens[o].full || screens[o].moving || leaving_at >= 0) return false; // (the dissolve: everything)
             const double fy = screens[o].fy; // (where this frame put it: the dashboard moves it)
             (void)h;
             x  = std::max(0.0, (w - 760.0) / 2);
@@ -781,6 +821,7 @@ int main(int argc, char** argv) {
             return true;
         };
         s.surface->on_click = [&, o](uint32_t, double x, double y) {
+            if (leaving_at >= 0) return; // on the way out
             if (in_grace()) { unlock(); return; }
             Screen& sc = screens[o];
             double  ex, ey;
@@ -817,6 +858,7 @@ int main(int argc, char** argv) {
             if (in_grace()) unlock();
         };
         s.surface->on_key = [&](xkb_keysym_t sym, const std::string& utf8, bool ctrl) {
+            if (leaving_at >= 0) return; // on the way out
             if (in_grace()) { unlock(); return; } // just locked when idle: you're still here
             if (auth.busy()) return; // one attempt at a time
             const bool had_note = failed || !message.empty();
@@ -870,6 +912,15 @@ int main(int argc, char** argv) {
     // ---------------------------------------------------------------- run
     int exit_status = 0;
     for (;;) {
+        // the dissolve is over (or no frames came): in you go. Before before_poll(), which
+        // readies the connection for reading: unlock()'s roundtrip would wait on that forever
+        if (leaving_at >= 0 && boot_seconds() - leaving_at >= LEAVE) {
+            unlock();
+#ifndef ECLIPSE_LOCK_TEST_PAM_DIR
+            util::spawn("eclipse-msg unlocked"); // the bar's widgets rise in, as at login (not from the tests' builds)
+#endif
+            break;
+        }
         client.before_poll(); // announces outputs (creating their lock surfaces) and draws
         if (lock.finished) {
             // The compositor ended the lock without our asking: it was refused (something
@@ -887,13 +938,17 @@ int main(int argc, char** argv) {
             dash_open = false, dash_at = boot_seconds();
             redraw(true);
         }
-        pollfd fds[6] = {{client.fd(), POLLIN, 0}, {client.repeat_fd(), POLLIN, 0}, {clock_fd, POLLIN, 0}, {auth.fd(), POLLIN, 0},
+        pollfd fds[6] = {{client.fd(), POLLIN, 0}, {client.repeat_fd(), POLLIN, 0}, {clock_fd, POLLIN, 0}, {leaving_at < 0 ? auth.fd() : -1, POLLIN, 0},
                          {status.user_fd(), status.user_events(), 0}, {status.system_fd(), status.system_events(), 0}};
         // An armed session button disarms itself after 4 s
         int wait_ms = armed.empty() ? -1 : std::max(0, (int)((armed_at + 4 - boot_seconds()) * 1000));
         if (dash_open) { // wake up to close it
             const int close_ms = std::max(0, (int)((last_key + 30.5 - boot_seconds()) * 1000));
             wait_ms = wait_ms < 0 ? close_ms : std::min(wait_ms, close_ms);
+        }
+        if (leaving_at >= 0) { // keep the unlock's time
+            const int left = std::max(0, (int)std::ceil((leaving_at + LEAVE - boot_seconds()) * 1000));
+            wait_ms        = wait_ms < 0 ? left : std::min(wait_ms, left);
         }
         if (poll(fds, 6, wait_ms) < 0 && errno != EINTR) { exit_status = 1; break; }
         if (!armed.empty() && boot_seconds() - armed_at >= 4) { armed.clear(); redraw(true); }
@@ -912,15 +967,17 @@ int main(int argc, char** argv) {
             redraw(true);
         }
 
-        if (fds[3].revents & POLLIN) {
+        if ((fds[3].revents & POLLIN) && leaving_at < 0) { // (once the password was right, nothing more to hear)
             std::string  said;
             Auth::Result r = auth.take(said);
             if (r == Auth::Result::Ok) {
-                unlock();
 #ifndef ECLIPSE_LOCK_TEST_PAM_DIR
                 mark_lock_verified(); // a real password got us back in: automatic locking is safe from now on
 #endif
-                break;
+                for (auto& [o, s] : screens) sharp_wallpaper(s); // (a decode each: well inside the dissolve's time)
+                leaving_at = boot_seconds();
+                redraw(true);
+                continue;
             }
             if (r != Auth::Result::Pending) {
                 failed  = true;
@@ -930,8 +987,10 @@ int main(int argc, char** argv) {
         }
     }
 
-    for (auto& [o, s] : screens)
+    for (auto& [o, s] : screens) {
         if (s.back) cairo_surface_destroy(s.back);
+        if (s.sharp) cairo_surface_destroy(s.sharp);
+    }
     screens.clear();
     if (face) cairo_surface_destroy(face);
     if (facts.art) cairo_surface_destroy(facts.art);

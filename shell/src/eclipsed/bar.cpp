@@ -114,6 +114,8 @@ std::string battery_icon(const SysInfo::Battery& b) {
 
 } // namespace
 
+double Bar::mono_now() { return mono(); }
+
 Bar::Bar(Client& c, Output* o, BarState& st) : m_client(c), m_output(o), m_state(st) {
     m_born = mono();
     LayerSurface::Config cfg;

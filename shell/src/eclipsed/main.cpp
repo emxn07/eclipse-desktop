@@ -1018,6 +1018,11 @@ int main(int argc, char** argv) {
             }
             return std::to_string(backlight::read().percent);
         }
+        if (w[0] == "unlocked") { // eclipse-lock let you back in: the bar's widgets rise in, as at login
+            if (config().login_animation != "off")
+                for (auto& b : bars) b->replay_intro();
+            return "ok";
+        }
         if (w[0] == "osd") {
             if (arg(1) == "volume") show_volume(Audio::Kind::Output, false);
             else if (arg(1) == "mic") show_volume(Audio::Kind::Input, false);

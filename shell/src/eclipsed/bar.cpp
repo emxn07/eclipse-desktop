@@ -68,6 +68,10 @@ constexpr double HL_LEAD = 0.30, HL_TRAIL = 0.40;          // the highlight's ed
 constexpr int    ART = 26, MEDIA_COL = 120, BUTTON = 26;    // bar_media = card
 constexpr double FILLED_H = 24, FILLED_R = 8;              // bar_pills
 constexpr int    NET_NAME_MAX = 70;                        // the network's name in its pill
+// bar_pills: tints of the accent (Material You's tonal pills), readable whatever the wallpaper
+#define TINT_ON   theme::fade(theme::lavender, 0.20)
+#define TINT_FILL theme::fade(theme::lavender, 0.28)
+#define TINT_OFF  theme::fade(theme::overlay0, 0.22)
 
 double mono() {
     timespec t;
@@ -327,10 +331,10 @@ std::vector<Bar::Piece> Bar::build(const std::string& names) {
         else if (name == "network" && config().bar_pills == "on") {
             const auto& n  = s.net;
             const char* ic = !n.up ? ICON_OFFLINE : n.wireless ? ICON_WIFI[std::clamp(n.signal / 25, 0, 3)] : ICON_ETH;
-            const theme::Color on = n.up ? theme::crust : theme::subtext;
+            const theme::Color on = n.up ? theme::lavender : theme::subtext;
             Piece* p = add(Hit::Net, ic, on, !n.up ? "Offline" : !n.name.empty() ? n.name : n.wireless ? std::to_string(n.signal) + "%" : "Wired", on);
             p->face  = 1;
-            p->fill  = n.up ? theme::blue : theme::surface1;
+            p->fill  = n.up ? TINT_ON : TINT_OFF;
         } else if (name == "network") {
             const auto& n = s.net;
             if (!n.up) add(Hit::Net, ICON_OFFLINE, theme::overlay0, "offline", theme::overlay0);
@@ -343,9 +347,9 @@ std::vector<Bar::Piece> Bar::build(const std::string& names) {
             if (!b.ok) continue;
             if (config().bar_pills == "on") {
                 Piece* p = add(Hit::Bluetooth, !b.powered ? ICON_BT_OFF : b.connected ? ICON_BT_ON : ICON_BT,
-                               b.powered ? theme::crust : theme::subtext, b.powered ? "" : "Off", theme::subtext);
+                               b.powered ? theme::lavender : theme::subtext, b.powered ? "" : "Off", theme::subtext);
                 p->face  = 1;
-                p->fill  = b.powered ? theme::blue : theme::surface1;
+                p->fill  = b.powered ? TINT_ON : TINT_OFF;
             } else if (!b.powered) add(Hit::Bluetooth, ICON_BT_OFF, theme::overlay0);
             else if (b.connected) add(Hit::Bluetooth, ICON_BT_ON, theme::blue);
             else add(Hit::Bluetooth, ICON_BT, theme::blue);
@@ -354,10 +358,10 @@ std::vector<Bar::Piece> Bar::build(const std::string& names) {
             if (!v.ok) continue;
             const char* icon = v.muted ? ICON_VOL_MUTE : v.percent > 60 ? ICON_VOL_HI : v.percent > 25 ? ICON_VOL_MID : ICON_VOL_LO;
             if (config().bar_pills == "on") {
-                const theme::Color on = v.muted ? theme::subtext : theme::crust;
+                const theme::Color on = v.muted ? theme::subtext : theme::lavender;
                 Piece* p = add(Hit::Volume, icon, on, v.muted ? "Muted" : std::to_string(v.percent) + "%", on);
                 p->face  = 1;
-                p->fill  = v.muted ? theme::surface1 : theme::lavender;
+                p->fill  = v.muted ? TINT_OFF : TINT_ON;
             } else
                 add(Hit::Volume, icon, v.muted ? theme::overlay0 : theme::blue,
                     v.muted ? "muted" : std::to_string(v.percent) + "%");
@@ -368,11 +372,13 @@ std::vector<Bar::Piece> Bar::build(const std::string& names) {
             if (!b.ok) continue;
             theme::Color c = b.plugged ? theme::green : b.percent <= 15 ? theme::red : b.percent <= 30 ? theme::peach : theme::green;
             Piece* p = add(Hit::Battery, battery_icon(b), c, std::to_string(b.percent) + "%");
-            if (config().bar_pills == "on") { // a pill filling up with the charge; the text over it in the dark colour
+            if (config().bar_pills == "on") { // a pill filling up with the charge, in the accent; red only when low
+                const bool low = !b.plugged && b.percent <= 15;
                 p->face  = 1;
-                p->fill  = c;
+                p->fill  = low ? theme::fade(theme::red, 0.30) : TINT_FILL;
                 p->level = std::clamp(b.percent / 100.0, 0.0, 1.0);
-                p->icon_color = p->label_color = theme::text;
+                p->icon_color  = low ? theme::red : theme::lavender;
+                p->label_color = theme::text;
                 p->bold  = true;
             }
         } else if (name == "cpu") add(Hit::Cpu, ICON_GAUGE, theme::peach, std::to_string(s.cpu) + "%");
@@ -459,6 +465,14 @@ std::vector<Bar::Piece> Bar::build(const std::string& names) {
             }
         }
     }
+    if (config().bar_pills == "on") // one colour: the other icons in the accent too (the power button stays red, alerts keep theirs)
+        for (auto& p : out)
+            if (p.hit == Hit::Brightness || p.hit == Hit::Cpu || p.hit == Hit::Mem || p.hit == Hit::Weather ||
+                p.hit == Hit::Control || p.hit == Hit::Clipboard || p.hit == Hit::Awake || p.hit == Hit::Layout ||
+                p.hit == Hit::Custom || p.hit == Hit::Search || p.hit == Hit::Wallpaper ||
+                p.hit == Hit::Focus ||
+                (p.hit == Hit::Notifications && p.label.empty()))
+                if (p.icon_color.r != theme::overlay0.r || p.icon_color.g != theme::overlay0.g) p.icon_color = theme::lavender;
     for (auto& p : out)
         if (p.tip.empty()) p.tip = tip_for(p);
     return out;
@@ -726,26 +740,24 @@ void Bar::paint(cairo_t* cr, const Piece& p, double cy) {
             }
             if (p.label_w > 0) draw::text_vcenter(cr, x, cy, p.label, {p.bold ? theme::font_bold : theme::font, lc, p.label_w});
         };
-        if (p.level < 0) { // filled while it's on
-            draw::fill_rounded(cr, p.x, y, p.w, FILLED_H, FILLED_R, hovered ? theme::fade(p.fill, 0.85) : p.fill);
+        if (p.level < 0) { // a tint of the accent while it's on, grey while off
+            draw::fill_rounded(cr, p.x, y, p.w, FILLED_H, FILLED_R, p.fill);
+            if (hovered) draw::fill_rounded(cr, p.x, y, p.w, FILLED_H, FILLED_R, theme::fade(theme::text, 0.08));
             content(p.icon_color, p.label_color);
             return;
         }
-        // the battery: an empty pill, filled from the left as far as the charge
-        draw::fill_rounded(cr, p.x, y, p.w, FILLED_H, FILLED_R, hovered ? theme::surface1 : theme::surface0);
-        draw::rounded_rect(cr, p.x + 0.5, y + 0.5, p.w - 1, FILLED_H - 1, FILLED_R);
-        draw::color(cr, theme::surface1);
-        cairo_set_line_width(cr, 1);
-        cairo_stroke(cr);
-        content(p.icon_color, p.label_color);
+        // the battery: a faint pill, the tint filling it from the left as far as the charge
+        draw::fill_rounded(cr, p.x, y, p.w, FILLED_H, FILLED_R, TINT_OFF);
         const double fw = std::round(p.w * p.level);
-        if (fw <= 0) return;
-        cairo_save(cr);
-        cairo_rectangle(cr, p.x, y, fw, FILLED_H);
-        cairo_clip(cr);
-        draw::fill_rounded(cr, p.x, y, p.w, FILLED_H, FILLED_R, p.fill);
-        content(theme::crust, theme::crust); // over the filled part the text turns dark
-        cairo_restore(cr);
+        if (fw > 0) {
+            cairo_save(cr);
+            cairo_rectangle(cr, p.x, y, fw, FILLED_H);
+            cairo_clip(cr);
+            draw::fill_rounded(cr, p.x, y, p.w, FILLED_H, FILLED_R, p.fill);
+            cairo_restore(cr);
+        }
+        if (hovered) draw::fill_rounded(cr, p.x, y, p.w, FILLED_H, FILLED_R, theme::fade(theme::text, 0.08));
+        content(p.icon_color, p.label_color);
         return;
     }
     if (p.hit == Hit::Workspace) {

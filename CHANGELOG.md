@@ -169,9 +169,11 @@ and versions follow [semantic versioning](https://semver.org/). Every number und
     clocks get a small AM / PM). Redrawn once a minute, as before: no seconds.
   - `bar_media = card`: the album art (a note while there is none), the title over the artist,
     and previous / play-pause / next buttons. The buttons go before the card when the bar is short of room.
-  - `bar_pills = on`: Wi-Fi (with the network's name) and volume as filled pills, grey while
-    off or muted; the battery a pill filling up with its charge, the text turning dark over
-    the filled part; Bluetooth saying "Off".
+  - `bar_pills = on`: Wi-Fi (with the network's name), Bluetooth and volume as pills tinted with
+    the accent (Material You's tonal style: readable on any wallpaper), grey while off or muted;
+    the battery a pill filling up with its charge in the same tint, red only at 15 % or less;
+    Bluetooth saying "Off". The bar's other icons take the accent too (the power button and
+    alerts keep their own colours), so the bar is one colour, not blue next to orange.
   - The `focus` widget: the timer, stopwatch or pomodoro on the bar while it runs or is paused
     part-way (click: pause / go on, right-click: reset); redrawn once a second only then.
   Tested in `bar-look-test.sh` (new: screenshots and a virtual pointer, its own D-Bus session).

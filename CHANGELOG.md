@@ -13,6 +13,12 @@ and versions follow [semantic versioning](https://semver.org/). Every number und
   by its name) in a raised box, the title, when, the message on up to two lines; a × on the
   card under the pointer (or Delete) takes just that one away (`notifications-forget`, new in
   eclipsed). Click still copies it, Ctrl+Enter still silences its app.
+- **Two more workspace styles** (`bar_workspaces`; Settings → Bar → Workspaces, which now steps
+  through them), after Serpantinum's `NumbersFace.qml` and `PacmanFace.qml`: `numbers` now has
+  equal cells and a highlight sliding behind the current one (0.2 / 0.35 s); `pacman` shows a
+  pellet for each empty workspace (every other one a power pellet), a ghost where there are
+  windows, and Pac-Man on the current one, sliding to the next (0.32 s) chomping three times and
+  facing the way he went. Frames only while something moves.
 - **Hot edges and corners** (`edge_left`, `edge_right`, `corner_top_left`, `corner_top_right`,
   `corner_bottom_left`, `corner_bottom_right`; Settings → Hot corners): the pointer pushed into a
   corner opens a panel there (the launcher, control centre, notifications, dashboard, windows,

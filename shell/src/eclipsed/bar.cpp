@@ -296,8 +296,10 @@ std::vector<Bar::Piece> Bar::build(const std::string& names) {
                 Piece p;
                 p.hit   = Hit::Workspace;
                 p.ws    = id;
-                if (config().bar_workspaces != "pills") p.label = std::to_string(id);
-                else p.face = 1;
+                const std::string& style = config().bar_workspaces;
+                if (style == "pills") p.face = 1;
+                else if (style == "pacman") p.face = 2;
+                else p.label = std::to_string(id);
                 p.ws_active = id == active;
                 for (auto& ws : hy->workspaces)
                     if (ws.id == id) p.ws_occupied = ws.windows > 0;
@@ -625,7 +627,7 @@ void Bar::set_label_width(Piece& p, int lw) {
 void Bar::measure(Piece& p) {
     int w = 0, h = 0;
     if (p.hit == Hit::Workspace && p.face) {
-        p.w = p.ws_active ? WS_WIDE : WS_DOT;
+        p.w = p.face == 2 ? 18 : p.ws_active ? WS_WIDE : WS_DOT; // (Pac-Man's: an 18 wide slot each)
         return;
     }
     if (p.hit == Hit::MediaButton) {
@@ -651,7 +653,7 @@ void Bar::measure(Piece& p) {
     if (p.hit == Hit::Workspace) {
         draw::measure(p.label, {p.ws_active ? theme::font_bold : theme::font}, w, h);
         p.label_w = w;
-        p.w       = p.ws_active ? std::max(34, w + 22) : std::max(24, w + 14);
+        p.w       = std::max(26, w + 14); // the same for all: the highlight slides from one to the next
         return;
     }
     if (p.hit == Hit::Tray || p.hit == Hit::Task) {
@@ -686,6 +688,41 @@ void Bar::paint(cairo_t* cr, const Piece& p, double cy) {
         return;
     }
 
+    if (p.hit == Hit::Workspace && p.face == 2) { // Pac-Man's: a pellet (every other one a power pellet), a ghost where there are windows
+        if (p.ws_active) return; // (he is there)
+        const double cx = p.x + p.w / 2;
+        if (p.ws_occupied) {
+            const double r = 9, top = cy - r, bot = cy + r * 0.95;
+            cairo_new_path(cr);
+            cairo_arc(cr, cx, top + r, r, M_PI, 0);
+            cairo_line_to(cr, cx + r, bot);
+            for (int k = 0; k < 3; k++) { // the wavy hem: three points down, two up
+                const double x1 = cx + r - (2 * r) * (k + 0.5) / 3, x2 = cx + r - (2 * r) * (k + 1) / 3;
+                cairo_line_to(cr, x1, bot - 3);
+                cairo_line_to(cr, x2, bot);
+            }
+            cairo_close_path(cr);
+            draw::color(cr, hovered ? theme::overlay0 : theme::fade(theme::overlay0, 0.75));
+            cairo_fill(cr);
+            for (double ex : {cx - 3.2, cx + 3.2}) {
+                cairo_new_path(cr);
+                cairo_arc(cr, ex, cy - 2, 2.3, 0, 2 * M_PI);
+                draw::color(cr, theme::text);
+                cairo_fill(cr);
+                cairo_new_path(cr);
+                cairo_arc(cr, ex + 0.8, cy - 1.6, 1.1, 0, 2 * M_PI);
+                draw::color(cr, theme::crust);
+                cairo_fill(cr);
+            }
+        } else {
+            const double r = p.ws % 2 == 0 ? 6 : 4.5;
+            cairo_new_path(cr);
+            cairo_arc(cr, cx, cy, hovered ? r + 1 : r, 0, 2 * M_PI);
+            draw::color(cr, theme::fade(theme::overlay0, 0.6));
+            cairo_fill(cr);
+        }
+        return;
+    }
     if (p.hit == Hit::Workspace && p.face) { // a dot (lighter with windows on it); the current one is the sliding highlight
         if (!p.ws_active)
             draw::fill_rounded(cr, p.x, cy - WS_DOT / 2, p.w, WS_DOT, WS_DOT / 2,
@@ -797,8 +834,7 @@ void Bar::paint(cairo_t* cr, const Piece& p, double cy) {
     if (p.hit == Hit::Workspace) {
         draw::TextOpts o{p.ws_active ? theme::font_bold : theme::font};
         if (p.ws_active) {
-            draw::fill_rounded(cr, p.x, cy - PILL_H / 2, p.w, PILL_H, 7, theme::lavender);
-            o.color = theme::crust;
+            o.color = theme::crust; // (on the highlight, which slides there: drawn before the numbers)
         } else {
             if (hovered) draw::fill_rounded(cr, p.x, cy - PILL_H / 2, p.w, PILL_H, 7, theme::surface0);
             o.color = p.ws_occupied ? theme::text : theme::overlay0;
@@ -850,15 +886,13 @@ const Bar::Piece* Bar::viz_piece() const {
 // slides there, the leading edge quicker than the trailing one, so it stretches on the way
 // (Serpantinum's motion: an out-quint ease, 0.3 and 0.4 s). One frame each screen refresh
 // while it moves; none after.
-void Bar::pill_highlight(cairo_t* cr, double cy) {
-    const Piece* a = nullptr;
-    for (auto& p : m_pieces)
-        if (p.hit == Hit::Workspace && p.ws_active) a = &p;
+void Bar::pill_highlight(cairo_t* cr, double cy, const Piece* a, int style) {
     if (!a) {
         m_hl_l = -1;
         return;
     }
-    const double tl = a->x, tr = a->x + a->w, now = mono();
+    // where it goes: the pill or cell itself; for Pac-Man the slot's middle (both edges together)
+    const double tl = style == 2 ? a->x + a->w / 2 : a->x, tr = style == 2 ? tl : a->x + a->w, now = mono();
     if (m_hl_l < 0) { // first time: just there
         m_hl_l = m_hl_from_l = m_hl_to_l = tl;
         m_hl_r = m_hl_from_r = m_hl_to_r = tr;
@@ -867,13 +901,36 @@ void Bar::pill_highlight(cairo_t* cr, double cy) {
         m_hl_from_l = m_hl_l, m_hl_from_r = m_hl_r;
         m_hl_to_l = tl, m_hl_to_r = tr;
         m_hl_start = now;
+        if (tl != m_hl_from_l) m_pac_left = tl < m_hl_from_l;
     }
     const bool   right = m_hl_to_l > m_hl_from_l;
     const double t     = now - m_hl_start;
-    m_hl_l = m_hl_from_l + (m_hl_to_l - m_hl_from_l) * out_quint(t / (right ? HL_TRAIL : HL_LEAD));
-    m_hl_r = m_hl_from_r + (m_hl_to_r - m_hl_from_r) * out_quint(t / (right ? HL_LEAD : HL_TRAIL));
-    if (t < HL_TRAIL) m_surface->another_frame();
-    draw::fill_rounded(cr, m_hl_l, cy - WS_DOT / 2, m_hl_r - m_hl_l, WS_DOT, WS_DOT / 2, theme::lavender);
+    if (style == 2) { // Pac-Man: slides there (0.32 s, out-quint) chomping three times on the way
+        const double x = m_hl_from_l + (m_hl_to_l - m_hl_from_l) * out_quint(t / 0.32);
+        m_hl_l = m_hl_r = x;
+        const double rest  = 0.18 * M_PI;
+        const double mouth = t < 0.48 ? rest * std::abs(std::cos(M_PI * t / 0.16)) + 0.02 : rest;
+        if (t < 0.48) m_surface->another_frame();
+        const double r = 10.4, dir = m_pac_left ? M_PI : 0;
+        cairo_new_path(cr);
+        cairo_move_to(cr, x, cy);
+        cairo_arc(cr, x, cy, r, dir + mouth, dir + 2 * M_PI - mouth);
+        cairo_close_path(cr);
+        draw::color(cr, theme::lavender);
+        cairo_fill(cr);
+        cairo_new_path(cr);
+        cairo_arc(cr, x + (m_pac_left ? -1 : 1) * 1.5, cy - r * 0.5, 1.7, 0, 2 * M_PI); // his eye
+        draw::color(cr, theme::crust);
+        cairo_fill(cr);
+        return;
+    }
+    // pills: the leading edge 0.3 s, the trailing 0.4 s; numbers (Serpantinum's): 0.2 and 0.35
+    const double lead = style == 0 ? 0.20 : HL_LEAD, trail = style == 0 ? 0.35 : HL_TRAIL;
+    m_hl_l = m_hl_from_l + (m_hl_to_l - m_hl_from_l) * out_quint(t / (right ? trail : lead));
+    m_hl_r = m_hl_from_r + (m_hl_to_r - m_hl_from_r) * out_quint(t / (right ? lead : trail));
+    if (t < trail) m_surface->another_frame();
+    if (style == 0) draw::fill_rounded(cr, m_hl_l, cy - PILL_H / 2, m_hl_r - m_hl_l, PILL_H, 7, theme::lavender);
+    else draw::fill_rounded(cr, m_hl_l, cy - WS_DOT / 2, m_hl_r - m_hl_l, WS_DOT, WS_DOT / 2, theme::lavender);
 }
 
 void Bar::redraw_visualizer() {
@@ -933,7 +990,7 @@ void Bar::draw(cairo_t* cr, int w, int h) {
     };
     auto gap_after = [&](const std::vector<Piece>& v, size_t i) {
         if (i + 1 < v.size() && same_widget(v[i], v[i + 1]))
-            return v[i].hit == Hit::Workspace ? (v[i].face ? WS_DOT_GAP : WS_GAP) : GAP;
+            return v[i].hit == Hit::Workspace ? (v[i].face == 2 ? 8.0 : v[i].face ? WS_DOT_GAP : WS_GAP) : GAP;
         return islands ? ISLAND_GAP : GAP;
     };
     auto span = [&](const std::vector<Piece>& v) {
@@ -1056,6 +1113,17 @@ void Bar::draw(cairo_t* cr, int w, int h) {
                 end_rise(a);
                 i = j;
             }
+    const Piece* active_ws = nullptr; // the current workspace's piece, for its highlight (or Pac-Man)
+    for (auto* v : {&left, &center, &right})
+        for (auto& p : *v)
+            if (p.hit == Hit::Workspace && p.ws_active) active_ws = &p;
+    const std::string& ws_style = cfg.bar_workspaces;
+    const int          ws_kind  = ws_style == "pills" ? 1 : ws_style == "pacman" ? 2 : 0;
+    if (ws_kind == 0) { // numbers: the highlight behind them (rising with them at the start)
+        const double a = active_ws ? begin_rise(active_ws) : 1.0;
+        pill_highlight(cr, cy, active_ws, 0);
+        if (active_ws) end_rise(a);
+    }
     m_pieces.clear();
     for (auto* v : {&left, &center, &right})
         for (auto& p : *v)
@@ -1065,14 +1133,10 @@ void Bar::draw(cairo_t* cr, int w, int h) {
                 end_rise(a);
                 m_pieces.push_back(p);
             }
-    if (cfg.bar_workspaces == "pills") { // (rising with its workspaces at the start)
-        const Piece* ws = nullptr;
-        for (auto* v : {&left, &center, &right})
-            for (auto& p : *v)
-                if (p.hit == Hit::Workspace && p.ws_active) ws = &p;
-        const double a = ws ? begin_rise(ws) : 1.0;
-        pill_highlight(cr, cy);
-        if (ws) end_rise(a);
+    if (ws_kind != 0) { // pills' highlight and Pac-Man on top of theirs (rising with them at the start)
+        const double a = active_ws ? begin_rise(active_ws) : 1.0;
+        pill_highlight(cr, cy, active_ws, ws_kind);
+        if (active_ws) end_rise(a);
     }
 
     if (m_drag) { // rearranging: where it would go

@@ -1611,8 +1611,14 @@ std::vector<Item> settings_items(Panel& p) {
             p.rebuild();
         };
     };
-    items.push_back(toggle("Workspaces as pills", "Dots, the current one a wide pill that slides along", icon::dock_top,
-                           c.bar_workspaces == "pills", bar_look("bar_workspaces", "pills", "numbers")));
+    {
+        const std::string ws   = c.bar_workspaces == "pills" || c.bar_workspaces == "pacman" ? c.bar_workspaces : "numbers";
+        const char*       what = ws == "pills"  ? "dots, the current one a wide pill that slides along"
+                               : ws == "pacman" ? "pellets and ghosts (windows); Pac-Man eats his way to the current one"
+                                                : "numbers, a highlight sliding behind the current one";
+        items.push_back(action("Workspaces: " + ws, std::string(what) + " · Enter for the next", icon::dock_top, theme::blue,
+                               [cycle, ws] { return cycle("bar_workspaces", {"numbers", "pills", "pacman"}, ws); }));
+    }
     items.push_back(toggle("Media as a card", "Album art, title over artist, previous / play / next", icon::music,
                            c.bar_media == "card", bar_look("bar_media", "card", "text")));
     items.push_back(toggle("Filled pills", "Wi-Fi and volume filled in, the battery filling up with its charge", icon::dock_top,

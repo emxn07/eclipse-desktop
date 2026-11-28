@@ -129,7 +129,8 @@ class Bar {
     // its leading edge a little ahead of the trailing one. Edges in bar px, now and where to.
     double                        m_hl_l = -1, m_hl_r = -1, m_hl_from_l = 0, m_hl_from_r = 0, m_hl_to_l = -1, m_hl_to_r = -1;
     double                        m_hl_start = 0;
-    void                          pill_highlight(cairo_t* cr, double cy);
+    void                          pill_highlight(cairo_t* cr, double cy, const Piece* active, int style); // 1 pills, 0 numbers, 2 pacman
+    bool                          m_pac_left = false; // Pac-Man faces the way he last went
     // bar_media = card: the album art, scaled for this screen
     std::string                   m_art_path;
     cairo_surface_t*              m_art = nullptr;

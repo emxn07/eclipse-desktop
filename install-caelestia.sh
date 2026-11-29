@@ -67,7 +67,9 @@ if [ "${#missing[@]}" -gt 0 ]; then
     say "Installing ${missing[*]} with $helper"
     say "If it offers to remove or replace a package (Noctalia's noctalia-qs, say), answer N: Caelestia runs on it as it is."
     # No --noconfirm: anything that would remove a package asks first, and the default is No.
-    "$helper" -S --needed "${missing[@]}"
+    # --rebuild: build them now. A copy left in the helper's cache from an earlier install can be
+    # linked against libraries that have moved on since (sndio, Qt): then Caelestia won't start.
+    "$helper" -S --needed --rebuild "${missing[@]}"
     gone="$(comm -23 <(printf '%s\n' "$before" | sort) <(pacman -Qq | sort) || true)"
     [ -z "$gone" ] || warn "These packages were removed while installing: $(echo $gone). Reinstall any you need (e.g. $helper -S $(echo $gone))."
 else

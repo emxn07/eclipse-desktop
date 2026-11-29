@@ -8,6 +8,17 @@ and versions follow [semantic versioning](https://semver.org/). Every number und
 
 ### Added
 
+- **`eclipse-switch serpantinum`** again: `./install-serpantinum.sh` sets up Serpantinum 2.2.10 (and
+  its core and gamma helpers, checked against its own PKGBUILD's checksums) in
+  `~/.local/share/serpantinum`, on your own keybinds (`~/.config/hypr.serpantinum` loads
+  `hypr.eclipse`). Not its package, so it shares Caelestia's quickshell-git instead of replacing
+  it; not kitty, its audio engine or its file manager; no D-Bus activation files. Its theming of
+  other programs is off (your terminal, GTK, Qt, cava, fastfetch are never recoloured) and its idle
+  times are Eclipse's. Leaving it stops everything of it: its own `stop` leaves nine processes
+  behind (file watchers, a focus tracker, a sound loop), which `eclipse-switch` ends. Measured in a
+  test session: ~540 MB (Quickshell's own heap; Caelestia ~400 MB, Eclipse ~10 MB).
+- `eclipse-switch` goes back to Eclipse by itself when Caelestia or Serpantinum puts nothing on
+  screen within 10 s.
 - **`eclipse-switch caelestia`**: Caelestia's shell (its own packages, `./install-caelestia.sh`)
   as another setup, on **your own Hyprland config and keybinds** (`~/.config/hypr.caelestia` is one
   file that loads `hypr.eclipse` and swaps `apps.shell`, `apps.lock` and `apps.msg`).

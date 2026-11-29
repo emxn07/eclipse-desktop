@@ -36,6 +36,9 @@ hypr_exec() { hyprctl dispatch "hl.dsp.exec_cmd(\"$1\")" >/dev/null; }
 # serpantinumd: stop whatever has "serpantinum" in its command line, except this script.
 stop_serpantinum_helpers() {
     local d cmd
+    # a clean stop first (it quits its helpers itself), then anything of it left behind
+    [ -x "$bin/serpantinumd" ] && pgrep -f "serpantinum/app/src/quickshell" >/dev/null 2>&1 &&
+        timeout 8 "$bin/serpantinumd" stop >/dev/null 2>&1
     for d in /proc/[0-9]*; do
         [ "${d#/proc/}" = "$$" ] && continue
         cmd="$(tr '\0' ' ' < "$d/cmdline" 2>/dev/null)" || continue
@@ -49,6 +52,24 @@ stop_caelestia() {
     caelestia shell -k >/dev/null 2>&1 || true
 }
 caelestia_running() { pgrep -f "qs -c caelestia" >/dev/null 2>&1; }
+
+# A Quickshell shell that can't load leaves a blank screen (no bar, no wallpaper): unless a surface
+# of it (Hyprland layer namespace matching $2) is up within 10 s, stop it, go back to Eclipse and
+# say what Quickshell's log says.
+started_or_back() {
+    local name="$1" layer="$2" stopper="$3" log why
+    for _ in $(seq 20); do
+        hyprctl -j layers 2>/dev/null | grep -qE "\"namespace\": *\"($layer)" && return 0
+        sleep 0.5
+    done
+    log="$(ls -t "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"/quickshell/by-id/*/log.log 2>/dev/null | head -1)"
+    why="$( [ -n "$log" ] && grep -E 'ERROR|WARN' "$log" | tail -3 | sed 's/^[0-9: .-]*//; s/\x1b\[[0-9;]*m//g' )"
+    echo "eclipse-switch: $name didn't start (nothing of it on screen after 10 s), so back to Eclipse." >&2
+    [ -n "$why" ] && printf '%s\n' "$why" >&2 && echo "Its whole log: $log" >&2
+    notify-send -u critical -a eclipse-switch "$name didn't start" "Back to Eclipse. ${why:-Run eclipse-switch in a terminal to see why.}" 2>/dev/null
+    $stopper
+    exec "$0" eclipse --now
+}
 
 stop() {
     for p in "$@"; do pkill -x "$p" 2>/dev/null || true; done
@@ -156,7 +177,8 @@ case "$name" in
         stop eclipse-shell eclipsed hypridle eclipse-launch noctalia polkit-gnome-au
         stop_caelestia
         hyprctl reload >/dev/null
-        pgrep -x serpantinumd >/dev/null || hypr_exec "serpantinumd start"
+        pgrep -f "serpantinum/app/src/quickshell" >/dev/null || hypr_exec "$bin/serpantinumd start"
+        started_or_back Serpantinum "wallpaper-bg|qs-popups|serpantinum" stop_serpantinum_helpers
         ;;
     caelestia) # github.com/caelestia-dots/shell (the caelestia-shell package), on your hypr.eclipse:
         # ~/.config/hypr.caelestia only swaps the shell, the lock and apps.msg (eclipse-caelestia),
@@ -165,22 +187,7 @@ case "$name" in
         stop_serpantinum_helpers
         hyprctl reload >/dev/null
         caelestia_running || hypr_exec "caelestia shell -d"
-        # If Caelestia can't start, the screen stays blank (no bar, no wallpaper): unless one of its
-        # surfaces is up within 10 s, go back to Eclipse and say what its log says
-        up=0
-        for _ in $(seq 20); do
-            hyprctl -j layers 2>/dev/null | grep -q '"namespace": *"caelestia-' && { up=1; break; }
-            sleep 0.5
-        done
-        if [ "$up" -eq 0 ]; then
-            log="$(ls -t "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"/quickshell/by-id/*/log.log 2>/dev/null | head -1)"
-            why="$( [ -n "$log" ] && grep -E 'ERROR|WARN' "$log" | tail -3 | sed 's/^[0-9: .-]*//; s/\x1b\[[0-9;]*m//g' )"
-            echo "eclipse-switch: Caelestia didn't start (nothing of it on screen after 10 s), so back to Eclipse." >&2
-            [ -n "$why" ] && printf '%s\n' "$why" >&2 && echo "Its whole log: $log" >&2
-            notify-send -u critical -a eclipse-switch "Caelestia didn't start" "Back to Eclipse. ${why:-See eclipse-switch caelestia --now in a terminal.}" 2>/dev/null
-            stop_caelestia
-            exec "$0" eclipse --now
-        fi
+        started_or_back Caelestia "caelestia-" stop_caelestia
         agent=/usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1
         [ -x "$agent" ] && ! pgrep -x polkit-gnome-au >/dev/null && hypr_exec "$agent"
         ;;

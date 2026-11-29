@@ -57,7 +57,8 @@ installed() { pacman -Qq "$1" >/dev/null 2>&1; }
 missing=()
 installed jq || missing+=(jq)
 installed sndio || missing+=(sndio) # caelestia-shell's services plugin links libsndio.so.7, though the package doesn't say so
-installed caelestia-shell || installed caelestia-shell-git || missing+=(caelestia-shell)
+# (with its own AUR dependencies named too, so --rebuild below builds them fresh as well)
+installed caelestia-shell || installed caelestia-shell-git || missing+=(caelestia-shell libcava qt6-m3shapes-git quickshell-git)
 installed caelestia-cli   || installed caelestia-cli-git   || missing+=(caelestia-cli)
 if [ "${#missing[@]}" -gt 0 ]; then
     [ -n "$helper" ] || die "Installing ${missing[*]} needs an AUR helper (paru or yay), and neither is installed. Nothing was changed. Install one, e.g.:

@@ -76,6 +76,23 @@ Item slider(const std::string& t, const char* ic, int v, std::function<void(int)
 }
 Item tile(const std::string& t, const std::string& state, const char* ic, theme::Color c, bool on);
 
+// The night light is hyprsunset (a warmer screen through Hyprland). Every switch for it goes
+// through here, so that without hyprsunset installed a switch says how to get it rather than
+// doing nothing.
+bool night_light_installed() { return util::on_path("hyprsunset"); }
+bool night_light_on() { return util::pid_of("hyprsunset") > 0; }
+void set_night_light(bool on) {
+    if (!night_light_installed()) {
+        util::spawn("notify-send -a Eclipse -i weather-clear-night 'Night light needs hyprsunset' "
+                    "'Install it with:  sudo pacman -S hyprsunset'");
+        return;
+    }
+    if (on && !night_light_on()) util::spawn("hyprsunset -t 4000");
+    else if (!on)
+        if (int pid = util::pid_of("hyprsunset")) kill(pid, SIGTERM);
+}
+std::string night_light_state() { return !night_light_installed() ? "not installed" : night_light_on() ? "warm · 4000 K" : "off"; }
+
 // Ask eclipsed to do something that takes a while and report how it went in a notification.
 // The arguments travel as one tab-separated line (they may contain spaces). False if eclipsed
 // isn't running, in which case the caller does the job itself, without the report.
@@ -1018,13 +1035,12 @@ std::vector<Item> brightness_items(Panel& p) {
         }
     }
     external_brightness(p, items);
-    if (util::on_path("hyprsunset")) {
-        const bool on = util::pid_of("hyprsunset") > 0;
-        Item       t  = tile("Night light", on ? "warm · 4000 K" : "off", icon::night, theme::peach, on);
+    {
+        const bool on = night_light_on();
+        Item       t  = tile("Night light", night_light_state(), icon::night, theme::peach, on);
         t.tile_cols   = 2;
         t.toggle      = [&p](bool v) {
-            if (v) util::spawn("hyprsunset -t 4000");
-            else if (int pid = util::pid_of("hyprsunset")) kill(pid, SIGTERM);
+            set_night_light(v);
             p.recheck_ms = 150; // let it start or stop before we look again
             p.rebuild();
         };
@@ -2426,10 +2442,9 @@ std::vector<Item> desk_menu_items(Panel& p) {
         Item& s = (icon_tile("Screenshot", "\U000F019E", false, [] { util::spawn("eclipse-msg screenshot area"); return false; }), items.back());
         s.after_close = true; // (the menu gone first, so it isn't in the picture)
     }
-    const bool night = util::pid_of("hyprsunset") > 0;
+    const bool night = night_light_on();
     icon_tile(night ? "Night light: on" : "Night light", icon::night, night, [] {
-        if (int pid = util::pid_of("hyprsunset")) kill(pid, SIGTERM);
-        else if (util::on_path("hyprsunset")) util::spawn("hyprsunset -t 4000");
+        set_night_light(!night_light_on());
         return false;
     });
     icon_tile("Reload Eclipse", icon::restart, false, [] { tell_eclipsed("reload"); return false; });
@@ -2505,12 +2520,11 @@ std::vector<Item> control_items(Panel& p) {
     quiet.run_ctrl   = [&p] { p.switch_to(Mode::Notifications); return true; };
     items.push_back(std::move(quiet));
 
-    if (util::on_path("hyprsunset")) {
-        const bool night = util::pid_of("hyprsunset") > 0;
-        Item       t     = tile("Night light", night ? "on" : "off", icon::night, theme::yellow, night);
+    {
+        const bool night = night_light_on();
+        Item       t     = tile("Night light", night_light_installed() ? (night ? "on" : "off") : "not installed", icon::night, theme::yellow, night);
         t.toggle         = [](bool v) {
-            if (v) util::spawn("hyprsunset -t 4000");
-            else if (int pid = util::pid_of("hyprsunset")) kill(pid, SIGTERM);
+            set_night_light(v);
             usleep(100000); // let it start or go before the tile is read again
         };
         t.run_ctrl = [&p] { p.switch_to(Mode::Brightness); return true; };

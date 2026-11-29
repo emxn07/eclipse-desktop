@@ -8,6 +8,9 @@ and versions follow [semantic versioning](https://semver.org/). Every number und
 
 ### Changed
 
+- **The night light says when it can't work.** It is hyprsunset; without it installed, the
+  desktop menu's switch did nothing and the others weren't there. Every switch now goes through one
+  helper: shown either way ("not installed"), and pressing one says to `sudo pacman -S hyprsunset`.
 - **A new install looks like the screenshots.** The shipped `eclipse.conf` (what the installer
   copies) turns on the current look: the islands bar with pill workspaces, the material clock,
   the media card and filled pills; Nord with the wallpaper's accent and Adwaita Mono; the

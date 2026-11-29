@@ -202,7 +202,9 @@ Hyprland config to `~/.config/hypr.eclipse`, and switches to it. An existing Hyp
 is kept and can be switched back to. `./install.sh --no-packages` skips pacman;
 `--no-switch` leaves your current setup active.
 
-To update: `cd ~/eclipse-desktop && git pull && ./install.sh`. Your settings
+To update: `eclipse-update` (or Settings → Help and more → Update Eclipse): it says what's new,
+then downloads, builds, installs and restarts Eclipse, asking for your password only if a new
+package is needed (`eclipse-update --check` just says whether there's an update). Your settings
 (`~/.config/eclipse/eclipse.conf`) are never overwritten, so a new default look doesn't reach
 an existing install by itself: `./install.sh --reset-settings` starts them again from the
 defaults (the look in the screenshots), keeping the old file as `eclipse.conf.bak-DATE`.
@@ -412,6 +414,7 @@ install.sh                  installer for Arch
 bin/eclipse-switch          switch between Hyprland setups
 bin/eclipse-shell           runs eclipsed and restarts it after a crash
 bin/eclipse-checklist       the checks a person at the computer has to do, one at a time
+bin/eclipse-update          the newest version from GitHub: what's new, then update, build, install, restart
 bench/soak/                 the live memory sampler
 bench/bench.py              measurements
 bench/results/              raw output of every measurement quoted here

@@ -6,6 +6,14 @@ and versions follow [semantic versioning](https://semver.org/). Every number und
 
 ## [Unreleased]
 
+### Added
+
+- **`eclipse-update`**: the newest Eclipse from GitHub in one command, or from Settings → Help
+  and more → Update Eclipse (in a terminal). It lists what's new, updates, builds, installs and
+  restarts Eclipse and reloads Hyprland's config; `--check` only looks. If GitHub's history was
+  rewritten it says to download a fresh copy, and how. The installer records where Eclipse was
+  downloaded, installs it, and now asks for a password only when a package is actually missing.
+
 ### Changed
 
 - **The night light says when it can't work.** It is hyprsunset; without it installed, the

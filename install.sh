@@ -64,13 +64,18 @@ packages=(
 )
 if [ "$do_packages" -eq 1 ]; then
     say "Checking packages"
-    available=()
+    missing=()
     for p in "${packages[@]}"; do
-        if pacman -Si "$p" >/dev/null 2>&1 || pacman -Qi "$p" >/dev/null 2>&1; then available+=("$p")
+        pacman -Qi "$p" >/dev/null 2>&1 && continue # installed already
+        if pacman -Si "$p" >/dev/null 2>&1; then missing+=("$p")
         else warn "Package $p isn't in your repos, skipping it"; fi
     done
-    say "Installing anything missing (sudo will ask for your password)"
-    sudo pacman -S --needed --noconfirm "${available[@]}"
+    if [ "${#missing[@]}" -gt 0 ]; then # (an update with nothing new to install doesn't ask for a password)
+        say "Installing ${missing[*]} (sudo will ask for your password)"
+        sudo pacman -S --needed --noconfirm "${missing[@]}"
+    else
+        say "Every package is installed"
+    fi
 
     # Services the panels talk to. NetworkManager is left alone: if you use something
     # else for networking, turning it on could fight with that.
@@ -106,6 +111,10 @@ done
 install -m755 "$here/bin/eclipse-switch" "$bin/eclipse-switch"
 install -m755 "$here/bin/eclipse-shell" "$bin/eclipse-shell"
 install -m755 "$here/bin/eclipse-checklist" "$bin/eclipse-checklist"
+install -m755 "$here/bin/eclipse-update" "$bin/eclipse-update"
+# where this copy is, for eclipse-update
+mkdir -p "${XDG_STATE_HOME:-$HOME/.local/state}/eclipse"
+printf '%s\n' "$here" > "${XDG_STATE_HOME:-$HOME/.local/state}/eclipse/source"
 install -m755 "$here/bin/eclipse-serpantinum" "$bin/eclipse-serpantinum"
 say "Installed to $bin"
 

@@ -2354,6 +2354,11 @@ apps.begin(), apps.end(), [&](const std::string& a, const std::string& b) {
         items.push_back(info("The " + std::string(c.side_drawer == "right" ? "right" : "left") + " edge opens the quick drawer", "Appearance has its switch", icon::info, theme::overlay0));
     }
     items.push_back(page("Help and more", icon::help));
+    // in a terminal: it may ask for a password (new packages), and you see what's new
+    items.push_back(command("Update Eclipse", "The newest version from GitHub: what's new, then it builds and restarts", icon::restart,
+                            theme::lavender,
+                            c.terminal + " sh -c " +
+                                shell_quote("eclipse-update; echo; printf 'Press Enter to close'; read -r _")));
     items.push_back(action("Keyboard shortcuts", "Every key combination", icon::keyboard, theme::blue,
                            [&p] { p.switch_to(Mode::Keys); return true; }));
     items.push_back(command("Edit the settings file", "Everything above, and the rarer ones (colours, commands...)", icon::file_edit,

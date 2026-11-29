@@ -66,7 +66,7 @@ CAL_ADD=44          # Calendars: Add a calendar (none yet)
 # file, Keyboard shortcuts, then Hot corners (4 corners, the right edge), then Apps: Claude starts in,
 # System monitor, Text editor, Terminal
 END=200
-TERMINAL_UP=11
+TERMINAL_UP=12
 
 echo "settings panel (test compositor on $sock)"
 

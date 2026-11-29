@@ -56,6 +56,7 @@ fi
 installed() { pacman -Qq "$1" >/dev/null 2>&1; }
 missing=()
 installed jq || missing+=(jq)
+installed sndio || missing+=(sndio) # caelestia-shell's services plugin links libsndio.so.7, though the package doesn't say so
 installed caelestia-shell || installed caelestia-shell-git || missing+=(caelestia-shell)
 installed caelestia-cli   || installed caelestia-cli-git   || missing+=(caelestia-cli)
 if [ "${#missing[@]}" -gt 0 ]; then
@@ -73,6 +74,16 @@ else
     say "caelestia-shell and caelestia-cli are installed"
 fi
 command -v caelestia >/dev/null || die "The caelestia command isn't there after installing caelestia-cli. Check the install output above."
+# Quickshell must be built against the Qt installed now; an AUR helper may reuse an older build
+qs_pkg="$(pacman -Qq quickshell-git quickshell 2>/dev/null | head -1)"
+if [ -n "$qs_pkg" ]; then
+    built="$(pacman -Qi "$qs_pkg" | sed -n 's/^Build Date *: //p')"
+    qt="$(pacman -Qi qt6-base 2>/dev/null | sed -n 's/^Install Date *: //p')"
+    if [ -n "$built" ] && [ -n "$qt" ] && [ "$(date -d "$built" +%s)" -lt "$(date -d "$qt" +%s)" ]; then
+        warn "$qs_pkg was built before your Qt was last updated, so Caelestia may crash or not start. Rebuild it:
+       $helper -S --rebuild $qs_pkg"
+    fi
+fi
 
 # ------------------------------------------------------------------ Caelestia's theming: off
 targets='{"enableTerm":false,"enableHypr":false,"enableDiscord":false,"enableSpicetify":false,

@@ -19,6 +19,12 @@ and versions follow [semantic versioning](https://semver.org/). Every number und
   terminals), and stops before changing anything if a file it didn't make is in the way. Every
   other setup stops Caelestia when switched to.
 
+- `eclipse-switch caelestia --now` goes back to Eclipse by itself if nothing of Caelestia is on
+  screen after 10 s (it had left a blank screen when Caelestia failed to load), and says why from
+  Caelestia's log. `install-caelestia.sh` also installs `sndio` (caelestia-shell's services plugin
+  needs libsndio.so.7 but doesn't depend on it) and warns when Quickshell was built before the
+  installed Qt (an AUR helper can reuse an old build: `paru -S --rebuild quickshell-git`).
+
 - **`eclipse-update`**: the newest Eclipse from GitHub in one command, or from Settings → Help
   and more → Update Eclipse (in a terminal). It lists what's new, updates, builds, installs and
   restarts Eclipse and reloads Hyprland's config; `--check` only looks. If GitHub's history was

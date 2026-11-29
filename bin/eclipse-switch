@@ -165,6 +165,22 @@ case "$name" in
         stop_serpantinum_helpers
         hyprctl reload >/dev/null
         caelestia_running || hypr_exec "caelestia shell -d"
+        # If Caelestia can't start, the screen stays blank (no bar, no wallpaper): unless one of its
+        # surfaces is up within 10 s, go back to Eclipse and say what its log says
+        up=0
+        for _ in $(seq 20); do
+            hyprctl -j layers 2>/dev/null | grep -q '"namespace": *"caelestia-' && { up=1; break; }
+            sleep 0.5
+        done
+        if [ "$up" -eq 0 ]; then
+            log="$(ls -t "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"/quickshell/by-id/*/log.log 2>/dev/null | head -1)"
+            why="$( [ -n "$log" ] && grep -E 'ERROR|WARN' "$log" | tail -3 | sed 's/^[0-9: .-]*//; s/\x1b\[[0-9;]*m//g' )"
+            echo "eclipse-switch: Caelestia didn't start (nothing of it on screen after 10 s), so back to Eclipse." >&2
+            [ -n "$why" ] && printf '%s\n' "$why" >&2 && echo "Its whole log: $log" >&2
+            notify-send -u critical -a eclipse-switch "Caelestia didn't start" "Back to Eclipse. ${why:-See eclipse-switch caelestia --now in a terminal.}" 2>/dev/null
+            stop_caelestia
+            exec "$0" eclipse --now
+        fi
         agent=/usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1
         [ -x "$agent" ] && ! pgrep -x polkit-gnome-au >/dev/null && hypr_exec "$agent"
         ;;

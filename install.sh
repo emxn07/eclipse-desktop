@@ -116,6 +116,7 @@ install -m755 "$here/bin/eclipse-update" "$bin/eclipse-update"
 mkdir -p "${XDG_STATE_HOME:-$HOME/.local/state}/eclipse"
 printf '%s\n' "$here" > "${XDG_STATE_HOME:-$HOME/.local/state}/eclipse/source"
 install -m755 "$here/bin/eclipse-serpantinum" "$bin/eclipse-serpantinum"
+install -m755 "$here/bin/eclipse-caelestia" "$bin/eclipse-caelestia"
 say "Installed to $bin"
 
 # ------------------------------------------------------------------ keep the current setup

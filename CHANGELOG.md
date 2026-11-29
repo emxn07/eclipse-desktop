@@ -8,6 +8,17 @@ and versions follow [semantic versioning](https://semver.org/). Every number und
 
 ### Added
 
+- **`eclipse-switch caelestia`**: Caelestia's shell (its own packages, `./install-caelestia.sh`)
+  as another setup, on **your own Hyprland config and keybinds** (`~/.config/hypr.caelestia` is one
+  file that loads `hypr.eclipse` and swaps `apps.shell`, `apps.lock` and `apps.msg`).
+  `eclipse-caelestia` passes the binds' eclipse-msg requests on: launcher, power -> session menu,
+  notifications -> sidebar, settings -> its settings window, panels -> dashboard, area and
+  screen screenshots, media, brightness, dismissing notifications; the rest fall back as without
+  eclipsed. The installer never runs Caelestia's dotfile installer, turns off every theme target
+  in `~/.config/caelestia/cli.json` (no rewritten gtk.css, fuzzel.ini, htoprc..., no recoloured
+  terminals), and stops before changing anything if a file it didn't make is in the way. Every
+  other setup stops Caelestia when switched to.
+
 - **`eclipse-update`**: the newest Eclipse from GitHub in one command, or from Settings → Help
   and more → Update Eclipse (in a terminal). It lists what's new, updates, builds, installs and
   restarts Eclipse and reloads Hyprland's config; `--check` only looks. If GitHub's history was

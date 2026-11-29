@@ -325,6 +325,16 @@ eclipse-switch noctalia --now    # back to another setup, windows stay open
 eclipse-switch eclipse --now
 ```
 
+### Caelestia as another setup
+
+`./install-caelestia.sh` adds [Caelestia's shell](https://github.com/caelestia-dots/shell) (the
+`caelestia-shell` and `caelestia-cli` AUR packages) as `eclipse-switch caelestia --now`, on your
+own keybinds: `~/.config/hypr.caelestia` loads `~/.config/hypr.eclipse` and swaps only the shell,
+the lock screen and `eclipse-caelestia`, which passes each bind to the matching Caelestia panel
+(launcher, sidebar, settings, session menu, dashboard, area screenshot, media, brightness).
+It installs none of the Caelestia dotfiles and turns off every theme target of its CLI, so your
+terminal and other programs' configs are never rewritten; it never overwrites a file it didn't make.
+
 ## Configuration
 
 `~/.config/eclipse/eclipse.conf`, `key = value` lines. Saving the file applies it.

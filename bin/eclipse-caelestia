@@ -1,0 +1,55 @@
+#!/bin/sh
+# eclipse-caelestia: your Eclipse keybinds, driving Caelestia's shell.
+#
+# In the "caelestia" Hyprland setup (eclipse-switch caelestia) your own binds stay exactly as they
+# are; where they would ask eclipsed for something (eclipse-msg ...), they ask this instead, and it
+# passes the request to Caelestia (github.com/caelestia-dots/shell, through its `caelestia shell`
+# IPC and Hyprland global shortcuts). Anything Caelestia has no match for ends with status 1, so
+# the bind's own fallback runs (Eclipse's launcher on its own, wpctl, brightnessctl...).
+#
+#   SUPER / SUPER + Space   Caelestia launcher        SUPER + N        Caelestia sidebar
+#   SUPER + K               Caelestia settings        CTRL + ALT + Del Caelestia session menu
+#   panels (system, media, calendar, battery...)      Caelestia dashboard
+#   Print / SUPER+SHIFT+ALT+S  Caelestia area picker  SHIFT + Print    whole screen
+#   brightness keys         Caelestia (its OSD)       volume keys      wpctl (Caelestia's OSD shows it)
+set -u
+a="${1:-}"; b="${2:-}"
+c() { exec caelestia shell "$@"; }                                   # caelestia's IPC
+g() { exec hyprctl dispatch "hl.dsp.global(\"caelestia:$1\")"; }     # caelestia's global shortcuts
+case "$a" in
+    launch)
+        case "$b" in
+            "")                              c drawers toggle launcher ;;
+            --power)                         c drawers toggle session ;;
+            --notifications)                 c drawers toggle sidebar ;;
+            --settings)                      c nexus open ;;
+            --control|--system|--battery|--media|--calendar) c drawers toggle dashboard ;;
+        esac ;;   # Wi-Fi, sound, clipboard, emoji, the window switcher, the shortcut list: Eclipse's own
+    brightness)
+        case "$b" in
+            up)   g brightnessUp ;;
+            down) g brightnessDown ;;
+        esac ;;
+    media)
+        case "$b" in
+            play-pause) c mpris playPause ;;
+            next)       c mpris next ;;
+            previous)   c mpris previous ;;
+            stop)       c mpris stop ;;
+        esac ;;
+    notifications) [ "$b" = dismiss ] && c notifs clear ;;
+    screenshot)
+        case "$b" in
+            ""|area) c picker open ;;
+            screen)  exec caelestia screenshot ;;
+            window)  # Caelestia has none: the focused window, saved and copied as Eclipse does it
+                     geo="$(hyprctl -j activewindow | jq -r 'if .at then "\(.at[0]),\(.at[1]) \(.size[0])x\(.size[1])" else empty end')"
+                     [ -n "$geo" ] || exit 0
+                     dir="${XDG_PICTURES_DIR:-$HOME/Pictures}/Screenshots"; mkdir -p "$dir"
+                     f="$dir/$(date +%Y-%m-%d_%H-%M-%S).png"
+                     grim -g "$geo" "$f" && wl-copy < "$f" &&
+                         notify-send -a Screenshot -i "$f" "Screenshot saved" "Copied to clipboard and saved to $f"
+                     exit ;;
+        esac ;;   # annotate: Eclipse's screenshot.sh (swappy)
+esac
+exit 1 # no match: the bind's fallback takes over

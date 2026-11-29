@@ -4,6 +4,8 @@
 #   ./install.sh                 install everything and switch to Eclipse
 #   ./install.sh --no-packages   skip pacman (if you already installed the packages)
 #   ./install.sh --no-switch     install, but keep your current setup active for now
+#   ./install.sh --reset-settings  start your Eclipse settings again from the defaults (the look
+#                                in the README); the old file is kept as eclipse.conf.bak-DATE
 #
 # Safe to run again: it updates Eclipse and never deletes your existing Hyprland setup.
 set -euo pipefail
@@ -14,11 +16,13 @@ bin="$HOME/.local/bin"
 stamp="$(date +%Y%m%d-%H%M%S)"
 do_packages=1
 do_switch=1
+do_reset=0
 for arg in "$@"; do
     case "$arg" in
         --no-packages) do_packages=0 ;;
         --no-switch)   do_switch=0 ;;
-        -h|--help)     sed -n '2,8p' "$0"; exit 0 ;;
+        --reset-settings) do_reset=1 ;;
+        -h|--help)     sed -n '2,10p' "$0"; exit 0 ;;
         *) echo "Unknown option: $arg" >&2; exit 1 ;;
     esac
 done
@@ -127,6 +131,10 @@ mkdir -p "$cfg"
 cp -r "$here/dots/hypr" "$cfg/hypr.eclipse"
 chmod +x "$cfg/hypr.eclipse/scripts/"*.sh
 mkdir -p "$cfg/eclipse"
+if [ "$do_reset" -eq 1 ] && [ -f "$cfg/eclipse/eclipse.conf" ]; then
+    mv "$cfg/eclipse/eclipse.conf" "$cfg/eclipse/eclipse.conf.bak-$stamp"
+    say "Your old settings are kept as ~/.config/eclipse/eclipse.conf.bak-$stamp"
+fi
 [ -f "$cfg/eclipse/eclipse.conf" ] || cp "$here/dots/eclipse/eclipse.conf" "$cfg/eclipse/eclipse.conf"
 
 # Personal files: written once, never overwritten by an update

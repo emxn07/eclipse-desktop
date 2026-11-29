@@ -6,6 +6,23 @@ and versions follow [semantic versioning](https://semver.org/). Every number und
 
 ## [Unreleased]
 
+### Changed
+
+- **A new install looks like the screenshots.** The shipped `eclipse.conf` (what the installer
+  copies) turns on the current look: the islands bar with pill workspaces, the material clock,
+  the media card and filled pills; Nord with the wallpaper's accent and Adwaita Mono; the
+  dashboard and lock dashboard; hot corners and the right edge; the digital desktop clock in a
+  gradient, the weather and usage-graph widgets. Before, a fresh install got the plain look of
+  0.2.0. A setting missing from the file still falls back to its plain built-in value.
+- `./install.sh --reset-settings` starts an existing install's settings again from the shipped
+  file (the old one kept as `eclipse.conf.bak-DATE`): updating never overwrites your settings, so
+  this is how an earlier install gets the new look.
+- The shipped `eclipse.conf` had a comment after two values, which the reader takes as part of the
+  value: a fresh install got the plain desktop clock instead of the digital card, and no wallpaper
+  transition. The comments are on their own lines now.
+- The README's screenshots show the current look (dashboard, side bar, dials and cards,
+  settings, notifications), taken on a test screen with made-up weather.
+
 ## [0.4.0] - 2026-11-28
 
 Richer panels and more movement, still nothing running at rest: the sound and brightness panels

@@ -2,11 +2,13 @@
 
 > "Eclipse" is a working name. The permanent name hasn't been chosen.
 
-A desktop shell for Hyprland on Arch Linux, written in C++20 directly on Wayland: bar,
-launcher, panels, notifications, wallpaper, a clock on the desktop and a lock screen. No Qt,
-GTK or Electron.
+A desktop shell for Hyprland on Arch Linux, written in C++20 directly on Wayland: a bar (across
+the top or down a side), a launcher, a dashboard, panels with dials and live cards,
+notifications, desktop widgets you can drag and resize, a dock, animated wallpaper changes and
+a lock screen. No Qt, GTK or Electron, and nothing running at rest (measurements under
+[Performance](#performance)).
 
-![The desktop: bar, wallpaper and the desktop clock](docs/screenshots/desktop.jpg)
+![The desktop: the bar, the weather, battery, music, clock and usage widgets, and the dock](docs/screenshots/desktop.jpg)
 
 ## Vision
 
@@ -124,7 +126,17 @@ above compare the two shells as they are, not like for like.
 
 ## Screenshots
 
-All taken from the running shell on 2026-11-15.
+The current look, as installed (0.4.0, taken on a test screen with made-up weather and a
+stand-in music player):
+
+| | |
+| --- | --- |
+| ![Dashboard](docs/screenshots/dashboard.jpg) The dashboard: calendar, the day's weather round the clock | ![Side bar](docs/screenshots/side-bar.jpg) The side bar (`bar_position = left`), the weather panel beside it |
+| ![Sound](docs/screenshots/sound-panel.jpg) Sound: drag round the dial, its middle mutes | ![Battery](docs/screenshots/battery-panel.jpg) Battery: charge, time left, health, power modes |
+| ![System](docs/screenshots/system-panel.jpg) System: live rings and the last minute | ![Weather](docs/screenshots/weather-panel.jpg) Weather: now, the next hours, the week |
+| ![Settings](docs/screenshots/settings.jpg) Settings, with search | ![Notifications](docs/screenshots/notifications.jpg) Notifications, each with the time it has left |
+
+From earlier versions (2026-11-15), still current in what they show:
 
 ![The same bar in nine themes](docs/screenshots/themes.jpg)
 Catppuccin dark and light, Tokyo Night, Gruvbox dark and light, Nord, Dracula, and the
@@ -132,15 +144,9 @@ palette built from this wallpaper, dark and light.
 
 | | |
 | --- | --- |
-| ![Launcher](docs/screenshots/launcher.jpg) Launcher with app icons | ![Sound panel](docs/screenshots/sound-panel.jpg) Sound panel |
-| ![Battery and Wi-Fi](docs/screenshots/battery-wifi.jpg) Battery and Wi-Fi panels | ![Tray menu](docs/screenshots/tray-menu.jpg) Two tray icons and one app's menu (a stand-in test app) |
-| ![Wallpaper picker](docs/screenshots/wallpaper-picker.jpg) Wallpaper picker | ![Notifications](docs/screenshots/notifications.jpg) Notifications: action buttons, a sent picture, a photo, an app icon |
+| ![Launcher](docs/screenshots/launcher.jpg) Launcher with app icons | ![Wallpaper picker](docs/screenshots/wallpaper-picker.jpg) Wallpaper picker |
 | ![Media panel](docs/screenshots/media-panel.jpg) Media panel: two players with album art (stand-in test players) | ![Popups](docs/screenshots/popups.jpg) Popups when switches change |
-| ![Desktop cards](docs/screenshots/desktop-cards.jpg) Now-playing card and calendar on the desktop | ![Screenshot popup](docs/screenshots/screenshot-popup.jpg) After a screenshot |
-| ![Visualizer](docs/screenshots/visualizer.jpg) The visualizer on the bar | |
-| ![Settings, light](docs/screenshots/settings-light.jpg) Settings in light mode | ![Lock screen](docs/screenshots/lock.jpg) Lock screen after a wrong password: layout, weather, restart and shut down (test compositor) |
-| ![System panel](docs/screenshots/system-panel.jpg) System panel with the last minute drawn | ![Weather](docs/screenshots/weather-panel.jpg) Weather: now and six days |
-| ![Calendar with events](docs/screenshots/calendar-events.jpg) Calendar with events from an iCal feed (a test feed) | |
+| ![Screenshot popup](docs/screenshots/screenshot-popup.jpg) After a screenshot | ![Calendar with events](docs/screenshots/calendar-events.jpg) Calendar with events from an iCal feed (a test feed) |
 
 ## Technology
 
@@ -195,6 +201,11 @@ shell, installs the four programs and `eclipse-switch` to `~/.local/bin`, instal
 Hyprland config to `~/.config/hypr.eclipse`, and switches to it. An existing Hyprland setup
 is kept and can be switched back to. `./install.sh --no-packages` skips pacman;
 `--no-switch` leaves your current setup active.
+
+To update: `cd ~/eclipse-desktop && git pull && ./install.sh`. Your settings
+(`~/.config/eclipse/eclipse.conf`) are never overwritten, so a new default look doesn't reach
+an existing install by itself: `./install.sh --reset-settings` starts them again from the
+defaults (the look in the screenshots), keeping the old file as `eclipse.conf.bak-DATE`.
 
 ### Arch Linux dependencies
 
@@ -314,9 +325,11 @@ eclipse-switch eclipse --now
 
 ## Configuration
 
-`~/.config/eclipse/eclipse.conf`, `key = value` lines. Saving the file applies it. Delete a
-line to get its default back. `dots/eclipse/eclipse.conf` documents every setting; the main
-ones:
+`~/.config/eclipse/eclipse.conf`, `key = value` lines. Saving the file applies it.
+`dots/eclipse/eclipse.conf` documents every setting, and is what the installer copies: it turns
+on the look in the screenshots (the islands bar, pill workspaces, the material clock, the
+dashboard, hot corners, the desktop widgets, Nord with the wallpaper's accent). Delete a line
+to get the plain built-in value back, the "Default" below; the main ones:
 
 | Setting | Default | |
 | --- | --- | --- |

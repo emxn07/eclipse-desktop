@@ -134,6 +134,14 @@ if [ "$name" = caelestia ]; then
     fi
 fi
 
+# Serpantinum's and Caelestia's lock screens live inside their shell: stopping the shell while the
+# screen is locked kills the lock, and Hyprland shows "the lockscreen app died". Never switch then.
+if [ "$now" -eq 1 ] && [ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ] &&
+   [ "$(hyprctl locked 2>/dev/null)" = true ]; then
+    echo "eclipse-switch: the screen is locked. Unlock it first, then switch." >&2
+    exit 1
+fi
+
 if [ "$(current)" = "$name" ] && [ "$now" -eq 0 ]; then
     echo "Already using $name."
     exit 0

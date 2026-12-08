@@ -13,9 +13,10 @@
 #     checksums in Serpantinum's own Arch package, and puts them in ~/.local/share/serpantinum: no
 #     system files, no D-Bus activation files (nothing can start its helpers outside it), and not
 #     its audio engine (your sound is never rerouted) or its file manager
-#   - writes ~/.config/serpantinum/settings.json with its theming of other programs off (it never
-#     recolours your terminal, GTK, Qt, cava or fastfetch) and your own idle times, not its own
-#     (it would suspend after 10 minutes)
+#   - keeps its colour generator off your other programs' configs (it would rewrite fastfetch, kitty
+#     and cava on every theme change) and writes ~/.config/serpantinum/settings.json with its
+#     theming of other programs off and your own idle times, not its own (it would suspend after
+#     10 minutes)
 #   - adds ~/.config/hypr.serpantinum, a one-file setup that loads your ~/.config/hypr.eclipse
 #   It never overwrites a file it didn't make. If something is in the way it stops and says so,
 #   before changing anything.
@@ -118,6 +119,20 @@ printf 'eclipse-desktop: install-serpantinum.sh\n' > "$stage/new/app/package-man
 for h in "core-$corever" "gamma-$gammaver"; do
     mkdir -p "$stage/$h"; tar -xzf "$cache/$h.tar.gz" -C "$stage/$h"
     install -m755 "$stage/$h"/usr/bin/* "$stage/new/usr/bin/"   # (only the programs: not their D-Bus activation files)
+done
+# Its colour generator (matugen) writes ~/.config/fastfetch, kitty and cava on every theme change,
+# whatever its settings say: keep only its own colours file (an empty [templates] keeps matugen happy)
+for t in "$stage/new/app/src/assets/matugen/config.toml" "$stage/new/app/src/assets/matugen/config-static.toml"; do
+    [ -f "$t" ] || die "Serpantinum $ver has no ${t##*/} where expected. Nothing was installed."
+    python3 -I - "$t" <<'PY'
+import re, sys
+p = sys.argv[1]
+parts = re.split(r'(?m)^(?=\[)', open(p).read())
+keep = "".join(s for s in parts if not re.match(r'\[templates\.(?!quickshell\])', s))
+if not re.search(r'(?m)^\[templates', keep): keep += "\n[templates]\n"
+open(p, "w").write(keep)
+PY
+    ! grep -qE '\.config/(fastfetch|kitty|cava)' "$t" || die "Couldn't keep Serpantinum off your other programs' configs. Nothing was installed."
 done
 chmod 755 "$stage/new/app/bin/"*
 find "$stage/new/app/src" -type f \( -name '*.sh' -o -name '*.py' \) -exec chmod 755 {} +

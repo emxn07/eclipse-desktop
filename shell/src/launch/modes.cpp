@@ -26,6 +26,7 @@
 #include "config.hpp"
 #include "dbus.hpp"
 #include "icons.hpp"
+#include "logo.hpp"
 #include "theme.hpp"
 #include "icontheme.hpp"
 #include "image.hpp"
@@ -1490,7 +1491,7 @@ std::vector<Item> clipboard_items(Panel& p) {
 // ------------------------------------------------------------------ settings
 struct Widget { const char* id; const char* label; };
 const Widget WIDGETS[] = {
-    {"claude", "Claude button"},     {"logo", "Arch logo"},          {"search", "Search"},
+    {"claude", "Claude button"},     {"logo", "Logo"},               {"search", "Search"},
     {"control", "Control centre"},
     {"wallpaper", "Wallpaper picker"}, {"workspaces", "Workspaces"}, {"title", "Window title"},
     {"clock", "Clock"},              {"media", "Now playing"},       {"notifications", "Notifications"},
@@ -1756,6 +1757,15 @@ std::vector<Item> settings_items(Panel& p) {
                                                 : "numbers, a highlight sliding behind the current one";
         items.push_back(action("Workspaces: " + ws, std::string(what) + " · Enter for the next", icon::dock_top, theme::blue,
                                [cycle, ws] { return cycle("bar_workspaces", {"numbers", "pills", "pacman"}, ws); }));
+    }
+    {
+        const std::string now  = c.bar_logo.empty() || !logo::by_id(c.bar_logo) ? "auto" : c.bar_logo;
+        const auto&       mark = logo::pick(now);
+        const std::string what = now == "auto" ? std::string("this system's (") + mark.id + ")" : "always this one";
+        std::vector<std::string> all{"auto"};
+        for (auto& m : logo::marks) all.push_back(m.id);
+        items.push_back(action("Logo: " + now, what + " · Enter for the next", mark.glyph, theme::hex(mark.rgb),
+                               [cycle, now, all] { return cycle("bar_logo", all, now); }));
     }
     items.push_back(toggle("Media as a card", "Album art, title over artist, previous / play / next", icon::music,
                            c.bar_media == "card", bar_look("bar_media", "card", "text")));

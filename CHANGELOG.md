@@ -8,6 +8,11 @@ and versions follow [semantic versioning](https://semver.org/). Every number und
 
 ### Added
 
+- **`bar_logo`**: the logo widget shows the system it runs on (read from `/etc/os-release`), so the
+  NixOS snowflake on NixOS and the Arch logo on Arch, each in its own colour; or set it to one of
+  25 distro marks (Settings → Bar → Logo, Enter for the next). The widget was always the Arch logo.
+  The mark is centred in its pill by what it draws: Nerd Font logos spill past their advance
+  width, which left the NixOS snowflake about 3.5 px right of centre.
 - **`eclipse-switch serpantinum`** again: `./install-serpantinum.sh` sets up Serpantinum 2.2.10 (and
   its core and gamma helpers, checked against its own PKGBUILD's checksums) in
   `~/.local/share/serpantinum`, on your own keybinds (`~/.config/hypr.serpantinum` loads

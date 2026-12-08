@@ -33,6 +33,11 @@ int text(cairo_t* cr, double x, double y, const std::string& s, const TextOpts& 
 // Draw text vertically centred on cy.
 int text_vcenter(cairo_t* cr, double x, double cy, const std::string& s, const TextOpts& o = {});
 
+// Draw a glyph centred on (cx, cy) by its ink (what it actually draws: icon glyphs such as a
+// distro logo can spill past their advance, which is what measure() gives), so a mark such
+// as the NixOS snowflake sits in the middle of its pill.
+void glyph_centered(cairo_t* cr, double cx, double cy, const std::string& s, const TextOpts& o = {});
+
 std::string escape_markup(const std::string& s);
 
 } // namespace draw

@@ -13,13 +13,13 @@
 #include "deskwidgets.hpp"
 #include "draw.hpp"
 #include "icons.hpp"
+#include "logo.hpp"
 #include "image.hpp"
 #include "util.hpp"
 
 namespace {
 // Nerd Font glyphs (checked against JetBrainsMono Nerd Font's glyph names)
 const char* ICON_CLAUDE     = "\U000F0674"; // sparkles
-const char* ICON_ARCH       = "";     // linux-archlinux
 const char* ICON_SEARCH     = "\U000F0349"; // md-magnify
 const char* ICON_WALLPAPER  = "\U000F02F9"; // md-image_multiple
 const char* ICON_MUSIC      = "\U000F075A";
@@ -289,7 +289,10 @@ std::vector<Bar::Piece> Bar::build(const std::string& names) {
             ~Tag() { for (size_t k = from; k < v.size(); k++) v[k].widget = n; }
         } tag{out, out.size(), name};
         if (name == "claude") add(Hit::Claude, ICON_CLAUDE, theme::peach);
-        else if (name == "logo") add(Hit::Logo, ICON_ARCH, theme::hex(0x1793d1));
+        else if (name == "logo") {
+            const auto& mark = logo::pick(config().bar_logo);
+            add(Hit::Logo, mark.glyph, theme::hex(mark.rgb));
+        }
         else if (name == "search") add(Hit::Search, ICON_SEARCH, theme::blue);
         else if (name == "control") add(Hit::Control, icon::tune, theme::lavender);
         else if (name == "wallpaper") add(Hit::Wallpaper, ICON_WALLPAPER, theme::blue);
@@ -880,6 +883,10 @@ void Bar::paint(cairo_t* cr, const Piece& p, double cy) {
             draw::measure(p.icon, {theme::font_big}, tw, th);
             draw::text_vcenter(cr, p.x + (p.w - tw) / 2.0, cy, p.icon, {theme::font_big, theme::fade(p.icon_color, alpha)});
         }
+        return;
+    }
+    if (p.hit == Hit::Logo && p.label_w == 0) { // the distro mark: centred by what it draws
+        draw::glyph_centered(cr, p.x + p.w / 2.0, cy, p.icon, {theme::font_big, p.icon_color});
         return;
     }
     double x = p.x + (p.hit == Hit::Title ? 0 : 10);

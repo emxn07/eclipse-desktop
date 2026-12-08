@@ -115,6 +115,20 @@ int text_vcenter(cairo_t* cr, double x, double cy, const std::string& s, const T
     return w;
 }
 
+void glyph_centered(cairo_t* cr, double cx, double cy, const std::string& s, const TextOpts& o) {
+    PangoLayout*   l = layout_for(cr, s, o);
+    PangoRectangle ink;
+    pango_layout_get_extents(l, &ink, nullptr);
+    const double w = (double)ink.width / PANGO_SCALE, h = (double)ink.height / PANGO_SCALE;
+    // the ink's middle on (cx, cy); a whole-pixel start keeps the font's own hinting, which at
+    // bar size draws the mark more evenly than an unhinted outline does (measured)
+    color(cr, o.color);
+    cairo_move_to(cr, std::round(cx - w / 2 - (double)ink.x / PANGO_SCALE),
+                  std::round(cy - h / 2 - (double)ink.y / PANGO_SCALE));
+    pango_cairo_show_layout(cr, l);
+    g_object_unref(l);
+}
+
 std::string escape_markup(const std::string& s) {
     gchar*      e = g_markup_escape_text(s.c_str(), -1);
     std::string r = e;

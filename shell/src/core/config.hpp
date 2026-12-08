@@ -45,6 +45,7 @@ struct Config {
     int         bar_height   = 34;          // logical px, 24 to 56
     // How some widgets look (after Serpantinum's bar; the first value is Eclipse's own)
     std::string bar_workspaces = "numbers"; // numbers (a highlight slides behind the current one), pills (dots; the current one a wide pill), or pacman
+    std::string bar_logo = "auto";        // the logo widget: auto (this system's, from /etc/os-release), or arch, nixos, fedora... (core/logo.hpp)
     std::string bar_clock      = "text";    // text (clock_format), or material (a big hour, the minutes lower beside it, then the date)
     std::string bar_media      = "text";    // text (one line), or card (art, title over artist, previous / play / next)
     std::string dashboard      = "off";

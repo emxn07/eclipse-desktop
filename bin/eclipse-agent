@@ -428,7 +428,7 @@ memory_cmd() {
         ed="$(setting editor "")"
         term="$(setting terminal foot)"
         if [ -n "$ed" ]; then exec setsid -f sh -c "$ed \"\$1\"" sh "$memory" >/dev/null 2>&1
-        else exec setsid -f $term "${EDITOR:-nvim}" "$memory" >/dev/null 2>&1; fi
+        else exec setsid -f $term "$(command -v nvim >/dev/null && echo nvim || echo "${EDITOR:-nano}")" "$memory" >/dev/null 2>&1; fi
     fi
     cat "$memory" 2>/dev/null || echo "(nothing yet)"
 }

@@ -8,6 +8,9 @@
 #   eclipse-switch caelestia        use Caelestia from your next login (~/.config/hypr.caelestia)
 #   eclipse-switch eclipse --now    switch right away, without logging out (your windows stay open)
 #
+# A setup can bring its own start/stop script as ~/.config/hypr.<name>/shell, called with
+# start | stop | running | layers (layers: the Hyprland layer namespaces it puts on screen).
+#
 # ~/.config/hypr is a symlink to one of the hypr.<name> folders. Nothing is ever deleted.
 set -euo pipefail
 
@@ -52,6 +55,17 @@ stop_caelestia() {
     caelestia shell -k >/dev/null 2>&1 || true
 }
 caelestia_running() { pgrep -f "qs -c caelestia" >/dev/null 2>&1; }
+
+# Setups with their own ./shell script: stop every one that's running, except $1.
+stop_hooked() {
+    local d n
+    for d in "$cfg"/hypr.*/; do
+        d="${d%/}"; n="${d##*/hypr.}"
+        [ "$n" = "${1:-}" ] && continue
+        [ -x "$d/shell" ] && "$d/shell" running >/dev/null 2>&1 && "$d/shell" stop >/dev/null 2>&1
+    done
+    return 0
+}
 
 # A Quickshell shell that can't load leaves a blank screen (no bar, no wallpaper): unless a surface
 # of it (Hyprland layer namespace matching $2) is up within 10 s, stop it, go back to Eclipse and
@@ -165,6 +179,7 @@ case "$name" in
         stop noctalia serpantinumd quickshell
         stop_serpantinum_helpers
         stop_caelestia
+        stop_hooked
         hyprctl reload >/dev/null
         stop hypridle        # eclipsed does this itself now; two would both suspend the machine
         pgrep -x eclipsed >/dev/null || hypr_exec "$bin/eclipse-shell"
@@ -176,6 +191,7 @@ case "$name" in
         stop eclipse-shell eclipsed hypridle eclipse-launch serpantinumd
         stop_serpantinum_helpers
         stop_caelestia
+        stop_hooked
         hyprctl reload >/dev/null
         pgrep -x noctalia >/dev/null || hypr_exec noctalia
         ;;
@@ -184,6 +200,7 @@ case "$name" in
         # reach it through eclipse-serpantinum. It has its own password prompts, so polkit-gnome goes.
         stop eclipse-shell eclipsed hypridle eclipse-launch noctalia polkit-gnome-au
         stop_caelestia
+        stop_hooked
         hyprctl reload >/dev/null
         pgrep -f "serpantinum/app/src/quickshell" >/dev/null || hypr_exec "$bin/serpantinumd start"
         started_or_back Serpantinum "wallpaper-bg|qs-popups|serpantinum" stop_serpantinum_helpers
@@ -193,6 +210,7 @@ case "$name" in
         # so every keybind stays yours. Caelestia locks and sleeps when idle itself.
         stop eclipse-shell eclipsed hypridle eclipse-launch noctalia serpantinumd
         stop_serpantinum_helpers
+        stop_hooked
         hyprctl reload >/dev/null
         caelestia_running || hypr_exec "caelestia shell -d"
         started_or_back Caelestia "caelestia-" stop_caelestia
@@ -200,8 +218,20 @@ case "$name" in
         [ -x "$agent" ] && ! pgrep -x polkit-gnome-au >/dev/null && hypr_exec "$agent"
         ;;
     *)
+        if [ -x "$target/shell" ]; then   # a setup with its own start/stop script
+            stop eclipse-shell eclipsed hypridle eclipse-launch noctalia serpantinumd
+            stop_serpantinum_helpers
+            stop_caelestia
+            stop_hooked "$name"
+            hyprctl reload >/dev/null
+            hypr_exec "$target/shell start"
+            started_or_back "$name" "$("$target/shell" layers)" "$target/shell stop"
+            agent=/usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1
+            [ -x "$agent" ] && ! pgrep -x polkit-gnome-au >/dev/null && hypr_exec "$agent"
+        else
         hyprctl reload >/dev/null
         echo "Loaded the $name config. Its startup apps run at your next login."
+        fi
         ;;
 esac
 

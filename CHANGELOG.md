@@ -8,6 +8,10 @@ and versions follow [semantic versioning](https://semver.org/). Every number und
 
 ### Added
 
+- `eclipse-switch` starts and stops setups that bring their own script: a setup whose folder
+  (`~/.config/hypr.NAME`) has an executable `shell` is started with `shell start`, stopped with
+  `shell stop` when you switch away, and checked on screen with the layer names `shell layers`
+  prints (falling back to Eclipse if nothing appears).
 - **`bar_logo`**: the logo widget shows the system it runs on (read from `/etc/os-release`), so the
   NixOS snowflake on NixOS and the Arch logo on Arch, each in its own colour; or set it to one of
   25 distro marks (Settings → Bar → Logo, Enter for the next). The widget was always the Arch logo.

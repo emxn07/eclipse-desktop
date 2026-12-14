@@ -8,6 +8,28 @@ and versions follow [semantic versioning](https://semver.org/). Every number und
 
 ### Added
 
+- **The agent.** `? request` in the launcher (or ✦ on the bar) hands it to Claude Code, which does
+  it with this desktop's own tools and answers in the new **Claude panel**
+  (`eclipse-launch --agent`): the answer as it is written (the panel watches it with inotify;
+  nothing runs while you don't ask), the tool it is using, a line for a follow-up (Enter carries
+  on, Ctrl + Enter starts afresh), Stop, "Continue in Claude Code" and "Copy the answer".
+  Ctrl + Enter on the launcher's `?` row still opens Claude Code in a terminal. `bin/eclipse-agent`
+  runs each ask: Claude Code in `dontAsk` mode with a fixed list of tools (eclipse-msg, hyprctl,
+  wpctl, brightnessctl, playerctl, nmcli, bluetoothctl, powerprofilesctl, read-only commands), no
+  web access, notes written fresh for it on every ask from `eclipsed --help`, and the focused
+  window's name in front of the request. Settings `agent_model` (sonnet) and `agent_effort` (low).
+- **eclipse-msg `get KEY`, `set KEY VALUE`, `unset KEY`**: one eclipse.conf setting, read or
+  changed (applied by the file watch). Settings that run a command (`terminal`, `claude`,
+  `custom.*`...) are refused: those only by editing the file.
+- **The agent's context**: SUPER + SHIFT + A asks about the selected text (or the clipboard),
+  SUPER + CTRL + A about an area of the screen you draw (`eclipse-agent about selection|screen`).
+- ✦ on the bar turns yellow while the agent works (its tooltip says on what); a click opens the
+  Claude panel, a right-click Claude Code. Answers you didn't read in the panel come as a
+  notification ("Continue in Claude Code"; a click on it opens the panel).
+- `agent_digest = on` (off by default): after you unlock, if you were away 10 minutes or more and
+  at least two notifications came in, Claude sums them up in one. eclipse-lock now tells eclipsed
+  when it has locked (`eclipse-msg locked`).
+- `shell/tests/agent-test.sh` (20 checks, with a stand-in agent); `typekeys` knows `slash`.
 - `eclipse-switch` starts and stops setups that bring their own script: a setup whose folder
   (`~/.config/hypr.NAME`) has an executable `shell` is started with `shell start`, stopped with
   `shell stop` when you switch away, and checked on screen with the layer names `shell layers`

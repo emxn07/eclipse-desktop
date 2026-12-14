@@ -7,6 +7,7 @@
 #include <poll.h>
 #include <signal.h>
 #include <sys/inotify.h>
+#include <set>
 #include <malloc.h>
 #include <sys/signalfd.h>
 #include <sys/timerfd.h>
@@ -155,6 +156,8 @@ constexpr const char* HELP =
     "theme [NAME] | theme-mode dark|light|toggle  colours (no argument: say what is set)\n"
     "screenshot area|screen|window|annotate       take one: copied, saved, and shown with buttons\n"
     "claude [PROMPT]                              open Claude Code in claude_folder\n"
+    "get KEY | set KEY VALUE | unset KEY          read or change one eclipse.conf setting (not ones that run commands)\n"
+    "agent status                                 what the agent (eclipse-agent, ? in the launcher) is doing\n"
     "lock                                         lock the screen\n"
     "timer [start [MIN]|pause|toggle|reset|stopwatch|pomodoro|status]   the timer, stopwatch and pomodoro (desk_timer shows it)\n"
     "media play-pause|next|previous|stop   the music the bar shows (the media keys)\n"
@@ -967,6 +970,17 @@ int main(int argc, char** argv) {
         return "error unknown request";
     };
 
+    // The agent (eclipse-agent): its answers come back here as notifications. And when
+    // eclipse-lock last locked, for agent_digest (what came in while you were away).
+    const std::string agent_dir = util::env_or("XDG_RUNTIME_DIR", "/tmp") + "/eclipse-agent";
+    time_t            locked_since = 0;
+    // Settings that hold a command Eclipse runs: the agent's `set` can't change these.
+    auto runs_a_command = [](const std::string& key) {
+        static const std::set<std::string> keys = {"terminal", "editor", "launcher", "claude", "system_monitor", "network",
+                                                   "bluetooth", "audio", "power_menu", "idle_suspend_command"};
+        return keys.count(key) || key.rfind("custom.", 0) == 0 || key.rfind("calendar.", 0) == 0;
+    };
+
     auto command = [&](const std::string& line) -> std::string {
         if (line.find('\t') != std::string::npos) { // from a panel: arguments may contain spaces
             std::vector<std::string> parts;
@@ -1021,7 +1035,66 @@ int main(int argc, char** argv) {
         if (w[0] == "unlocked") { // eclipse-lock let you back in: the bar's widgets rise in, as at login
             if (config().login_animation != "off")
                 for (auto& b : bars) b->replay_intro();
+            // agent_digest: locked for 10 minutes or more, Claude sums up what came in meanwhile
+            if (config().agent_digest == "on" && locked_since > 0 && time(nullptr) - locked_since >= 600)
+                util::spawn("eclipse-agent digest " + std::to_string((long)locked_since));
+            locked_since = 0;
             return "ok";
+        }
+        if (w[0] == "locked") { // eclipse-lock has locked the session
+            if (locked_since == 0) locked_since = time(nullptr);
+            return "ok";
+        }
+        if (w[0] == "agent") { // eclipse-agent reports: working QUESTION | done [seen]; or: status
+            const std::string a = arg(1);
+            if (a == "working") {
+                const size_t at   = line.find("working") + 7;
+                state.agent_busy     = true;
+                state.agent_question = util::trim(line.substr(at));
+                for (auto& b : bars) b->redraw();
+                return "ok";
+            }
+            if (a == "done") {
+                state.agent_busy = false;
+                for (auto& b : bars) b->redraw();
+                if (arg(2) == "seen") return "ok"; // read in the Claude panel already
+                const std::string q      = util::read_file(agent_dir + "/question").value_or("");
+                std::string       answer = util::trim(util::read_file(agent_dir + "/answer").value_or(""));
+                const bool        failed = util::trim(util::read_file(agent_dir + "/state").value_or("")) == "failed";
+                if (answer.size() > 600) answer = answer.substr(0, 600) + "…";
+                notifier.post("Claude", failed ? "Claude couldn't answer" : q.empty() ? "Claude" : q, answer, failed ? 12000 : 20000, "",
+                              {{"continue", "Continue in Claude Code"}}, [](const std::string& key) {
+                                  if (key == "continue") util::spawn("eclipse-agent chat --continue");
+                                  else util::spawn("eclipse-msg launch --agent"); // the popup itself: the whole answer
+                              });
+                return "ok";
+            }
+            if (a == "status" || a.empty()) return state.agent_busy ? "working " + state.agent_question : "idle";
+            return "error usage: agent working QUESTION | done [seen] | status";
+        }
+        if (w[0] == "get" && w.size() == 2) { // one eclipse.conf line's value, as written
+            std::istringstream conf(util::read_file(Config::path()).value_or(""));
+            for (std::string l; std::getline(conf, l);) {
+                l = util::trim(l);
+                if (l.empty() || l[0] == '#') continue;
+                const size_t eq = l.find('=');
+                if (eq != std::string::npos && util::trim(l.substr(0, eq)) == w[1]) return util::trim(l.substr(eq + 1));
+            }
+            return "(not set)";
+        }
+        if ((w[0] == "set" && w.size() >= 3) || (w[0] == "unset" && w.size() == 2)) { // change one setting (the agent's way in)
+            const std::string& key = w[1];
+            if (key.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_.-") != std::string::npos)
+                return "error not a setting name: " + key;
+            if (runs_a_command(key)) return "error " + key + " runs a command, so it can only be changed by editing eclipse.conf";
+            bool ok;
+            if (w[0] == "unset") ok = config_unset(key);
+            else {
+                const size_t at = line.find(key, 3) + key.size();
+                ok              = config_set(key, util::trim(line.substr(at)));
+            }
+            if (!ok) return "error couldn't write " + Config::path();
+            return "ok"; // the change is seen by the eclipse.conf watch, which applies it
         }
         if (w[0] == "osd") {
             if (arg(1) == "volume") show_volume(Audio::Kind::Output, false);

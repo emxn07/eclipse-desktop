@@ -61,6 +61,8 @@ packages=(
     grim slurp swappy wl-clipboard cliphist libnotify brightnessctl playerctl wireplumber pavucontrol
     btop networkmanager bluez bluez-utils blueman power-profiles-daemon hyprsunset wf-recorder
     unicode-emoji noto-fonts-emoji gnome-keyring thunar nano sound-theme-freedesktop pipewire-audio
+    # the agent (? in the launcher) reads Claude Code's answers as they stream in
+    jq
 )
 if [ "$do_packages" -eq 1 ]; then
     say "Checking packages"
@@ -112,6 +114,7 @@ install -m755 "$here/bin/eclipse-switch" "$bin/eclipse-switch"
 install -m755 "$here/bin/eclipse-shell" "$bin/eclipse-shell"
 install -m755 "$here/bin/eclipse-checklist" "$bin/eclipse-checklist"
 install -m755 "$here/bin/eclipse-update" "$bin/eclipse-update"
+install -m755 "$here/bin/eclipse-agent" "$bin/eclipse-agent"
 # where this copy is, for eclipse-update
 mkdir -p "${XDG_STATE_HOME:-$HOME/.local/state}/eclipse"
 printf '%s\n' "$here" > "${XDG_STATE_HOME:-$HOME/.local/state}/eclipse/source"

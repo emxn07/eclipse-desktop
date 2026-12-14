@@ -931,7 +931,12 @@ int main(int argc, char** argv) {
             break;
         }
         if (unlocked) break; // the grace period let you back in
-        if (lock.locked && locked_at == 0) locked_at = boot_seconds();
+        if (lock.locked && locked_at == 0) {
+            locked_at = boot_seconds();
+#ifndef ECLIPSE_LOCK_TEST_PAM_DIR
+            util::spawn("eclipse-msg locked"); // eclipsed notes when (agent_digest: what came in while you were away)
+#endif
+        }
         if (status.process() & Status::MediaChanged) { read_info(); read_facts(); redraw(true); }
         // the dashboard closes after 30 s without a key (and nothing typed)
         if (dash_open && secret.len == 0 && !auth.busy() && boot_seconds() - last_key > 30) {

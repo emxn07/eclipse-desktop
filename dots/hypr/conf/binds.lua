@@ -82,6 +82,9 @@ create_bind("SUPER + SHIFT + B", run(apps.msg .. " bar toggle"), nil, "Show / hi
 create_bind("CAPS + Caps_Lock", run(apps.msg .. " lock-keys"), { release = true, non_consuming = true })
 create_bind(vars.kbSleep, run(vars.sleepGestureCmd), locked, "Sleep")
 create_bind("SUPER + A", run(apps.msg .. " claude || " .. apps.claude), nil, "Claude, in a floating window")
+-- The agent (? in the launcher) with something attached: the text you selected, or an area you draw
+create_bind("SUPER + SHIFT + A", run("eclipse-agent about selection"), nil, "Ask Claude about the selected text")
+create_bind("SUPER + CTRL + A", run("eclipse-agent about screen"), nil, "Ask Claude about an area of the screen")
 
 -------------------------------------------------- apps
 create_bind({ vars.kbTerminal, "SUPER + Return" }, run(apps.terminal), nil, "Terminal")

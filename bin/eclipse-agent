@@ -1,0 +1,244 @@
+#!/usr/bin/env bash
+# eclipse-agent: Eclipse's agent. Ask in plain words ("turn the volume down", "make the bar
+# islands", "why is my fan loud?"); Claude Code does it with this desktop's own tools. The answer
+# streams into the launcher's Claude panel (eclipse-launch --agent) and comes as a notification.
+#
+#   eclipse-agent ask [--follow] REQUEST   ask (--follow: carry on from the last answer)
+#   eclipse-agent about selection|screen   attach the selected text, or an area of the screen
+#                                          you draw, to your next ask; the Claude panel opens
+#   eclipse-agent chat [--continue]        Claude Code in a terminal, in the agent's folder
+#   eclipse-agent stop                     stop the ask that is running
+#   eclipse-agent digest SINCE             sum up the notifications since SINCE (seconds since
+#                                          1970); eclipsed runs it after unlocking (agent_digest)
+#   eclipse-agent status                   idle / working / done / failed / stopped
+#
+# A quick ask runs Claude Code with --permission-mode dontAsk and only the commands in `allowed`
+# below: nothing else can run, and nothing asks. No web access: only what you typed, the
+# focused window's name and what you attached go in. A chat in a terminal is ordinary Claude
+# Code, which asks before it does anything else.
+#
+# Settings (eclipse.conf): agent_model (default sonnet), agent_effort (default low).
+# Needs: claude (Claude Code), jq; wl-paste for `about selection`, slurp and grim for `about screen`.
+set -u
+
+run="${XDG_RUNTIME_DIR:-/tmp}/eclipse-agent"                     # what the panel and eclipsed read
+work="${XDG_DATA_HOME:-$HOME/.local/share}/eclipse/agent"         # Claude's folder (its notes, its conversations)
+mkdir -p "$run" "$work"
+claude="$(command -v claude || echo "$HOME/.local/bin/claude")"
+
+msg() { eclipse-msg "$@" >/dev/null 2>&1; }
+setting() { # eclipse.conf value, or $2
+    local v
+    v="$(eclipse-msg get "$1" 2>/dev/null)"
+    case "$v" in "" | error* | "(not set)") echo "$2" ;; *) echo "$v" ;; esac
+}
+alive() { [ -n "${1:-}" ] && kill -0 "$1" 2>/dev/null; }
+busy() { [ "$(cat "$run/state" 2>/dev/null)" = working ] && alive "$(cat "$run/pid" 2>/dev/null)"; }
+viewing() { alive "$(cat "$run/viewing" 2>/dev/null)"; } # the Claude panel is open and showing it
+
+# What a quick ask may run. Read-only tools, the desktop's settings and devices, and Eclipse itself.
+allowed=(
+    "Bash(eclipse-msg:*)"
+    "Bash(hyprctl:*)" "Bash(wpctl:*)" "Bash(brightnessctl:*)" "Bash(playerctl:*)"
+    "Bash(nmcli:*)" "Bash(bluetoothctl:*)" "Bash(powerprofilesctl:*)" "Bash(upower:*)"
+    "Bash(notify-send:*)" "Bash(wl-copy:*)" "Bash(wl-paste:*)" "Bash(xdg-open:*)"
+    "Bash(date:*)" "Bash(cal:*)" "Bash(uptime:*)" "Bash(free:*)" "Bash(df:*)" "Bash(ps:*)"
+    "Bash(ls:*)" "Bash(cat:*)" "Bash(grep:*)" "Bash(head:*)" "Bash(tail:*)"
+    "Read" "Glob" "Grep"
+)
+
+notes() { # the agent's CLAUDE.md, written fresh so it always matches this Eclipse
+    local conf="${XDG_CONFIG_HOME:-$HOME/.config}/eclipse/eclipse.conf" docs="" d
+    for d in "$(dirname "$(readlink -f "$(command -v eclipsed 2>/dev/null || echo /)")")/../share/eclipse-desktop/dots/eclipse/eclipse.conf" \
+             "$(dirname "$(readlink -f "$0")")/../dots/eclipse/eclipse.conf"; do
+        [ -f "$d" ] && { docs="$(readlink -f "$d")"; break; }
+    done
+    {
+        cat <<EOF
+# You are Eclipse's agent
+
+You run inside the user's Eclipse desktop (Hyprland 0.57 with Eclipse: a bar, launcher, panels,
+notifications and lock screen, controlled with \`eclipse-msg\`). The user asks from the launcher
+(type ? and a request) or the ✦ on the bar. This file is rewritten before every ask.
+
+## How to answer
+
+- Your reply is shown in the launcher's Claude panel and in a notification. Keep it to one to
+  three short plain sentences: no markdown, no headings, no code blocks, no bullet lists.
+- Do it, don't describe how to. Then say what you did ("Volume set to 40%."), or give the answer.
+- Only the commands listed below are allowed; anything else is refused without asking.
+  **Run one plain command per Bash call**: no \`\$(...)\`, backticks, \`;\`, \`&&\` or \`|\`
+  (those are refused even when each part is allowed). Make several calls instead.
+- If the request needs more (editing files, installing things, the web), say in one sentence
+  that it needs a full chat: the Claude panel's "Continue in Claude Code".
+- British spelling. The user's keyboard is gb.
+- Never suspend, restart, shut down or log out: say it's in the power menu (CTRL + ALT + Delete).
+
+## Eclipse itself: eclipse-msg
+
+$(eclipsed --help 2>/dev/null | sed -n '/^Control it with eclipse-msg:/,/^Signals/p' | sed '1d;$d')
+
+Never run \`eclipse-msg quit\` (it stops the bar and everything Eclipse draws) or \`eclipse-msg lock\`
+unless the user asked for exactly that. A \`set\` is applied at once; settings that run commands
+can't be set.
+
+Every setting is documented in ${docs:-the comments of $conf}. The user's own values are in
+$conf: read it to see what is set now. Examples: \`eclipse-msg set bar_style islands\`,
+\`eclipse-msg set wallpaper ~/Pictures/Wallpapers/lain-bridge.jpg\`, \`eclipse-msg theme nord\`,
+\`eclipse-msg launch --wifi\` (opens the Wi-Fi panel), \`eclipse-msg dnd on\`.
+
+## The rest of the desktop
+
+- Hyprland 0.57 uses Lua: \`hyprctl dispatch 'hl.dsp.exec_cmd("firefox")'\` (open an app; always
+  this way), \`hyprctl dispatch 'hl.dsp.focus({ workspace = 3 })'\`,
+  \`hyprctl dispatch 'hl.dsp.window.move({ workspace = 3, window = "address:0x...", follow = false })'\`,
+  \`hyprctl dispatch 'hl.dsp.window.close({ window = "address:0x..." })'\`. Windows: \`hyprctl -j clients\`.
+  The full Lua API is in /run/current-system/sw/share/hypr/stubs/ (or /usr/share/hypr/stubs/);
+  read it when unsure, and if a dispatch errors, read the error and fix it.
+- Volume \`wpctl set-volume @DEFAULT_AUDIO_SINK@ 40%\`, brightness \`brightnessctl set 40%\`,
+  media \`playerctl\`, Wi-Fi \`nmcli\`, Bluetooth \`bluetoothctl\`, power profile \`powerprofilesctl\`,
+  battery \`upower -i /org/freedesktop/UPower/devices/battery_BAT0\`.
+- **Never join a new Wi-Fi network or pair a new Bluetooth device unless asked for exactly that.**
+
+## Context
+
+The request may start with the focused window ("Focused window: ..."), text the user selected,
+or the path of a screenshot of part of the screen: read that file to see it.
+EOF
+    } > "$work/CLAUDE.md.tmp" && mv -f "$work/CLAUDE.md.tmp" "$work/CLAUDE.md"
+}
+
+context() { # what goes in front of the request
+    local w
+    w="$(hyprctl -j activewindow 2>/dev/null | jq -r 'select(.class != null and .class != "") | "\(.class): \(.title)"' 2>/dev/null)"
+    [ -n "$w" ] && printf 'Focused window: %s\n' "$w"
+    if [ -s "$run/context.txt" ]; then
+        printf 'Text I selected:\n<<<\n%s\n>>>\n' "$(head -c 6000 "$run/context.txt")"
+    fi
+    if [ -s "$run/context.png" ]; then
+        mv -f "$run/context.png" "$run/attached.png"
+        printf 'A screenshot of part of my screen: %s (read it)\n' "$run/attached.png"
+    fi
+    rm -f "$run/context.txt" "$run/context.png"
+    printf '\n'
+}
+
+fail() {
+    printf '%s' "$1" > "$run/answer"
+    echo failed > "$run/state"
+    msg agent done "$(viewing && echo seen)"
+    exit 1
+}
+
+ask() {
+    local follow=0 q prompt model effort rc result
+    [ "${1:-}" = --follow ] && { follow=1; shift; }
+    q="$*"
+    [ -n "${q//[[:space:]]/}" ] || exit 0
+    if busy; then echo "eclipse-agent: still working on: $(cat "$run/question")" >&2; exit 1; fi
+    # our own process group, so `stop` ends Claude and the filters with us
+    if [ "$(ps -o pgid= -p $$ | tr -d ' ')" != "$$" ]; then
+        exec setsid -w "$0" ask $([ $follow = 1 ] && echo --follow) "$q"
+    fi
+    printf '%s' "$q" > "$run/question"
+    : > "$run/answer"; : > "$run/step"; rm -f "$run/stopped"
+    echo $$ > "$run/pid"; echo working > "$run/state"
+    msg agent working "$q"
+    command -v jq >/dev/null || fail "The agent needs jq, which isn't installed."
+    [ -x "$claude" ] || fail "Claude Code isn't installed (no claude command). Get it from claude.com/claude-code, then ask again."
+
+    notes
+    prompt="$(context)$q"
+    model="$(setting agent_model sonnet)"
+    effort="$(setting agent_effort low)"
+    args=(-p --model "$model" --effort "$effort" --permission-mode dontAsk --strict-mcp-config
+          --output-format stream-json --verbose --include-partial-messages --add-dir "$run")
+    [ $follow = 1 ] && args+=(--continue)
+
+    # The text appears in `answer` as it is written; each tool Claude uses goes in `step`.
+    (cd "$work" && printf '%s' "$prompt" | timeout 300 "$claude" "${args[@]}" --allowedTools "${allowed[@]}") 2> "$run/error" |
+        tee "$run/stream.jsonl" |
+        tee >(jq --unbuffered -r 'select(.type == "assistant") | .message.content[]? | select(.type == "tool_use")
+                | if .name == "Bash" then "Running " + (.input.command | tostring)
+                  elif .name == "Read" then "Reading " + (.input.file_path | tostring)
+                  else .name end' 2>/dev/null |
+              while IFS= read -r s; do printf '%s' "$s" > "$run/step.tmp" && mv -f "$run/step.tmp" "$run/step"; done) |
+        jq --unbuffered -j 'if .type == "stream_event" and .event.type == "content_block_delta" and .event.delta.type == "text_delta" then .event.delta.text
+                            elif .type == "stream_event" and .event.type == "message_stop" then "\n\n"
+                            else empty end' 2>/dev/null >> "$run/answer"
+    rc=${PIPESTATUS[0]}
+
+    if [ -e "$run/stopped" ]; then
+        printf '%s\n\n(Stopped.)' "$(cat "$run/answer")" > "$run/answer.tmp" && mv -f "$run/answer.tmp" "$run/answer"
+        echo stopped > "$run/state"
+    else
+        # the final reply alone (without the "let me check..." on the way there)
+        result="$(jq -r 'select(.type == "result") | .result // empty' "$run/stream.jsonl" 2>/dev/null | tail -c 20000)"
+        if [ -n "${result//[[:space:]]/}" ]; then
+            printf '%s' "$result" > "$run/answer.tmp" && mv -f "$run/answer.tmp" "$run/answer"
+            echo done > "$run/state"
+        elif [ -n "$(tr -d '[:space:]' < "$run/answer")" ]; then
+            echo done > "$run/state"
+        else
+            [ "$rc" = 124 ] && fail "Gave up after 5 minutes without an answer."
+            fail "No answer from Claude Code. $(tail -c 300 "$run/error" 2>/dev/null)"
+        fi
+    fi
+    : > "$run/step"
+    msg agent done "$(viewing && echo seen)"
+}
+
+about() {
+    case "${1:-}" in
+        selection)
+            local t
+            t="$(wl-paste --primary --no-newline 2>/dev/null)"
+            [ -n "$t" ] || t="$(wl-paste --no-newline 2>/dev/null)" # nothing selected: the clipboard
+            [ -n "$t" ] || { notify-send -a Claude "Nothing selected" "Select some text first, then ask about it."; exit 0; }
+            printf '%s' "$t" > "$run/context.txt" ;;
+        screen)
+            local region
+            region="$(slurp 2>/dev/null)" || exit 0
+            grim -l 1 -g "$region" "$run/context.png" || exit 1 ;;
+        *) echo "usage: eclipse-agent about selection|screen" >&2; exit 1 ;;
+    esac
+    msg launch --agent
+}
+
+chat() { # Claude Code in a terminal (eclipse.conf: claude), in the agent's folder
+    notes
+    local cmd
+    cmd="$(setting claude "foot --app-id eclipse-claude claude")"
+    [ "${1:-}" = --continue ] && cmd+=" --continue"
+    cd "$work" && setsid -f sh -c "$cmd" >/dev/null 2>&1 </dev/null
+}
+
+stop() {
+    busy || exit 0
+    touch "$run/stopped"
+    kill -TERM -- "-$(cat "$run/pid")" 2>/dev/null
+}
+
+digest() { # what came in while you were away, in a few sentences
+    local since="${1:-0}" hist list n summary
+    hist="${XDG_STATE_HOME:-$HOME/.local/state}/eclipse/notifications"
+    [ -f "$hist" ] || hist="${XDG_RUNTIME_DIR:-/tmp}/eclipse-notifications"
+    list="$(awk -F'\t' -v s="$since" '$1 + 0 >= s + 0 && $2 != "Claude" { print $2 ": " $3 " - " $4 }' "$hist" 2>/dev/null | head -40 | cut -c1-300)"
+    n="$(printf '%s' "$list" | grep -c .)"
+    [ "$n" -ge 2 ] || exit 0
+    [ -x "$claude" ] || exit 0
+    summary="$(cd "$work" && printf 'These notifications came in while I was away. Sum them up for me in at most three short plain sentences (no markdown), most important first, and say if anything needs me now:\n\n%s' "$list" |
+        timeout 120 "$claude" -p --model "$(setting agent_model sonnet)" --effort low --permission-mode dontAsk \
+            --strict-mcp-config --output-format text 2>/dev/null)"
+    [ -n "${summary//[[:space:]]/}" ] && notify-send -a Claude "While you were away ($n notifications)" "$summary"
+}
+
+case "${1:-}" in
+    ask)    shift; ask "$@" ;;
+    about)  shift; about "$@" ;;
+    chat)   shift; chat "$@" ;;
+    stop)   stop ;;
+    digest) shift; digest "$@" ;;
+    status) busy && echo working || cat "$run/state" 2>/dev/null || echo idle ;;
+    *)      sed -n '2,23p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+esac

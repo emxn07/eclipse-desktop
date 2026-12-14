@@ -1,7 +1,7 @@
 /* typekeys: type text into the compositor named by WAYLAND_DISPLAY, through a virtual
  * keyboard. Test tool only (see lock-test.sh); never installed.
  *
- *   typekeys "hello" enter      words are typed; "enter", "backspace", "escape", "up", "down", "capslock", "tab", "left", "right", "delete" are keys; "ctrl+v", "shift+down" hold a modifier;
+ *   typekeys "hello" enter      words are typed; "enter", "backspace", "escape", "up", "down", "capslock", "tab", "left", "right", "delete", "slash" are keys; "ctrl+v", "shift+down" hold a modifier;
  *                               "pause" waits two seconds with the keyboard still there
  */
 #define _GNU_SOURCE
@@ -42,7 +42,7 @@ static int named_key(const char* a) {
     return !strcmp(a, "enter") ? KEY_ENTER : !strcmp(a, "backspace") ? KEY_BACKSPACE : !strcmp(a, "escape") ? KEY_ESC
          : !strcmp(a, "down") ? KEY_DOWN : !strcmp(a, "up") ? KEY_UP : !strcmp(a, "capslock") ? KEY_CAPSLOCK
          : !strcmp(a, "tab") ? KEY_TAB : !strcmp(a, "left") ? KEY_LEFT : !strcmp(a, "right") ? KEY_RIGHT
-         : !strcmp(a, "delete") ? KEY_DELETE : -1;
+         : !strcmp(a, "delete") ? KEY_DELETE : !strcmp(a, "slash") ? KEY_SLASH : -1;
 }
 
 int main(int argc, char** argv) {

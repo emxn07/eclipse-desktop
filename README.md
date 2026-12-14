@@ -65,6 +65,16 @@ above compare the two shells as they are, not like for like.
   categories, a calculator, emoji (SUPER + . or `:fire`), and files, folders and web addresses (type `/`, `~` or an
   address; each opens in the app set for its type, and the row says which), all from one search box; ranking by use, icons from your icon
   theme, keyboard navigation, `?` to ask Claude.
+- **The agent**: `? make the bar islands`, `? turn the volume down`, `? why is my fan loud` in
+  the launcher, or ✦ on the bar. Claude Code does it with this desktop's own tools (`eclipse-msg`
+  for Eclipse itself and its settings, hyprctl, wpctl, nmcli, bluetoothctl...) and the answer
+  appears in the **Claude panel** as it is written, where you can ask a follow-up; it also comes
+  as a notification with "Continue in Claude Code". SUPER + SHIFT + A asks about the text you
+  selected, SUPER + CTRL + A about an area of the screen you draw; the focused window's name is
+  always included. Quick asks can only run those tools (Claude Code's `dontAsk` mode with a fixed
+  list) and never reach the web; ✦ turns yellow while it works. `agent_digest = on` (off by
+  default) sums up the notifications that came in while the screen was locked. Needs Claude
+  Code and jq; costs nothing until you ask (`bin/eclipse-agent`).
 - **Control centre** (the `control` widget, or "Control centre" in the launcher): your name,
   the date and uptime; tiles for Wi-Fi, Bluetooth, Do Not Disturb, night light, stay awake,
   power mode, dark mode, a screenshot and Settings (Enter or a click switches or acts,
@@ -257,6 +267,7 @@ shell/tests/open-test.sh shell/build
 shell/tests/privacy-test.sh shell/build
 shell/tests/notify-test.sh shell/build
 shell/tests/launch-test.sh shell/build
+shell/tests/agent-test.sh shell/build        # eclipse-msg get/set, the Claude panel, ? (a stand-in agent); own D-Bus session
 shell/tests/widgets-test.sh shell/build      # about 90 s (waits for a reminder)
 shell/tests/settings-test.sh shell/build     # Settings: typed values, pasting, Delete, choices, the sidebar
 shell/tests/wallpaper-test.sh shell/build    # fill modes, by the colours of a screenshot
@@ -348,6 +359,8 @@ to get the plain built-in value back, the "Default" below; the main ones:
 | `bar_left`, `bar_center`, `bar_right` | see file | widgets, in order |
 | `bar_position`, `bar_style` | `top`, `floating` | `bottom`, or `left` / `right` (a side bar); `full` (edge to edge), `islands` (a pill per widget, no strip) |
 | `bar_height` | `34` | 24 to 56 |
+| `agent_model`, `agent_effort` | `sonnet`, `low` | the agent's Claude model and how hard it thinks (`medium`, `high`) |
+| `agent_digest` | `off` | `on`: after unlocking, Claude sums up the notifications that came in |
 | `dashboard` | `off` | `on`: the clock opens the dashboard (right-click: the calendar) |
 | `edge_left`, `edge_right`, `corner_*` | `off` | hot edges and corners: a panel (`launcher`, `control`, `notifications`, `dashboard`, `windows`, `wallpaper`, `power`, `settings`) |
 | `bar_workspaces`, `bar_clock`, `bar_media`, `bar_pills` | `numbers`, `text`, `text`, `off` | Serpantinum's faces: `pills`, `material`, `card`, `on` |

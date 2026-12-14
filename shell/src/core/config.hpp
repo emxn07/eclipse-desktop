@@ -12,6 +12,9 @@ struct Config {
     std::string launcher_standby = "on";  // keep one launcher pre-loaded so it opens at once (a few MB); off to save them
     std::string claude       = "foot --app-id eclipse-claude claude";
     std::string claude_folder = "";      // where Claude starts; empty: ~/Projects if it exists, else home
+    std::string agent_model   = "sonnet"; // the agent (eclipse-agent: ? in the launcher): Claude model for quick asks
+    std::string agent_effort  = "low";    // ... and how hard it thinks: low, medium, high
+    std::string agent_digest  = "off";    // on: after unlocking, Claude sums up the notifications that came in
     std::string system_mon   = "foot --app-id eclipse-float btop";
     // nmtui in dark colours instead of its default cyan
     std::string network      = "foot --app-id eclipse-float env NEWT_COLORS='root=white,black;window=white,black;"

@@ -288,7 +288,7 @@ std::vector<Bar::Piece> Bar::build(const std::string& names) {
             std::vector<Piece>& v; size_t from; const std::string& n;
             ~Tag() { for (size_t k = from; k < v.size(); k++) v[k].widget = n; }
         } tag{out, out.size(), name};
-        if (name == "claude") add(Hit::Claude, ICON_CLAUDE, theme::peach);
+        if (name == "claude") add(Hit::Claude, ICON_CLAUDE, s.agent_busy ? theme::yellow : theme::peach); // yellow: working on an ask
         else if (name == "logo") {
             const auto& mark = logo::pick(config().bar_logo);
             add(Hit::Logo, mark.glyph, theme::hex(mark.rgb));
@@ -537,7 +537,9 @@ std::string Bar::tip_for(const Piece& p) const {
     auto pct      = [](int v) { return std::to_string(v) + "%"; };
     auto hm       = [](long min) { return min >= 60 ? std::to_string(min / 60) + " h " + std::to_string(min % 60) + " min" : std::to_string(min) + " min"; };
     switch (p.hit) {
-        case Hit::Claude: return "Claude Code  (SUPER + A)";
+        case Hit::Claude:
+            return s.agent_busy ? "Claude is working on: " + s.agent_question
+                                : "Ask Claude  ·  right-click: Claude Code (SUPER + A)";
         case Hit::Logo: return "Apps  ·  right-click: Settings";
         case Hit::Search: return "Search apps, windows, sums  (tap SUPER)";
         case Hit::Control: return "Control centre";
@@ -1550,7 +1552,10 @@ void Bar::click(uint32_t button, double x) {
     auto& s    = m_state;
     bool  left = button == BTN_LEFT;
     switch (p->hit) {
-        case Hit::Claude: open_claude(); break;
+        case Hit::Claude: // the Claude panel (the agent's answers); right-click: Claude Code in a terminal
+            if (button == BTN_RIGHT || !s.launch) open_claude();
+            else s.launch({"--agent"});
+            break;
         case Hit::Logo: open_panel(button == BTN_RIGHT ? "--settings" : "--apps", *p); break;
         case Hit::Control: open_panel("--control", *p); break;
         case Hit::Search:

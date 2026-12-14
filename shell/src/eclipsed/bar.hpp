@@ -32,6 +32,8 @@ struct BarState {
     // Show (non-empty text) or hide the tooltip for a widget centred at bar-relative x
     std::function<void(Output*, int x, const std::string& text)> tooltip;
     bool                  awake = false;     // "stay awake" is on
+    bool                  agent_busy = false; // the agent (eclipse-agent) is working on an ask
+    std::string           agent_question;     // ... this one
     std::function<void()> toggle_awake;
     // Open the launcher or a panel with these arguments (eclipsed hands them to the standby launcher)
     std::function<void(const std::vector<std::string>&)> launch;

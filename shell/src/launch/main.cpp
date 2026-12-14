@@ -42,7 +42,7 @@
 
 namespace {
 
-constexpr int INPUT_H = 52, TITLE_H = 46, ROW_H = 40, HEAD_H = 28, PAD = 8;
+constexpr int INPUT_H = 52, TITLE_H = 46, ROW_H = 40, HEAD_H = 28, PAD = 8, LINE_H = 22;
 constexpr int MAX_LIST_H = 9 * ROW_H;
 constexpr int CAL_CELL_W = 42, CAL_CELL_H = 34;
 constexpr int APP_ICON   = 26;         // app icons in the launcher, logical px
@@ -147,6 +147,7 @@ int surf_h(Mode m) { return (m == Mode::Dashboard || m == Mode::DeskMenu ? 0 : I
 int row_h(const Item& it) {
     if (it.kind == Kind::Hero) return faces::hero_h(it);
     if (it.kind == Kind::Slider && it.dial) return faces::DIAL_H;
+    if (it.line) return LINE_H;
     return it.kind == Kind::Header ? HEAD_H : it.kind == Kind::Cover ? COVER_H : it.kind == Kind::Player ? PLAYER_H : ROW_H;
 }
 double mono_s() {
@@ -572,6 +573,7 @@ int main(int argc, char** argv) {
             scroll     = 0;
         }
         if (p.mode != last_mode) {
+            if (last_mode == Mode::Agent) agent_panel_left(p);
             selected = 0, scroll = 0, last_mode = p.mode;
             surf.set_size(panel_w(p.mode) + 2 * EDGE, surf_h(p.mode)); // panels differ in size
             place(p.mode);
@@ -1710,6 +1712,12 @@ int main(int argc, char** argv) {
                                                  // tiles of a line take no height of their own, and must still be drawn
             drew((it.kind == Kind::Tile ? "tile:" : it.kind == Kind::Header ? "header:" : "row:") + it.title + (it.subtitle.empty() ? "" : " | " + it.subtitle));
             const double cy = y + h / 2.0;
+            if (it.line) { // a line of the Claude panel's answer: the whole width, regular text
+                draw::text_vcenter(cr, L.x + 20, cy, it.title, {theme::font, it.faded ? theme::overlay0 : theme::text, (int)L.w - 40});
+                drew("line:" + it.title);
+                y += h;
+                continue;
+            }
             if (it.kind == Kind::Player) {
                 draw_player(cr, it, i, y);
                 y += h;
@@ -2378,10 +2386,11 @@ int main(int argc, char** argv) {
     while (p.running) {
         client.before_poll();
         const bool idle_work = (p.mode == Mode::Apps && warm < p.apps.size()) || (thumbs && thumbs->pending()) || (covers && covers->pending()) || (discs && discs->pending());
-        pollfd fds[4] = {{client.fd(), POLLIN, 0}, {client.repeat_fd(), POLLIN, 0}, {sig_fd, POLLIN, 0}, {p.audio.fd(), POLLIN, 0}};
+        pollfd fds[5] = {{client.fd(), POLLIN, 0}, {client.repeat_fd(), POLLIN, 0}, {sig_fd, POLLIN, 0}, {p.audio.fd(), POLLIN, 0},
+                         {p.agent_fd, POLLIN, 0}}; // (-1, ignored, until the Claude panel is used)
         int wait = p.recheck_ms > 0 && rechecks < 20 ? p.recheck_ms : -1;
         if (p.live_ms > 0 && (wait < 0 || p.live_ms < wait)) wait = p.live_ms;
-        int n = poll(fds, 4, idle_work ? 0 : wait);
+        int n = poll(fds, 5, idle_work ? 0 : wait);
         if (n < 0 && errno != EINTR) break;
         client.after_poll(fds[0].revents & POLLIN);
         if (fds[0].revents & (POLLERR | POLLHUP)) break;
@@ -2395,6 +2404,11 @@ int main(int argc, char** argv) {
             }
         }
         if (fds[3].revents) p.audio.dispatch();
+        if (fds[4].revents & POLLIN) { // the agent wrote more of its answer (or finished)
+            char buf[4096];
+            while (read(p.agent_fd, buf, sizeof buf) > 0) {}
+            if (p.mode == Mode::Agent) { p.rebuild(); refresh(); full_redraw(); }
+        }
         if (p.audio_changed && dragging < 0) { // something else changed the volume or the devices
             p.audio_changed = false;
             if (p.mode == Mode::Audio) { p.rebuild(); refresh(); full_redraw(); }
@@ -2434,6 +2448,7 @@ int main(int argc, char** argv) {
         on_close();
     }
     remove_pidfile();
+    agent_panel_left(p);
     if (p.mode == Mode::Dmenu) {
         if (!p.dmenu_chosen) return 1;
         printf("%s\n", p.dmenu_choice.c_str());

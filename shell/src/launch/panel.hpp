@@ -14,7 +14,8 @@
 // that drop down from the bar.
 enum class Mode {
     Apps, Power, Wallpaper, Notifications, Wifi, Bluetooth, Audio, Brightness,
-    Battery, Media, Calendar, Clipboard, Settings, Keys, TrayMenu, Windows, Weather, Emoji, Dmenu, System, Control, Side, Dashboard, DeskMenu
+    Battery, Media, Calendar, Clipboard, Settings, Keys, TrayMenu, Windows, Weather, Emoji, Dmenu, System, Control, Side, Dashboard, DeskMenu,
+    Agent // the Claude panel: the agent's answer as it is written (eclipse-agent), and a line to ask the next thing
 };
 
 enum class Kind {
@@ -76,6 +77,7 @@ struct Item {
     std::string           note;            // Cover rows: a third, smaller line (a notification card: when)
     std::string           group;           // a notification card: its app (they are grouped by it)
     bool faded = false;                   // Info: drawn dim (a menu entry that is switched off)
+    bool line  = false;                   // Info: one line of a longer text (the Claude panel's answer): full width, close together
     bool page  = false;                   // Header: starts a page of Settings (its sidebar entry, with `icon`)
     bool notecard = false;                // a past notification, drawn as a card (the notification history)
     bool compact = false;                 // Tile: just its icon, in a short square (the desktop menu's top row)
@@ -146,6 +148,7 @@ struct Panel {
     int         live_ms    = 0; // rows show live readings: build them again this often while open (the system panel)
     int         recheck_ms = 0; // rows are waiting on something (a scan, Bluetooth waking up): build them again after this long
     bool        audio_changed = false; // PipeWire reported a change; rebuild the rows when convenient
+    int         agent_fd = -1; // Agent: inotify on the agent's folder, so its answer shows as it is written
     History     history;
     std::vector<App> apps;
     struct OpenWindow {
@@ -174,6 +177,9 @@ std::vector<App> launcher_apps();
 std::vector<Item> build_items(Panel& p);
 // What to show given the search text.
 std::vector<Item> filter_items(Panel& p);
+// The Claude panel is no longer on screen: stop watching the agent, and say we aren't showing
+// its answer any more (so eclipse-agent sends it as a notification again)
+void agent_panel_left(Panel& p);
 
 // The wallpaper picker's colour groups, in the order its chips show them, and each one's colour
 constexpr int WALL_HUES = 8;

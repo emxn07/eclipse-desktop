@@ -6,6 +6,7 @@
 #include <sys/un.h>
 #include <sys/stat.h>
 #include <sys/statvfs.h>
+#include <sys/inotify.h>
 #include <unistd.h>
 
 #include <algorithm>
@@ -25,6 +26,7 @@
 #include "calc.hpp"
 #include "config.hpp"
 #include "dbus.hpp"
+#include "draw.hpp"
 #include "icons.hpp"
 #include "logo.hpp"
 #include "theme.hpp"
@@ -409,16 +411,25 @@ std::vector<Item> app_results(Panel& p) {
             return false;
         }));
     };
-    auto ask = [&](const std::string& prompt) {
-        out.push_back(action("Ask Claude", prompt, icon::claude, theme::peach, [prompt] {
-            open_claude(prompt);
-            return false;
-        }));
+    auto ask = [&](const std::string& prompt) { // the agent: it does it, and the answer shows in the Claude panel
+        Item it = action("Ask Claude: " + prompt, "Enter: it does it here · Ctrl+Enter: in Claude Code instead", icon::claude, theme::peach,
+                         [&p, prompt] {
+                             util::spawn("eclipse-agent ask " + shell_quote(prompt));
+                             p.switch_to(Mode::Agent);
+                             return true;
+                         });
+        it.run_ctrl = [prompt] { open_claude(prompt); return false; };
+        out.push_back(std::move(it));
     };
-    if (!p.query.empty() && p.query[0] == '?') { // "? download the Arch ISO"; a bare "?" just opens it
+    if (!p.query.empty() && p.query[0] == '?') { // "? turn the volume down"; a bare "?" opens the Claude panel
         const std::string prompt = util::trim(p.query.substr(1));
-        if (prompt.empty()) open();
-        else ask(prompt);
+        if (prompt.empty()) {
+            out.push_back(action("Ask Claude", "the Claude panel: type what you want done", icon::claude, theme::peach, [&p] {
+                p.switch_to(Mode::Agent);
+                return true;
+            }));
+            open();
+        } else ask(prompt);
         return out;
     }
     if (path_results(p, out)) return out;
@@ -2942,6 +2953,7 @@ const std::vector<ModeInfo>& all_modes() {
         {Mode::Side, "--side", "Quick", icon::tune, false, 320},
         {Mode::Dashboard, "--dashboard", "Dashboard", icon::calendar, false, 1360},
         {Mode::DeskMenu, "--desktop-menu", "Desktop", icon::monitor, false, 230},
+        {Mode::Agent, "--agent", "Ask Claude to do something · Enter asks", icon::claude, true, 640},
     };
     return m;
 }
@@ -2956,6 +2968,155 @@ bool mode_from_flag(const std::string& flag, Mode& out) {
     for (auto& i : all_modes())
         if (flag == i.flag || (i.mode == Mode::Apps && (flag == "--apps" || flag.empty()))) { out = i.mode; return true; }
     return false;
+}
+
+// ------------------------------------------------------------------ the Claude panel
+// What the agent (bin/eclipse-agent) is doing, read from its folder in $XDG_RUNTIME_DIR:
+// `question`, `answer` (written as it streams in), `step` (the tool it is using now) and
+// `state`. The panel watches the folder with inotify, so the answer shows as it is written.
+namespace {
+
+std::string agent_dir() { return util::env_or("XDG_RUNTIME_DIR", "/tmp") + "/eclipse-agent"; }
+std::string agent_read(const char* name) { return util::read_file(agent_dir() + "/" + name).value_or(""); }
+
+bool agent_working() {
+    if (util::trim(agent_read("state")) != "working") return false;
+    const int pid = atoi(agent_read("pid").c_str());
+    return pid > 0 && kill(pid, 0) == 0;
+}
+
+// Text as lines no wider than `px` in the panel's font. Its own line breaks stay; a blank line
+// between paragraphs stays one blank line. Markdown's ** and leading "- " are tidied away.
+std::vector<std::string> wrap_text(const std::string& text, int px) {
+    std::vector<std::string> out;
+    std::istringstream       para(text);
+    for (std::string l; std::getline(para, l);) {
+        l = util::trim(l);
+        for (size_t at; (at = l.find("**")) != std::string::npos;) l.erase(at, 2);
+        if (l.rfind("- ", 0) == 0 || l.rfind("* ", 0) == 0) l = "•  " + l.substr(2);
+        if (l.empty()) {
+            if (!out.empty() && !out.back().empty()) out.push_back("");
+            continue;
+        }
+        std::string        cur;
+        std::istringstream words(l);
+        for (std::string w; words >> w;) {
+            const std::string t = cur.empty() ? w : cur + " " + w;
+            int tw = 0, th = 0;
+            draw::measure(t, {theme::font}, tw, th);
+            if (tw > px && !cur.empty()) { out.push_back(cur); cur = w; }
+            else cur = t;
+        }
+        if (!cur.empty()) out.push_back(cur);
+    }
+    while (!out.empty() && out.back().empty()) out.pop_back();
+    return out;
+}
+
+Item text_line(const std::string& t, bool faded = false) {
+    Item i  = info(t);
+    i.line  = true;
+    i.faded = faded;
+    return i;
+}
+
+} // namespace
+
+std::vector<Item> agent_items(Panel& p) {
+    std::vector<Item> out;
+    const std::string dir = agent_dir();
+    std::error_code   ec;
+    std::filesystem::create_directories(dir, ec);
+    if (p.agent_fd < 0) { // see the answer arrive (closed again when the panel goes)
+        p.agent_fd = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
+        if (p.agent_fd >= 0) inotify_add_watch(p.agent_fd, dir.c_str(), IN_CLOSE_WRITE | IN_MODIFY | IN_MOVED_TO | IN_DELETE);
+    }
+    // we are showing it: eclipse-agent then sends no notification for an answer read here
+    if (FILE* f = fopen((dir + "/viewing").c_str(), "w")) { fprintf(f, "%d\n", (int)getpid()); fclose(f); }
+
+    const bool        working = agent_working();
+    const std::string q       = util::trim(agent_read("question"));
+    const std::string answer  = agent_read("answer");
+    const std::string step    = util::trim(agent_read("step"));
+
+    // something attached to the next ask (eclipse-agent about selection|screen)
+    if (std::filesystem::exists(dir + "/context.txt", ec)) {
+        std::string t = util::trim(util::read_file(dir + "/context.txt").value_or(""));
+        for (char& c : t) if (c == '\n' || c == '\t') c = ' ';
+        if (t.size() > 70) t = t.substr(0, 70) + "…";
+        out.push_back(info("About the text you selected", "“" + t + "”", icon::clipboard, theme::lavender));
+    }
+    if (std::filesystem::exists(dir + "/context.png", ec))
+        out.push_back(info("About the part of the screen you picked", "type your question", icon::image, theme::lavender));
+
+    if (q.empty() && !working) { // nothing asked yet
+        out.push_back(header("Ask Claude to do something on this computer"));
+        for (const char* e : {"“turn the volume down to 30%”", "“make the bar islands and the theme nord”",
+                              "“connect my headphones”", "“what's using my battery?”", "“move Firefox to workspace 3”"})
+            out.push_back(text_line(e, true));
+        return out;
+    }
+
+    out.push_back(header(q));
+    const auto lines = wrap_text(answer, mode_info(Mode::Agent).width - 60);
+    if (lines.empty()) {
+        if (working) out.push_back(info(step.empty() ? "Thinking…" : step, "", icon::claude, theme::yellow));
+    } else {
+        for (auto& l : lines) out.push_back(text_line(l));
+        if (working && !step.empty()) out.push_back(text_line(step, true));
+    }
+    if (working) {
+        out.push_back(action("Stop", "Esc just closes this: the answer still comes, as a notification", icon::alert, theme::red, [] {
+            util::spawn("eclipse-agent stop");
+            return true;
+        }));
+        return out;
+    }
+    out.push_back(action("Continue in Claude Code", "a full chat in a terminal, which can do more", icon::claude, theme::peach, [] {
+        util::spawn("eclipse-agent chat --continue");
+        return false;
+    }));
+    if (!util::trim(answer).empty())
+        out.push_back(action("Copy the answer", "", icon::copy, theme::lavender, [answer] {
+            util::spawn("printf '%s' " + shell_quote(util::trim(answer)) + " | wl-copy");
+            return false;
+        }));
+    return out;
+}
+
+void agent_panel_left(Panel& p) {
+    if (p.agent_fd < 0) return;
+    close(p.agent_fd);
+    p.agent_fd = -1;
+    const std::string viewing = agent_dir() + "/viewing";
+    if (atoi(util::read_file(viewing).value_or("0").c_str()) == (int)getpid()) unlink(viewing.c_str());
+}
+
+// With something typed: asking it comes first. After an answer it carries on from it
+// (Ctrl + Enter: a new conversation instead).
+std::vector<Item> agent_results(Panel& p) {
+    const std::string typed = util::trim(p.query);
+    if (typed.empty()) return p.items;
+    std::vector<Item> out;
+    if (agent_working()) {
+        out.push_back(info("Claude is still working on the last one", "Stop it first, or wait for it", icon::claude, theme::yellow));
+    } else {
+        const bool answered = !util::trim(agent_read("question")).empty();
+        auto       ask      = [&p, typed](bool follow) {
+            util::spawn("eclipse-agent ask " + std::string(follow ? "--follow " : "") + shell_quote(typed));
+            p.query.clear();
+            p.rebuild();
+            return true;
+        };
+        Item it = action(answered ? "Ask: " + typed : "Ask Claude: " + typed,
+                         answered ? "Enter: carry on from the answer · Ctrl+Enter: a new question" : "Enter asks",
+                         icon::claude, theme::peach, [ask] { return ask(true); });
+        if (!answered) it.run = [ask] { return ask(false); };
+        it.run_ctrl = [ask] { return ask(false); };
+        out.push_back(std::move(it));
+    }
+    for (auto& it : p.items) out.push_back(it);
+    return out;
 }
 
 std::vector<Item> build_items(Panel& p) {
@@ -2986,6 +3147,7 @@ std::vector<Item> build_items(Panel& p) {
         case Mode::System: return system_items(p);
         case Mode::Control: return control_items(p);
         case Mode::Side: return side_items(p);
+        case Mode::Agent: return agent_items(p);
     }
     return {};
 }
@@ -3015,6 +3177,7 @@ std::vector<Item> filter_items(Panel& p) {
         return {it};
     }
     if (p.mode == Mode::Apps) return app_results(p);
+    if (p.mode == Mode::Agent) return agent_results(p);
     if (p.mode == Mode::Emoji) return emoji_results(p, p.query);
     if (!mode_info(p.mode).search || p.query.empty()) return p.items;
     std::string       q = lower(util::trim(p.query));

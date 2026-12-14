@@ -18,6 +18,13 @@
 #   eclipse-agent checkup                  a look over the system (disk, memory, failed services,
 #                                          how old the packages are), and the first step of any fix,
 #                                          for you to allow (a weekly timer can run it)
+#   eclipse-agent briefing                 daily briefing: weather, today's calendar and system check
+#   eclipse-agent routine ...              manage or run scheduled daily routines (list/add/remove/
+#                                          enable/disable/run/tick/--open)
+#   eclipse-agent workspace ...            list, find empty, save, open or gather Hyprland workspaces
+#   eclipse-agent find NAME [FOLDER]       files and folders by name (your home folder if none is given)
+#   eclipse-agent chat --new [PROMPT]      a full chat in a terminal with whoever answers now
+#   eclipse-agent doc PATH                 extract readable text from a document (pdf, docx, odt, txt...)
 #   eclipse-agent status                   idle / working / done / failed / stopped
 #
 # A quick ask runs Claude Code with --permission-mode dontAsk and only the commands in `allowed`
@@ -30,7 +37,8 @@
 # When Claude's usage limit is reached, Gemini (Antigravity CLI, signed in with Google) answers until it
 # resets, and a local model (Ollama) if Gemini can't; then Claude again. Settings (eclipse.conf):
 # agent_model (default sonnet), agent_effort (low), agent_gemini_model (agy's own default),
-# agent_local_model (qwen3.5:9b). AGENT_PROVIDER=claude never falls back.
+# agent_local_model (qwen3.5:9b), and agent_provider: auto (as above), or always claude, gemini or
+# local. AGENT_PROVIDER=... in the environment overrides it for one ask.
 # Needs: claude (Claude Code), jq; wl-paste for `about selection`, slurp and grim for `about screen`.
 set -u
 
@@ -60,11 +68,17 @@ allowed=(
     "Bash(notify-send:*)" "Bash(wl-copy:*)" "Bash(wl-paste:*)" "Bash(xdg-open:*)"
     "Bash(date:*)" "Bash(cal:*)" "Bash(uptime:*)" "Bash(free:*)" "Bash(df:*)" "Bash(ps:*)"
     "Bash(ls:*)" "Bash(cat:*)" "Bash(grep:*)" "Bash(head:*)" "Bash(tail:*)"
-    "Bash(eclipse-agent remember:*)"
+    "Bash(stat:*)" "Bash(file:*)" "Bash(wc:*)" "Bash(du:*)"
+    "Bash(eclipse-agent remember:*)" "Bash(eclipse-agent briefing:*)" "Bash(eclipse-agent routine:*)"
+    "Bash(eclipse-agent workspace:*)" "Bash(eclipse-agent doc:*)"
+    "Bash(eclipse-agent find:*)"
     "Bash(systemctl --failed:*)" "Bash(systemctl --user --failed:*)" "Bash(journalctl:*)" "Bash(uname:*)"
     "Bash(nix flake metadata:*)" "Bash(nixos-rebuild list-generations:*)" "Bash(systemctl list-timers:*)"
     "Read" "Glob" "Grep"
 )
+# (not find, fd or rg: -delete, -x and --pre would let them delete files or run other programs)
+# AGENT_TOOLS=none: no commands at all, for text other people wrote (notifications, calendars)
+[ "${AGENT_TOOLS:-}" = none ] && allowed=()
 
 notes() { # the agent's CLAUDE.md, written fresh so it always matches this Eclipse
     local conf="${XDG_CONFIG_HOME:-$HOME/.config}/eclipse/eclipse.conf" docs="" d
@@ -111,7 +125,19 @@ can't be set.
 Every setting is documented in ${docs:-the comments of $conf}. The user's own values are in
 $conf: read it to see what is set now. Examples: \`eclipse-msg set bar_style islands\`,
 \`eclipse-msg set wallpaper ~/Pictures/Wallpapers/lain-bridge.jpg\`, \`eclipse-msg theme nord\`,
-\`eclipse-msg launch --wifi\` (opens the Wi-Fi panel), \`eclipse-msg dnd on\`.
+\`eclipse-msg launch --wifi\` (opens the Wi-Fi panel), \`eclipse-msg dnd on\`,
+\`eclipse-msg calendar today\`, \`eclipse-msg calendar week\`.
+
+## Routines, workspaces and files
+
+- Daily briefing: \`eclipse-agent briefing\`. Recurring routines: \`eclipse-agent routine list\`,
+  \`eclipse-agent routine add NAME WHEN DAYS PROMPT\` (WHEN is \`HH:MM\` or \`unlock\`; DAYS is
+  \`daily\`, \`weekdays\`, \`weekends\` or \`mon,wed,fri\`), \`enable|disable|remove|run NAME\`.
+- Workspaces on demand: \`eclipse-agent workspace list\`, \`empty\` (next free workspace),
+  \`save NAME [WS]\`, \`open NAME [WS]\`, \`gather PATTERN [WS]\`. Launch onto a workspace with
+  \`hyprctl dispatch 'hl.dsp.exec_cmd("[workspace 4 silent] foot")'\`.
+- Finding and reading files: \`eclipse-agent find NAME [FOLDER]\`, \`grep\`, \`Read\`,
+  \`eclipse-agent doc PATH\` (for PDF, DOCX, ODT, HTML or text). To delete files, prefer \`trash-put\` over \`rm\` (it asks for Allow first).
 
 ## The rest of the desktop
 
@@ -194,8 +220,21 @@ fail() {
 # ($run/provider). Backups get the same everyday commands, but no approvals: for more they say
 # it needs Claude.
 limit_file="${XDG_STATE_HOME:-$HOME/.local/state}/eclipse/agent-claude-back-at" # seconds since 1970
-claude_back_at() { local t; t="$(cat "$limit_file" 2>/dev/null)"; [ -n "$t" ] && [ "$t" -gt "$(date +%s)" ] && echo "$t"; }
+gemini_limit_file="${limit_file%/*}/agent-gemini-back-at" # the same for Gemini's quota
+back_at() { local t; t="$(cat "$1" 2>/dev/null)"; [[ "$t" =~ ^[0-9]+$ ]] && [ "$t" -gt "$(date +%s)" ] && echo "$t"; }
+claude_back_at() { back_at "$limit_file"; }
+gemini_back_at() { back_at "$gemini_limit_file"; }
+gemini_note() { # (its quota can be out for days: the date too)
+    local t f=%H:%M
+    t="$(gemini_back_at)" || return 1
+    [ "$(date -d "@$t" +%F)" = "$(date +%F)" ] || f='%H:%M on %a %-d %b'
+    echo "Gemini's limit is reached: it is back at $(date -d "@$t" +"$f")."
+}
 back_note() { local t; t="$(claude_back_at)" && echo "Claude is back at $(date -d "@$t" +%H:%M)$([ "$(date -d "@$t" +%F)" != "$(date +%F)" ] && date -d "@$t" +' on %a')"; }
+provider() { # who should answer: auto, claude, gemini or local
+    local p="${AGENT_PROVIDER:-$(setting agent_provider auto)}"
+    case "${p,,}" in claude | gemini | local) echo "${p,,}" ;; *) echo auto ;; esac
+}
 step() { printf '%s' "$1" > "$run/step.tmp" && mv -f "$run/step.tmp" "$run/step"; }
 
 run_claude() { # 0 answered, 2 its limit is reached, 3 stopped, 1 failed ($run/why)
@@ -220,9 +259,11 @@ run_claude() { # 0 answered, 2 its limit is reached, 3 stopped, 1 failed ($run/w
         if [ -n "$s" ]; then args+=(--resume "$s"); else args+=(--continue); fi
     fi
     echo Claude > "$run/provider"
+    local tools=(--allowedTools "${allowed[@]}" "${extra[@]}")
+    [ "${AGENT_TOOLS:-}" = none ] && tools=(--tools "")
 
     # The text appears in `answer` as it is written; each tool Claude uses goes in `step`.
-    (cd "$HOME" && printf '%s' "$prompt" | timeout 300 "$claude" "${args[@]}" --allowedTools "${allowed[@]}" "${extra[@]}") 2> "$run/error" |
+    (cd "$HOME" && printf '%s' "$prompt" | timeout 300 "$claude" "${args[@]}" "${tools[@]}") 2> "$run/error" |
         tee "$run/stream.jsonl" |
         tee >(jq --unbuffered -r 'select(.type == "assistant") | .message.content[]? | select(.type == "tool_use")
                 | if .name == "Bash" then "Running " + (.input.command | tostring)
@@ -275,12 +316,14 @@ run_claude() { # 0 answered, 2 its limit is reached, 3 stopped, 1 failed ($run/w
 }
 
 agy_settings() { # the everyday commands as Antigravity CLI permission rules, for these runs only
-    {
-        printf '{"toolPermission": "request-review", "permissions": {"allow": ['
-        printf '%s\n' "${allowed[@]}" | sed -n 's/^Bash(\(.*\):\*)$/\1/p' | grep -v '^/' |
-            sed 's/.*/"command(&)"/' | paste -sd ',' | tr -d '\n'
-        printf ', "read_file(*)"], "deny": ["write_file(*)", "read_url(*)", "execute_url(*)", "download_url(*)"]}}\n'
-    } > "$work/agy-settings.json"
+    local deny='["write_file(*)", "read_url(*)", "execute_url(*)", "download_url(*)"]' read='["read_file(*)"]'
+    if [ "${AGENT_TOOLS:-}" = none ]; then
+        deny='["write_file(*)", "read_url(*)", "execute_url(*)", "download_url(*)", "command(*)", "read_file(*)"]'
+        read='[]'
+    fi
+    printf '%s\n' "${allowed[@]}" | sed -n 's/^Bash(\(.*\):\*)$/command(\1)/p' | grep -v '^command(/' |
+        jq -Rn --argjson deny "$deny" --argjson read "$read" \
+            '{toolPermission: "request-review", permissions: {allow: ([inputs] + $read), deny: $deny}}' > "$work/agy-settings.json"
 }
 
 run_gemini() { # Google's Gemini through Antigravity CLI (agy). 0 answered, 1 couldn't ($run/why)
@@ -299,16 +342,30 @@ run_gemini() { # Google's Gemini through Antigravity CLI (agy). 0 answered, 1 co
         --add-dir "$HOME" ${gm:+--model "$gm"} 2> "$run/error")"
     resp="$(printf '%s' "$out" | jq -r 'select(.status == "SUCCESS") | .response // empty' 2>/dev/null)"
     if [ -n "${resp//[[:space:]]/}" ]; then
+        rm -f "$gemini_limit_file"
         printf '%s' "$resp" > "$run/answer"
         printf '%s' "$out" | jq -r '.conversation_id // empty' > "$run/agy-conversation"
         echo done > "$run/state"
         return 0
     fi
     if grep -q "auto-denied" "$run/error" 2>/dev/null; then # it needed a command it isn't allowed
-        printf 'That needs a command Gemini isn'"'"'t allowed to run here. Ask again when Claude is back%s, or continue in a full chat.' \
-            "$(back_note | sed 's/^Claude is back \(.*\)$/ (\1)/')" > "$run/answer"
+        local when
+        when="$(back_note | sed 's/^Claude is back /Ask again when Claude is back (/; s/$/)/')"
+        printf 'That needs a command Gemini isn'"'"'t allowed to run here. %s, or continue in a full chat.' \
+            "${when:-Let Claude answer instead}" > "$run/answer"
         echo done > "$run/state"
         return 0
+    fi
+    local left secs=0 n
+    left="$(printf '%s' "$out" "$(cat "$run/error")" | grep -oE 'quota reached.*Resets in [0-9hms]+' | grep -oE '[0-9hms]+$' | head -1)"
+    if [ -n "$left" ]; then # "163h52m7s"
+        for n in $(grep -oE '[0-9]+[hms]' <<< "$left"); do
+            case "$n" in *h) secs=$((secs + 10#${n%h} * 3600)) ;; *m) secs=$((secs + 10#${n%m} * 60)) ;; *s) secs=$((secs + 10#${n%s})) ;; esac
+        done
+        mkdir -p "${gemini_limit_file%/*}"
+        echo $(($(date +%s) + secs)) > "$gemini_limit_file"
+        gemini_note > "$run/why"
+        return 1
     fi
     if grep -qi "authentication required\|sign in\|log in" "$run/error" 2>/dev/null; then
         echo "Gemini isn't signed in yet: run agy once in a terminal and choose your Google account." > "$run/why"
@@ -350,26 +407,31 @@ ask() {
 
     notes
     prompt="$(context)$q"
-    local r=1 why=""
-    if [ -z "$(claude_back_at)" ] || [ "${AGENT_PROVIDER:-}" = claude ]; then
+    local r=2 why="" who
+    who="$(provider)"
+    if [ "$who" = claude ] || { [ "$who" = auto ] && [ -z "$(claude_back_at)" ]; }; then
         run_claude; r=$?
         [ $r = 1 ] && why="$(cat "$run/why")"
-    else
-        r=2
     fi
-    if [ $r = 2 ] && [ "${AGENT_PROVIDER:-}" != claude ]; then # Claude's limit: the backups, in order
-        run_gemini; r=$?
-        if [ $r != 0 ]; then
-            why="$(cat "$run/why")"
+    if [ $r = 2 ] && [ "$who" != claude ]; then # Claude's limit (or your choice): the others, in order
+        if [ "$who" = auto ] && gemini_note > "$run/why"; then # its quota is out too: don't wait to be told again
+            r=1; why="$(cat "$run/why")"
+        elif [ "$who" != local ]; then
+            run_gemini; r=$?
+            [ $r != 0 ] && why="$(cat "$run/why")"
+        fi
+        if [ $r != 0 ] && [ "$who" != gemini ]; then
             run_local; r=$?
-            [ $r != 0 ] && why="$why $(cat "$run/why")"
+            [ $r != 0 ] && why="${why:+$why }$(cat "$run/why")"
         fi
     fi
     if [ $r = 3 ]; then
         printf '%s\n\n(Stopped.)' "$(cat "$run/answer")" > "$run/answer.tmp" && mv -f "$run/answer.tmp" "$run/answer"
         echo stopped > "$run/state"
     elif [ $r != 0 ]; then
-        [ -n "$(claude_back_at)" ] && why="Claude's limit is reached ($(back_note)). $why"
+        case "$who" in
+            auto | claude) [ -n "$(claude_back_at)" ] && why="Claude's limit is reached ($(back_note)). $why" ;;
+        esac
         fail "${why:-No answer.}"
     fi
     : > "$run/step"
@@ -393,7 +455,7 @@ approve() { # allow exactly what was refused, and carry on in the same conversat
     what="$(head -3 "$run/denied" | paste -sd ';' | sed 's/;/; /g')"
     q="$(cat "$run/question")"
     rm -f "$run/denied.jsonl" "$run/denied"
-    AGENT_SHOWN_QUESTION="$q" exec "$0" ask --follow "I allowed that ($what). Go ahead and carry on with what I asked."
+    AGENT_PROVIDER=claude AGENT_SHOWN_QUESTION="$q" exec "$0" ask --follow "I allowed that ($what). Go ahead and carry on with what I asked."
 }
 
 deny() {
@@ -419,18 +481,345 @@ remember() {
     echo "Remembered."
 }
 
+open_in_editor() {
+    local target="$1" ed term
+    # your editor setting if it is a window of its own; else nvim (or $EDITOR) in your terminal
+    # (xdg-open can't start a terminal for nvim.desktop, so it silently did nothing)
+    ed="$(setting editor "")"
+    term="$(setting terminal foot)"
+    if [ -n "$ed" ]; then exec setsid -f sh -c "$ed \"\$1\"" sh "$target" >/dev/null 2>&1
+    else exec setsid -f $term "$(command -v nvim >/dev/null && echo nvim || echo "${EDITOR:-nano}")" "$target" >/dev/null 2>&1; fi
+}
+
 memory_cmd() {
     if [ "${1:-}" = --open ]; then
         [ -f "$memory" ] || remember "(Claude adds what it learns about you here.)" > /dev/null
-        # your editor setting if it is a window of its own; else nvim (or $EDITOR) in your terminal
-        # (xdg-open can't start a terminal for nvim.desktop, so it silently did nothing)
-        local ed term
-        ed="$(setting editor "")"
-        term="$(setting terminal foot)"
-        if [ -n "$ed" ]; then exec setsid -f sh -c "$ed \"\$1\"" sh "$memory" >/dev/null 2>&1
-        else exec setsid -f $term "$(command -v nvim >/dev/null && echo nvim || echo "${EDITOR:-nano}")" "$memory" >/dev/null 2>&1; fi
+        open_in_editor "$memory"
     fi
     cat "$memory" 2>/dev/null || echo "(nothing yet)"
+}
+
+briefing() { # daily briefing: weather, today's calendar, battery, disk, failed services
+    local state_dir="${XDG_STATE_HOME:-$HOME/.local/state}/eclipse"
+    mkdir -p "$state_dir"
+    date +%F > "$state_dir/agent-briefing-date"
+
+    local now weather cal bat disk failed
+    now="$(date '+%A, %d %B %Y, %H:%M')"
+    weather="$(eclipse-msg weather 2>/dev/null || echo 'unavailable')"
+    cal="$(eclipse-msg calendar today 2>/dev/null || echo 'unavailable')"
+    bat="$(upower -i /org/freedesktop/UPower/devices/battery_BAT0 2>/dev/null | awk -F: '/state|percentage|time to/{gsub(/^[ \t]+/,"",$2); printf "%s: %s; ", $1, $2}')"
+    disk="$(df -h / 2>/dev/null | awk 'NR==2 {printf "%s used of %s (%s)", $3, $2, $5}')"
+    failed="$(systemctl --failed --no-legend 2>/dev/null; systemctl --user --failed --no-legend 2>/dev/null)"
+    [ -n "${failed//[[:space:]]/}" ] || failed="none"
+
+    local prompt
+    prompt="Daily briefing for $now.
+Weather: $weather
+Today's calendar:
+$cal
+Battery: ${bat:-none}
+Disk (/): ${disk:-unknown}
+Failed services: $failed
+
+Give me a crisp daily briefing in two to four short plain sentences (no markdown or lists): mention the weather, today's schedule (or that it is clear), and anything needing attention."
+    AGENT_TOOLS=none AGENT_SHOWN_QUESTION="Daily briefing" "$0" ask "$prompt"
+}
+
+routines_file="${XDG_CONFIG_HOME:-$HOME/.config}/eclipse/agent-routines"
+routines_state="${XDG_STATE_HOME:-$HOME/.local/state}/eclipse/agent-routines-state"
+
+routine_days_match() { # $1=days spec, $2=lowercase 3-letter weekday (mon..sun)
+    case "${1,,}" in
+        "" | "*" | daily | everyday) return 0 ;;
+        weekdays | mon-fri) case "$2" in mon|tue|wed|thu|fri) return 0 ;; *) return 1 ;; esac ;;
+        weekends | sat-sun) case "$2" in sat|sun) return 0 ;; *) return 1 ;; esac ;;
+        *) [[ ",${1,,}," == *",$2,"* ]] ;;
+    esac
+}
+
+routine_mark_done() { # record $1 as run today
+    local name="$1" today="$2"
+    mkdir -p "$(dirname "$routines_state")"
+    {
+        [ -f "$routines_state" ] && awk -F'\t' -v n="$name" '$1 != n && NF >= 2' "$routines_state"
+        printf '%s\t%s\n' "$name" "$today"
+    } > "$routines_state.tmp" && mv -f "$routines_state.tmp" "$routines_state"
+}
+
+routine_last() {
+    [ -f "$routines_state" ] || return 0
+    awk -F'\t' -v n="$1" '$1 == n { print $2; exit }' "$routines_state"
+}
+
+routine_init() {
+    mkdir -p "$(dirname "$routines_file")"
+    [ -f "$routines_file" ] || cat > "$routines_file" <<'EOF'
+# Eclipse daily routines (one per line):
+#   name | HH:MM or unlock | daily, weekdays, weekends, or mon,wed,fri | on or off | prompt
+#
+# Examples:
+#   morning   | 08:30  | weekdays | on | briefing
+#   wind-down | 22:00  | daily    | on | Turn on Do Not Disturb and set brightness to 25%.
+EOF
+}
+
+routine_cmd() {
+    local sub="${1:-list}"
+    [ $# -gt 0 ] && shift
+    case "$sub" in
+        --open)
+            routine_init
+            open_in_editor "$routines_file" ;;
+        list)
+            if [ ! -s "$routines_file" ]; then echo "No routines yet (add one with: eclipse-agent routine add NAME HH:MM daily PROMPT)."; return 0; fi
+            local found=0 name sched days en prompt last
+            while IFS='|' read -r name sched days en prompt; do
+                name="${name#"${name%%[![:space:]]*}"}"; name="${name%"${name##*[![:space:]]}"}"
+                [ -z "$name" ] || [[ "$name" == \#* ]] && continue
+                sched="$(printf '%s' "$sched" | xargs)"
+                days="$(printf '%s' "$days" | xargs)"
+                en="$(printf '%s' "$en" | xargs)"
+                prompt="$(printf '%s' "$prompt" | sed 's/^[[:space:]]*//')"
+                last="$(routine_last "$name")"
+                printf '[%s] %s · %s · %s · %s%s\n' "$en" "$name" "$sched" "$days" "$prompt" "${last:+ (last: $last)}"
+                found=1
+            done < "$routines_file"
+            [ "$found" = 1 ] || echo "No routines configured." ;;
+        add)
+            local name="${1:-}" when="${2:-}" days="${3:-}"; shift 3 2>/dev/null || { echo "usage: eclipse-agent routine add NAME HH:MM|unlock DAYS PROMPT" >&2; exit 1; }
+            local prompt="$*"
+            [[ "$name" =~ ^[A-Za-z0-9_-]+$ ]] || { echo "routine name must be letters, digits, - or _" >&2; exit 1; }
+            if [ "${when,,}" != "unlock" ]; then
+                [[ "$when" =~ ^([01][0-9]|2[0-3]):[0-5][0-9]$ ]] || { echo "schedule must be HH:MM (24h) or unlock" >&2; exit 1; }
+            else
+                when="unlock"
+            fi
+            days="${days:-daily}"
+            case "${days,,}" in
+                "*"|daily|everyday|weekdays|mon-fri|weekends|sat-sun) ;;
+                *) [[ "${days,,}" =~ ^(sun|mon|tue|wed|thu|fri|sat)(,(sun|mon|tue|wed|thu|fri|sat))*$ ]] ||
+                       { echo "days must be daily, weekdays, weekends, or mon,wed,fri" >&2; exit 1; } ;;
+            esac
+            [ -n "${prompt//[[:space:]]/}" ] || { echo "routine prompt cannot be empty" >&2; exit 1; }
+            prompt="${prompt//|//}"
+            routine_init
+            {
+                awk -F'|' -v n="$name" '{
+                    k=$1; gsub(/^[ \t]+|[ \t]+$/, "", k);
+                    if (k != n) print $0
+                }' "$routines_file"
+                printf '%s | %s | %s | on | %s\n' "$name" "$when" "$days" "$prompt"
+            } > "$routines_file.tmp" && mv -f "$routines_file.tmp" "$routines_file"
+            # If HH:MM already passed today, mark today done so adding it doesn't fire immediately.
+            if [ "$when" != "unlock" ] && [[ "$(date +%H:%M)" > "$when" || "$(date +%H:%M)" == "$when" ]]; then
+                routine_mark_done "$name" "$(date +%F)"
+            fi
+            echo "Saved routine '$name' ($when, $days)." ;;
+        remove)
+            local name="${1:-}"
+            [ -n "$name" ] && [ -f "$routines_file" ] || { echo "usage: eclipse-agent routine remove NAME" >&2; exit 1; }
+            awk -F'|' -v n="$name" '{ k=$1; gsub(/^[ \t]+|[ \t]+$/, "", k); if (k != n) print $0 }' "$routines_file" > "$routines_file.tmp" &&
+                mv -f "$routines_file.tmp" "$routines_file"
+            echo "Removed routine '$name'." ;;
+        enable | disable)
+            local name="${1:-}" want="on"
+            [ "$sub" = disable ] && want="off"
+            [ -n "$name" ] && [ -f "$routines_file" ] || { echo "usage: eclipse-agent routine $sub NAME" >&2; exit 1; }
+            awk -F'|' -v n="$name" -v w="$want" 'BEGIN{OFS=" | "} {
+                k=$1; gsub(/^[ \t]+|[ \t]+$/, "", k);
+                if (k == n && NF >= 5) {
+                    for (i=1; i<=5; i++) gsub(/^[ \t]+|[ \t]+$/, "", $i);
+                    print $1, $2, $3, w, $5
+                } else print $0
+            }' "$routines_file" > "$routines_file.tmp" && mv -f "$routines_file.tmp" "$routines_file"
+            echo "Routine '$name' is $want." ;;
+        run)
+            local name="${1:-}" prompt=""
+            [ -n "$name" ] && [ -f "$routines_file" ] || { echo "usage: eclipse-agent routine run NAME" >&2; exit 1; }
+            prompt="$(awk -F'|' -v n="$name" '{ k=$1; gsub(/^[ \t]+|[ \t]+$/, "", k); if (k == n) { sub(/^[ \t]+/, "", $5); print $5; exit } }' "$routines_file")"
+            [ -n "$prompt" ] || { echo "no routine named '$name'" >&2; exit 1; }
+            routine_mark_done "$name" "$(date +%F)"
+            case "${prompt,,}" in
+                briefing) briefing ;;
+                checkup)  checkup ;;
+                *)        AGENT_SHOWN_QUESTION="Routine: $name" ask "$prompt" ;;
+            esac ;;
+        tick)
+            [ -f "$routines_file" ] || return 0
+            local today wday now_hm name sched days en prompt
+            today="$(date +%F)"; wday="$(date +%a | tr '[:upper:]' '[:lower:]')"; now_hm="$(date +%H:%M)"
+            while IFS='|' read -r name sched days en prompt; do
+                name="$(printf '%s' "$name" | xargs)"
+                [ -z "$name" ] || [[ "$name" == \#* ]] && continue
+                sched="$(printf '%s' "$sched" | xargs)"
+                days="$(printf '%s' "$days" | xargs)"
+                en="$(printf '%s' "$en" | xargs)"
+                [ "${en,,}" = on ] || [ "${en,,}" = true ] || [ "$en" = 1 ] || continue
+                [ "${sched,,}" = unlock ] && continue
+                routine_days_match "$days" "$wday" || continue
+                [[ "$now_hm" > "$sched" || "$now_hm" == "$sched" ]] || continue
+                [ "$(routine_last "$name")" = "$today" ] && continue
+                routine_cmd run "$name"
+                return $?
+            done < "$routines_file" ;;
+        *)
+            echo "usage: eclipse-agent routine list|add|remove|enable|disable|run|tick|--open" >&2; exit 1 ;;
+    esac
+}
+
+ws_name() { [[ "${1:-}" =~ ^[A-Za-z0-9_-]+$ ]] || { echo "a workspace's name is letters, digits, - or _" >&2; exit 1; }; }
+ws_number() { [[ "${1:-}" =~ ^[1-9][0-9]{0,3}$ ]] || { echo "not a workspace number: $1" >&2; exit 1; }; }
+
+workspace_cmd() {
+    local sub="${1:-list}" dir="${XDG_CONFIG_HOME:-$HOME/.config}/eclipse/agent-workspaces"
+    [ $# -gt 0 ] && shift
+    case "$sub" in
+        list)
+            local active clients
+            active="$(hyprctl -j activeworkspace 2>/dev/null | jq -r '.id // 1')"
+            clients="$(hyprctl -j clients 2>/dev/null)" || { echo "Hyprland isn't running." >&2; exit 1; }
+            hyprctl -j workspaces 2>/dev/null | jq -r --arg act "$active" --argjson cl "$clients" '
+                sort_by(.id)[] | .id as $id |
+                "Workspace \($id)\(if ($id | tostring) == $act then " (focused)" else "" end): " +
+                ([$cl[] | select(.workspace.id == $id) | "\(.class) (\(.title | .[0:40]))"] | if length == 0 then "(empty)" else join(", ") end)' ;;
+        empty)
+            local used ws=1
+            used="$(hyprctl -j workspaces 2>/dev/null | jq -r '.[] | select(.windows > 0) | .id' | sort -n)"
+            while printf '%s\n' "$used" | grep -qx "$ws"; do ws=$((ws + 1)); done
+            echo "$ws" ;;
+        save)
+            local name="${1:-}" ws="${2:-}"
+            [[ "$name" =~ ^[A-Za-z0-9_-]+$ ]] || { echo "usage: eclipse-agent workspace save NAME [WS]" >&2; exit 1; }
+            [ -n "$ws" ] || ws="$(hyprctl -j activeworkspace 2>/dev/null | jq -r '.id // 1')"
+            ws_number "$ws"
+            mkdir -p "$dir"
+            local out="$dir/$name.tmp" skipped=""
+            : > "$out"
+            local pid cls child cwd cmd
+            while IFS=$'\t' read -r pid cls; do
+                [ -n "$cls" ] || continue
+                case "${cls,,}" in
+                    org.gnome.nautilus) cmd="nautilus" ;;
+                    code)               cmd="code" ;;
+                    *)                  cmd="${cls,,}" ;;
+                esac
+                # a window names its own class: only a plain command that exists is worth opening
+                if ! [[ "$cmd" =~ ^[a-z0-9][a-z0-9._-]*$ ]] || ! command -v "$cmd" >/dev/null; then
+                    skipped+="${skipped:+, }$cls"
+                    continue
+                fi
+                cwd=""
+                case "$cmd" in
+                    foot|kitty|alacritty|wezterm|ghostty)
+                        child="$(pgrep -P "$pid" 2>/dev/null | head -1)"
+                        [ -n "$child" ] && cwd="$(readlink -f "/proc/$child/cwd" 2>/dev/null)"
+                        [ -n "$cwd" ] || cwd="$(readlink -f "/proc/$pid/cwd" 2>/dev/null)" ;;
+                esac
+                printf '%s\t%s\n' "${cwd:--}" "$cmd" >> "$out" # (- for no folder: read skips an empty first field)
+            done < <(hyprctl -j clients 2>/dev/null | jq -r --arg ws "$ws" '.[] | select((.workspace.id | tostring) == $ws) | "\(.pid)\t\(.initialClass // .class)"')
+            if [ ! -s "$out" ]; then rm -f "${dir:?}/${name:?}.tmp"; echo "Workspace $ws has no windows to save${skipped:+ (no command for: $skipped)}." >&2; exit 1; fi
+            mv -f "$out" "$dir/$name"
+            echo "Saved workspace $ws as '$name' ($(wc -l < "$dir/$name") windows)${skipped:+. Left out, no command for: $skipped}." ;;
+        open)
+            local name="${1:-}" ws="${2:-}"
+            ws_name "$name"
+            [ -s "$dir/$name" ] || { echo "no saved workspace '$name' (saved: $(ls -1 "$dir" 2>/dev/null | paste -sd ' '))" >&2; exit 1; }
+            [ -n "$ws" ] || ws="$(workspace_cmd empty)"
+            ws_number "$ws"
+            hyprctl dispatch "hl.dsp.focus({ workspace = $ws })" >/dev/null 2>&1
+            local cwd cmd full
+            while IFS=$'\t' read -r cwd cmd; do
+                [ -n "$cmd" ] || continue
+                if [ -n "$cwd" ] && [ -d "$cwd" ]; then
+                    full="cd $(printf '%q' "$cwd") && exec $cmd"
+                else
+                    full="$cmd"
+                fi
+                full="${full//\\/\\\\}"; full="${full//\"/\\\"}" # (it goes inside a Lua string)
+                hyprctl dispatch "hl.dsp.exec_cmd(\"$full\", { workspace = \"$ws silent\" })" >/dev/null 2>&1
+            done < "$dir/$name"
+            echo "Opened workspace '$name' on workspace $ws." ;;
+        gather)
+            local pat="${1:-}" ws="${2:-}"
+            [ -n "$pat" ] || { echo "usage: eclipse-agent workspace gather PATTERN [WS]" >&2; exit 1; }
+            [ -n "$ws" ] || ws="$(hyprctl -j activeworkspace 2>/dev/null | jq -r '.id // 1')"
+            ws_number "$ws"
+            local n=0 addr
+            while IFS= read -r addr; do
+                [ -n "$addr" ] || continue
+                hyprctl dispatch "hl.dsp.window.move({ workspace = $ws, window = \"address:$addr\", follow = false })" >/dev/null 2>&1
+                n=$((n + 1))
+            done < <(hyprctl -j clients 2>/dev/null | jq -r --arg p "${pat,,}" '.[] | select(((.class + " " + .title) | ascii_downcase) | contains($p)) | .address')
+            hyprctl dispatch "hl.dsp.focus({ workspace = $ws })" >/dev/null 2>&1
+            echo "Moved $n matching window(s) to workspace $ws." ;;
+        remove)
+            local name="${1:-}"
+            ws_name "$name"
+            [ -f "$dir/$name" ] || { echo "no saved workspace '$name'" >&2; exit 1; }
+            rm -f "${dir:?}/${name:?}" && echo "Removed workspace '$name'." ;;
+        *)
+            echo "usage: eclipse-agent workspace list|empty|save|open|gather|remove" >&2; exit 1 ;;
+    esac
+}
+
+find_cmd() { # files and folders whose name contains $1 (fd with fixed options: it can only look)
+    [ -n "${1:-}" ] || { echo "usage: eclipse-agent find NAME [FOLDER]" >&2; exit 1; }
+    local dir="${2:-$HOME}" out
+    dir="${dir/#\~/$HOME}"
+    [ -d "$dir" ] || { echo "no such folder: $dir" >&2; exit 1; }
+    command -v fd >/dev/null || { echo "Finding files needs fd, which isn't installed." >&2; exit 1; }
+    out="$(fd --ignore-case --fixed-strings --absolute-path --max-results 40 -- "$1" "$dir")"
+    echo "${out:-Nothing in $dir has \"$1\" in its name.}"
+}
+
+doc_cmd() { # extract readable text (up to 12 KB) from PDF, DOCX, ODT, HTML or text files
+    local path="${1:-}"
+    [ -n "$path" ] || { echo "usage: eclipse-agent doc PATH" >&2; exit 1; }
+    path="${path/#\~/$HOME}"
+    [ -f "$path" ] || { echo "no such file: $path" >&2; exit 1; }
+    case "${path,,}" in
+        *.pdf)
+            if command -v pdftotext >/dev/null; then
+                pdftotext -layout -nopgbrk "$path" - 2>/dev/null | head -c 12000
+            elif command -v mutool >/dev/null; then
+                mutool draw -F txt "$path" 2>/dev/null | head -c 12000
+            else
+                echo "PDF text extraction needs pdftotext (poppler-utils) or mutool." >&2; exit 1
+            fi ;;
+        *.docx)
+            unzip -p "$path" word/document.xml 2>/dev/null | python3 -c '
+import sys, xml.etree.ElementTree as ET
+text = []
+for elem in ET.fromstring(sys.stdin.read()).iter():
+    if elem.tag.endswith("}p"): text.append("\n")
+    if elem.text: text.append(elem.text)
+print("".join(text)[:12000].strip())' ;;
+        *.odt|*.ods|*.odp)
+            unzip -p "$path" content.xml 2>/dev/null | python3 -c '
+import sys, xml.etree.ElementTree as ET
+text = []
+for elem in ET.fromstring(sys.stdin.read()).iter():
+    if elem.tag.endswith(("}p", "}h", "}list-item")): text.append("\n")
+    if elem.text: text.append(elem.text)
+    if elem.tail: text.append(elem.tail)
+print("".join(text)[:12000].strip())' ;;
+        *.html|*.htm)
+            python3 -c '
+import html.parser, sys
+class P(html.parser.HTMLParser):
+    def __init__(self): super().__init__(); self.skip=0; self.out=[]
+    def handle_starttag(self, t, a):
+        if t in ("script","style"): self.skip+=1
+        elif t in ("p","br","div","li","tr","h1","h2","h3","h4"): self.out.append("\n")
+    def handle_endtag(self, t):
+        if t in ("script","style") and self.skip: self.skip-=1
+    def handle_data(self, d):
+        if not self.skip: self.out.append(d)
+p=P(); p.feed(open(sys.argv[1], errors="replace").read()); print("".join(p.out)[:12000].strip())' "$path" ;;
+        *)
+            head -c 12000 "$path" ;;
+    esac
 }
 
 about() {
@@ -450,18 +839,42 @@ about() {
     msg launch --agent
 }
 
-chat() { # Claude Code in a terminal (eclipse.conf: claude), in your home folder
-    local cmd s
+chat() { # a full chat in a terminal: Claude Code (eclipse.conf: claude), or a backup
+    local cmd base who lm agy s="" q=""
     cmd="$(setting claude "foot --app-id eclipse-claude claude")"
-    if [ "${1:-}" = --continue ]; then # the conversation of the last answer
-        case "$(cat "$run/provider" 2>/dev/null)" in
-            Gemini) cmd="${cmd% claude} agy$( [ -s "$run/agy-conversation" ] && echo " --conversation $(cat "$run/agy-conversation")")" ;;
-            *"(on this laptop)") cmd="${cmd% claude} ollama run $(setting agent_local_model qwen3.5:9b)" ;;
-            *) s="$(cat "$run/session" 2>/dev/null)"
-               if [ -n "$s" ]; then cmd+=" --resume $s"; else cmd+=" --continue"; fi ;;
-        esac
-    fi
-    cd "$HOME" && setsid -f sh -c "$cmd" >/dev/null 2>&1 </dev/null
+    base="${cmd% claude}" # the terminal part of it, for the others
+    [ "$base" != "$cmd" ] || base="$(setting terminal foot)"
+    agy="$base agy --mode accept-edits" # (its default, auto, runs commands without asking)
+    lm="$base ollama run $(printf '%q' "$(setting agent_local_model qwen3.5:9b)")"
+    case "${1:-}" in
+        --continue) # the conversation of the last answer, in your home folder
+            cd "$HOME" || exit 1
+            case "$(cat "$run/provider" 2>/dev/null)" in
+                Gemini) s="$(cat "$run/agy-conversation" 2>/dev/null)"
+                        cmd="$agy${s:+ --conversation $(printf '%q' "$s")}" ;;
+                *"(on this laptop)") cmd="$lm" ;;
+                *) s="$(cat "$run/session" 2>/dev/null)"
+                   if [ -n "$s" ]; then cmd+=" --resume $(printf '%q' "$s")"; else cmd+=" --continue"; fi ;;
+            esac ;;
+        --new) # with whoever answers now, in the folder we were started in (SUPER + A)
+            shift; q="$*"
+            who="$(provider)"
+            if [ "$who" = auto ]; then
+                who=claude
+                if [ -n "$(claude_back_at)" ]; then
+                    if command -v agy >/dev/null && [ -z "$(gemini_back_at)" ]; then who=gemini
+                    elif command -v ollama >/dev/null; then who=local; fi
+                fi
+            fi
+            case "$who" in
+                gemini) cmd="$agy${q:+ --prompt-interactive $(printf '%q' "$q")}" ;;
+                local)  cmd="$lm" ;; # (ollama answers a prompt once and closes: just the chat)
+                *)      cmd+="${q:+ $(printf '%q' "$q")}" ;;
+            esac ;;
+        *) cd "$HOME" || exit 1 ;;
+    esac
+    # (bash, not sh: %q can write $'...')
+    setsid -f bash -c "$cmd" >/dev/null 2>&1 </dev/null
 }
 
 stop() {
@@ -471,30 +884,48 @@ stop() {
 }
 
 digest() { # what came in while you were away, in a few sentences
-    local since="${1:-0}" hist list n summary
+    local since="${1:-0}" hist list n summary="" prompt_txt
     hist="${XDG_STATE_HOME:-$HOME/.local/state}/eclipse/notifications"
     [ -f "$hist" ] || hist="${XDG_RUNTIME_DIR:-/tmp}/eclipse-notifications"
     list="$(awk -F'\t' -v s="$since" '$1 + 0 >= s + 0 && $2 != "Claude" { print $2 ": " $3 " - " $4 }' "$hist" 2>/dev/null | head -40 | cut -c1-300)"
     n="$(printf '%s' "$list" | grep -c .)"
     [ "$n" -ge 2 ] || exit 0
-    [ -x "$claude" ] || exit 0
-    summary="$(cd "$work" && printf 'These notifications came in while I was away. Sum them up for me in at most three short plain sentences (no markdown), most important first, and say if anything needs me now:\n\n%s' "$list" |
-        timeout 120 "$claude" -p --model "$(setting agent_model sonnet)" --effort low --permission-mode dontAsk \
-            --strict-mcp-config --no-session-persistence --output-format text 2>/dev/null)"
+    prompt_txt="$(printf 'These notifications came in while I was away. Sum them up for me in at most three short plain sentences (no markdown), most important first, and say if anything needs me now:\n\n%s' "$list")"
+    AGENT_TOOLS=none; allowed=() # (a message someone sent you must not be able to run anything)
+    local who
+    who="$(provider)"
+    [ "$who" = local ] && exit 0 # (it would keep the laptop busy for a minute after each unlock)
+    if [ "$who" != gemini ] && [ -z "$(claude_back_at)" ] && [ -x "$claude" ]; then
+        summary="$(cd "$work" && printf '%s' "$prompt_txt" |
+            timeout 120 "$claude" -p --model "$(setting agent_model sonnet)" --effort low --permission-mode dontAsk \
+                --tools "" --strict-mcp-config --no-session-persistence --output-format text 2>/dev/null)"
+    fi
+    if [ "$who" != claude ] && [ -z "${summary//[[:space:]]/}" ] && [ -z "$(gemini_back_at)" ] && command -v agy >/dev/null; then
+        local gm
+        gm="$(setting agent_gemini_model "")"
+        agy_settings
+        summary="$(cd "$work" && timeout 120 agy -p "$prompt_txt" --mode accept-edits --output-format json \
+            --settings "$work/agy-settings.json" ${gm:+--model "$gm"} 2>/dev/null | jq -r 'select(.status == "SUCCESS") | .response // empty' 2>/dev/null)"
+    fi
     [ -n "${summary//[[:space:]]/}" ] && notify-send -a Claude "While you were away ($n notifications)" "$summary"
 }
 
 case "${1:-}" in
-    ask)    shift; ask "$@" ;;
-    about)  shift; about "$@" ;;
-    chat)   shift; chat "$@" ;;
-    stop)   stop ;;
-    approve) approve ;;
-    deny)   deny ;;
-    remember) shift; remember "$@" ;;
-    memory) shift; memory_cmd "$@" ;;
-    digest) shift; digest "$@" ;;
-    checkup) checkup ;;
-    status) busy && echo working || cat "$run/state" 2>/dev/null || echo idle; back_note || true ;;
-    *)      sed -n '2,/^set -u/p' "$0" | sed '$d; s/^# \{0,1\}//'; exit 1 ;;
+    ask)       shift; ask "$@" ;;
+    about)     shift; about "$@" ;;
+    chat)      shift; chat "$@" ;;
+    stop)      stop ;;
+    approve)   approve ;;
+    deny)      deny ;;
+    remember)  shift; remember "$@" ;;
+    memory)    shift; memory_cmd "$@" ;;
+    briefing)  briefing ;;
+    routine)   shift; routine_cmd "$@" ;;
+    workspace) shift; workspace_cmd "$@" ;;
+    find)      shift; find_cmd "$@" ;;
+    doc)       shift; doc_cmd "$@" ;;
+    digest)    shift; digest "$@" ;;
+    checkup)   checkup ;;
+    status)    busy && echo working || cat "$run/state" 2>/dev/null || echo idle; back_note || true ;;
+    *)         sed -n '2,/^set -u/p' "$0" | sed '$d; s/^# \{0,1\}//'; exit 1 ;;
 esac

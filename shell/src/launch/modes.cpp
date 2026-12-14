@@ -1647,6 +1647,39 @@ void move_widget(const std::string& id, int d, const std::string& screen = "") {
     if (to != s) config_set(b.key[to], join(w[to]));
 }
 
+// Who answers quick asks and opens with SUPER + A (agent_provider): Enter for the next
+Item agent_provider_row(Panel& p) {
+    static const std::vector<std::string> choices = {"auto", "claude", "gemini", "local"};
+    size_t at = 0;
+    for (size_t i = 0; i < choices.size(); i++)
+        if (choices[i] == config().agent_provider) at = i;
+    static const char* const names[] = {"Automatic", "Claude", "Gemini", "This laptop"};
+    static const char* const about[] = {"Claude, and Gemini while Claude is at its limit", "always Claude, also at its limit",
+                                        "always Gemini, for quick asks and full chats",
+                                        "always the model on this laptop (slow, private)"};
+    std::string sub = about[at];
+    auto until = [](time_t t) { // "18:40", or "14:45 on Mon 21 Dec"
+        char buf[48];
+        tm   lt{}, today{};
+        const time_t now = time(nullptr);
+        localtime_r(&t, &lt);
+        localtime_r(&now, &today);
+        strftime(buf, sizeof buf, lt.tm_yday == today.tm_yday ? "%H:%M" : "%H:%M on %a %-d %b", &lt);
+        return std::string(buf);
+    };
+    const time_t claude = claude_back_at(), gemini = gemini_back_at();
+    if (claude && at < 2)
+        sub = "Claude is at its limit until " + until(claude) + (at == 1 ? "" : gemini ? ": this laptop answers" : ": Gemini answers");
+    else if (gemini && (at == 0 || at == 2))
+        sub = (at == 0 ? "Claude · Gemini is at its limit until " : "Gemini is at its limit until ") + until(gemini);
+    return action(std::string("Who answers: ") + names[at], sub + " · Enter for the next", icon::claude, theme::peach, [&p, at] {
+        config_set("agent_provider", choices[(at + 1) % choices.size()]);
+        config().load();
+        p.rebuild();
+        return true;
+    });
+}
+
 std::vector<Item> settings_items(Panel& p) {
     std::vector<Item> items;
     auto& c = config();
@@ -2372,6 +2405,7 @@ apps.begin(), apps.end(), [&](const std::string& a, const std::string& b) {
         const std::string folder = c.claude_folder.empty() ? "~/Projects" : c.claude_folder;
         items.push_back(app_row("claude_folder", "Claude starts in", folder, "the folder Claude Code opens in", "A folder, e.g. ~/Projects",
                                 icon::claude));
+        items.push_back(agent_provider_row(p));
     }
 
     items.push_back(page("Hot corners", icon::mouse));
@@ -3035,6 +3069,27 @@ Item text_line(const std::string& t, bool faded = false) {
     return i;
 }
 
+int count_active_routines() {
+    const std::string path = util::env_or("XDG_CONFIG_HOME", util::home() + "/.config") + "/eclipse/agent-routines";
+    auto              text = util::read_file(path);
+    if (!text) return 0;
+    int                n = 0;
+    std::istringstream in(*text);
+    for (std::string line; std::getline(in, line);) {
+        line = util::trim(line);
+        if (line.empty() || line[0] == '#') continue;
+        // name | schedule | days | enabled | prompt
+        size_t p = 0;
+        for (int k = 0; k < 3 && p != std::string::npos; ++k) p = line.find('|', p + (k ? 1 : 0));
+        if (p == std::string::npos) continue;
+        const size_t q = line.find('|', p + 1);
+        if (q == std::string::npos) continue;
+        const std::string en = util::trim(line.substr(p + 1, q - p - 1));
+        if (en == "on" || en == "true" || en == "1") ++n;
+    }
+    return n;
+}
+
 } // namespace
 
 std::vector<Item> agent_items(Panel& p) {
@@ -3068,8 +3123,23 @@ std::vector<Item> agent_items(Panel& p) {
     if (q.empty() && !working) { // nothing asked yet
         out.push_back(header("Ask Claude to do something on this computer"));
         for (const char* e : {"“turn the volume down to 30%”", "“make the bar islands and the theme nord”",
-                              "“install btop for me”", "“what's using my battery?”", "“remember that I like square corners”"})
+                              "“every weekday at 22:00 turn on dnd”", "“what's on my calendar today?”",
+                              "“open a coding workspace with foot”"})
             out.push_back(text_line(e, true));
+        out.push_back(action("Daily briefing", "weather, today's calendar and system check · Enter to run", icon::sun, theme::yellow, [&p] {
+            util::spawn("eclipse-agent briefing");
+            p.rebuild();
+            return true;
+        }));
+        const int nr = count_active_routines();
+        out.push_back(action("Daily routines",
+                             nr ? std::to_string(nr) + (nr == 1 ? " routine on" : " routines on") + " · Enter to edit"
+                                : "scheduled prompts (morning, wind-down...) · Enter to edit",
+                             icon::clock, theme::teal, [] {
+                                 util::spawn("eclipse-agent routine --open");
+                                 return false;
+                             }));
+        out.push_back(agent_provider_row(p));
         out.push_back(memory_row());
         return out;
     }
@@ -3078,12 +3148,9 @@ std::vector<Item> agent_items(Panel& p) {
     // a backup answered (Claude's usage limit): who, and when Claude is back
     if (const std::string who = util::trim(agent_read("provider")); !who.empty() && who != "Claude") {
         std::string back;
-        const long  at = atol(util::read_file(util::env_or("XDG_STATE_HOME", util::home() + "/.local/state") +
-                                              "/eclipse/agent-claude-back-at").value_or("0").c_str());
-        if (at > (long)time(nullptr)) {
-            char    hm[16];
-            time_t  t = at;
-            tm      lt;
+        if (const time_t t = claude_back_at()) {
+            char hm[16];
+            tm   lt{};
             localtime_r(&t, &lt);
             strftime(hm, sizeof hm, "%H:%M", &lt);
             back = std::string("Claude's limit is reached: it is back at ") + hm;
@@ -3121,7 +3188,9 @@ std::vector<Item> agent_items(Panel& p) {
         }));
         return out;
     }
-    out.push_back(action("Continue in Claude Code", "a full chat in a terminal, which can do more", icon::claude, theme::peach, [] {
+    const std::string answered = util::trim(agent_read("provider"));
+    const bool        claude   = answered.empty() || answered == "Claude";
+    out.push_back(action(claude ? "Continue in Claude Code" : "Continue with " + answered, "a full chat in a terminal, which can do more", icon::claude, theme::peach, [] {
         util::spawn("eclipse-agent chat --continue");
         return false;
     }));
@@ -3130,6 +3199,7 @@ std::vector<Item> agent_items(Panel& p) {
             util::spawn("printf '%s' " + shell_quote(util::trim(answer)) + " | wl-copy");
             return false;
         }));
+    out.push_back(agent_provider_row(p));
     out.push_back(memory_row());
     return out;
 }

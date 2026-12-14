@@ -113,6 +113,7 @@ add_executable(eclipsed
   src/eclipsed/privacy.cpp
   src/eclipsed/forecast.cpp
   src/eclipsed/agenda.cpp
+  src/eclipsed/routines.cpp
   src/eclipsed/custom.cpp
   src/eclipsed/visualizer.cpp
   src/eclipsed/osd.cpp)

@@ -76,8 +76,13 @@ above compare the two shells as they are, not like for like.
   rebuild) is shown to you with an Allow button first. It remembers what you tell it
   (`~/.config/eclipse/agent-memory.md`, yours to edit). When Claude's usage limit is reached,
   Gemini (Antigravity CLI, `agy`) answers until it resets, then a local model (Ollama, `agent_local_model`),
-  with the same everyday commands; the panel says who answered. ✦ turns yellow while it works. `agent_digest = on` (off by
-  default) sums up the notifications that came in while the screen was locked. "Claude" is also an
+  with the same everyday commands; the panel says who answered. "Who answers" in the panel and
+  in Settings (`agent_provider`) picks one for good, and SUPER + A opens the same one. ✦ turns yellow while it works. `agent_digest = on` (off by
+  default) sums up the notifications that came in while the screen was locked, `agent_briefing`
+  delivers a daily briefing (weather, today's calendar, system check) on unlock or at a set time,
+  and `eclipse-agent routine` schedules recurring prompts (`~/.config/eclipse/agent-routines`).
+  `eclipse-agent workspace` saves, opens and gathers task workspaces, and `eclipse-agent doc`
+  reads PDF, DOCX, ODT and text files. "Claude" is also an
   app (`eclipse-agent`), so it can sit in the dock. Asks run in your home folder, and "Continue"
   resumes that very conversation. Needs Claude Code and jq; costs nothing until you ask
   (`bin/eclipse-agent`).
@@ -368,7 +373,9 @@ to get the plain built-in value back, the "Default" below; the main ones:
 | `bar_opacity` | (as `opacity`) | the bar alone: 0 see-through to 1 solid (Settings → Bar → Bar transparency) |
 | `window_corners` | `rounded` | `square`: every window with square corners (Settings → Look) |
 | `agent_model`, `agent_effort` | `sonnet`, `low` | the agent's Claude model and how hard it thinks (`medium`, `high`) |
+| `agent_provider` | `auto` | who answers and opens with SUPER + A: `auto` (Claude; Gemini, then a local model, at its limit), `claude`, `gemini`, `local` |
 | `agent_digest` | `off` | `on`: after unlocking, Claude sums up the notifications that came in |
+| `agent_briefing` | `off` | `on` (first unlock of the day) or `HH:MM`: daily briefing (weather, calendar, system check) |
 | `dashboard` | `off` | `on`: the clock opens the dashboard (right-click: the calendar) |
 | `edge_left`, `edge_right`, `corner_*` | `off` | hot edges and corners: a panel (`launcher`, `control`, `notifications`, `dashboard`, `windows`, `wallpaper`, `power`, `settings`) |
 | `bar_workspaces`, `bar_clock`, `bar_media`, `bar_pills` | `numbers`, `text`, `text`, `off` | Serpantinum's faces: `pills`, `material`, `card`, `on` |

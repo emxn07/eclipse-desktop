@@ -54,19 +54,19 @@ val() { sed -n "s/^$1 *= *//p" "$conf" | tail -1; }
 WALL_DIR=1          # Look: Wallpaper folder (then Wallpaper fill)
 WALL_FILL=2
 WALL_CHANGE=3       # Look: Wallpaper change (fade, circle, wipe, none)
-AUTOHIDE=9          # Look: Hide the bar (then Bar height)
-BAR_HEIGHT=10
-NOTIFY_ANOTHER=20   # Notifications: "Another app…" (no apps yet)
-CLOCK_STACKED=22    # Desktop clock: Clock face (line, then stacked, digital)
-LOCK_GRACE=31       # When you're away: unlock without a password
-DESK_ANALOG=36      # On the desktop: An analog clock (then Processor, memory and disk)
-TOWN=42             # Weather: Town
-CAL_ADD=44          # Calendars: Add a calendar (none yet)
+AUTOHIDE=11         # Look: Hide the bar (then Bar height)
+BAR_HEIGHT=12
+NOTIFY_ANOTHER=22   # Notifications: "Another app…" (no apps yet)
+CLOCK_STACKED=24    # Desktop clock: Clock face (line, then stacked, digital)
+LOCK_GRACE=33       # When you're away: unlock without a password
+DESK_ANALOG=38      # On the desktop: An analog clock (then Processor, memory and disk)
+TOWN=44             # Weather: Town
+CAL_ADD=46          # Calendars: Add a calendar (none yet)
 # From the bottom (Down past the end stays on the last row): Edit keybinds, Edit the settings
-# file, Keyboard shortcuts, then Hot corners (4 corners, the right edge), then Apps: Claude starts in,
+# file, Keyboard shortcuts, then Hot corners (4 corners, the right edge), then Apps: Who answers, Claude starts in,
 # System monitor, Text editor, Terminal
 END=200
-TERMINAL_UP=12
+TERMINAL_UP=13
 
 echo "settings panel (test compositor on $sock)"
 
@@ -239,9 +239,9 @@ big() { L --settings --output BIG > /dev/null 2>&1 & local lp=$!; keys "$@" esca
         local pf="$real_runtime/ecl-st/eclipse-launch.pid"
         [ -f "$pf" ] && kill "$(cut -d' ' -f1 "$pf")" 2>/dev/null
         wait $lp 2>/dev/null; rm -f "$pf"; }
-# Look (7 rows), Bar (7), then Clock: its first row is the 24-hour clock
-big $(downs 14) enter
-check "Down walks on into the next pages: the 15th row is Clock's 24-hour switch ($(val clock_format))" 'val clock_format | grep -q "%I:%M %p"'
+# Look (7 rows), Bar (9), then Clock: its first row is the 24-hour clock
+big $(downs 16) enter
+check "Down walks on into the next pages: the 17th row is Clock's 24-hour switch ($(val clock_format))" 'val clock_format | grep -q "%I:%M %p"'
 : > "$conf"
 # (the virtual pointer spans the box round all the screens: its corner and size)
 read -r lx ly lw lh bx < <(hyprctl -i "$sig" -j monitors | python3 -c '

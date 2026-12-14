@@ -30,6 +30,7 @@
 #include "bar.hpp"
 #include "agenda.hpp"
 #include "forecast.hpp"
+#include "routines.hpp"
 #include "privacy.hpp"
 #include "client.hpp"
 #include "config.hpp"
@@ -168,7 +169,7 @@ constexpr const char* HELP =
     "memory                                       heap in use and held (to tell a leak from the allocator keeping memory)\n"
     "privacy                                      what is using the microphone, a camera or the screen\n"
     "weather [refresh]                            the weather the bar shows (refresh: fetch it now)\n"
-    "calendar [refresh]                           the next event from the calendars (refresh: fetch them now)\n"
+    "calendar [today|week|refresh]                today's, this week's, or the next event (refresh: fetch)\n"
     "ping | quit";
 
 } // namespace
@@ -649,6 +650,8 @@ int main(int argc, char** argv) {
     };
     agenda.configure();
     state.next_event = agenda.next();
+    time_t   locked_since = 0;
+    Routines routines;
     audio.connect();
 
     // Started again by eclipse-shell after a crash: say so, and where to look
@@ -820,6 +823,7 @@ int main(int argc, char** argv) {
         for (auto& a : analogs) a->tick();
         agenda.minute(); // reminders, and what's next for the clock's tooltip
         state.next_event = agenda.next();
+        routines.check_minute(locked_since > 0, state.agent_busy);
         arm_clock(clock_fd);
     };
 
@@ -919,6 +923,7 @@ int main(int argc, char** argv) {
         want_viz();
         arm_sampler(tick_fd);
         state.clock.clear();
+        routines.reload();
         update_clocks();
         redraw_all();
     };
@@ -996,7 +1001,6 @@ int main(int argc, char** argv) {
     // The agent (eclipse-agent): its answers come back here as notifications. And when
     // eclipse-lock last locked, for agent_digest (what came in while you were away).
     const std::string agent_dir = util::env_or("XDG_RUNTIME_DIR", "/tmp") + "/eclipse-agent";
-    time_t            locked_since = 0;
     // Settings that hold a command Eclipse runs: the agent's `set` can't change these.
     auto runs_a_command = [](const std::string& key) {
         static const std::set<std::string> keys = {"terminal", "editor", "launcher", "claude", "system_monitor", "network",
@@ -1059,9 +1063,13 @@ int main(int argc, char** argv) {
             if (config().login_animation != "off")
                 for (auto& b : bars) b->replay_intro();
             // agent_digest: locked for 10 minutes or more, Claude sums up what came in meanwhile
-            if (config().agent_digest == "on" && locked_since > 0 && time(nullptr) - locked_since >= 600)
+            bool spawned_digest = false;
+            if (config().agent_digest == "on" && locked_since > 0 && time(nullptr) - locked_since >= 600) {
                 util::spawn("eclipse-agent digest " + std::to_string((long)locked_since));
+                spawned_digest = true;
+            }
             locked_since = 0;
+            routines.check_unlock(state.agent_busy || spawned_digest);
             return "ok";
         }
         if (w[0] == "locked") { // eclipse-lock has locked the session
@@ -1328,9 +1336,18 @@ int main(int argc, char** argv) {
             return "ok";
         }
         if (w[0] == "calendar") {
-            if (arg(1) == "refresh") agenda.refresh();
-            else if (!arg(1).empty()) return "error usage: calendar [refresh]";
+            const std::string a = arg(1);
+            if (a == "refresh") agenda.refresh();
+            else if (a != "today" && a != "week" && !a.empty()) return "error usage: calendar [today|week|refresh]";
             if (config().calendars.empty()) return "no calendars (calendar.NAME = URL in eclipse.conf)";
+            if (a == "today") {
+                const std::string t = agenda.today();
+                return t.empty() ? "nothing today" : t;
+            }
+            if (a == "week") {
+                const std::string wk = agenda.week();
+                return wk.empty() ? "nothing in the next 7 days" : wk;
+            }
             return agenda.next().empty() ? "nothing in the next 7 days" : agenda.next();
         }
         if (w[0] == "weather-done") {

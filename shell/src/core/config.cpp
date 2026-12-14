@@ -67,6 +67,14 @@ BarGeometry bar_geometry() {
     return g;
 }
 
+static time_t back_at(const char* file) { // written by eclipse-agent
+    const std::string f = util::env_or("XDG_STATE_HOME", util::home() + "/.local/state") + "/eclipse/" + file;
+    const time_t      t = (time_t)atoll(util::read_file(f).value_or("0").c_str());
+    return t > time(nullptr) ? t : 0;
+}
+time_t claude_back_at() { return back_at("agent-claude-back-at"); }
+time_t gemini_back_at() { return back_at("agent-gemini-back-at"); }
+
 void open_claude(const std::string& prompt) {
     const Config& c = config();
     std::string   dir = expand_home(c.claude_folder);
@@ -76,7 +84,9 @@ void open_claude(const std::string& prompt) {
         dir = util::home() + "/Projects";
         if (access(dir.c_str(), X_OK) != 0) dir = util::home();
     }
-    std::string cmd = c.claude;
+    const std::string& who   = c.agent_provider;
+    const bool         other = who == "gemini" || who == "local" || (who != "claude" && claude_back_at());
+    std::string        cmd   = other ? "eclipse-agent chat --new" : c.claude; // (it works out who, and the command)
     if (!prompt.empty()) {
         cmd += " '";
         for (char ch : prompt) cmd += ch == '\'' ? std::string("'\\''") : std::string(1, ch);
@@ -100,7 +110,7 @@ void Config::load() {
     std::map<std::string, std::string*> strings = {
         {"terminal", &terminal},       {"editor", &editor},          {"launcher", &launcher},
         {"claude", &claude},           {"claude_folder", &claude_folder},
-        {"agent_model", &agent_model}, {"agent_effort", &agent_effort}, {"agent_digest", &agent_digest}, {"window_corners", &window_corners}, {"bar_opacity", &bar_opacity},           {"system_monitor", &system_mon}, {"network", &network},
+        {"agent_model", &agent_model}, {"agent_effort", &agent_effort}, {"agent_provider", &agent_provider}, {"agent_digest", &agent_digest}, {"agent_briefing", &agent_briefing}, {"window_corners", &window_corners}, {"bar_opacity", &bar_opacity},           {"system_monitor", &system_mon}, {"network", &network},
         {"bluetooth", &bluetooth},     {"audio", &audio},
         {"power_menu", &power_menu},   {"clock_format", &clock_format}, {"wallpaper", &wallpaper},
         {"wallpaper_dir", &wallpaper_dir}, {"wallpaper_fill", &wallpaper_fill}, {"wallpaper_transition", &wallpaper_transition}, {"wallpaper_picker", &wallpaper_picker}, {"bar_left", &bar_left},  {"bar_center", &bar_center},

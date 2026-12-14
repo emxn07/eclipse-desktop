@@ -8,6 +8,31 @@ and versions follow [semantic versioning](https://semver.org/). Every number und
 
 ### Added
 
+- **Choose who answers** (`agent_provider`): `auto` (as before: Claude, then Gemini and a local model
+  at its limit), or always `claude`, `gemini` or `local`. "Who answers" in the Claude panel and in
+  Settings → Apps. SUPER + A, the launcher's "Claude" and the bar's right-click open Gemini while
+  Claude is at its limit, and Claude again after it resets. Gemini's own quota is remembered the
+  same way: while it is out, the local model answers.
+- **Daily briefings and routines (`eclipse-agent briefing`, `eclipse-agent routine`)**:
+  - `eclipse-agent briefing` gathers today's weather, calendar (`eclipse-msg calendar today`),
+    battery, disk and failed services and asks the agent for a short briefing. Setting
+    `agent_briefing` (`off`, `on` on first unlock of the day, or `HH:MM`) runs it automatically
+    from `eclipsed` with zero idle cost.
+  - `eclipse-agent routine list|add|remove|enable|disable|run|tick|--open` manages scheduled
+    prompts in `~/.config/eclipse/agent-routines` (e.g. `morning | 08:30 | weekdays | on | briefing`),
+    checked by `eclipsed` on its minute clock and on unlock. `eclipse-agent digest` now also falls
+    back to Gemini when Claude's limit is reached.
+  - `eclipse-msg calendar today` and `eclipse-msg calendar week` list today's and this week's
+    events from Eclipse's parsed calendars.
+- **Workspaces on demand and document reading (`eclipse-agent workspace`, `eclipse-agent doc`)**:
+  - `eclipse-agent workspace list|empty|save|open|gather|remove` lists workspaces, finds the next
+    empty workspace, saves a workspace's apps (and terminal folders) to
+    `~/.config/eclipse/agent-workspaces/`, reopens them on demand, and gathers matching windows.
+  - `eclipse-agent doc PATH` extracts readable text from PDF, DOCX, ODT, HTML and text files; quick
+    asks can now also use `stat`, `file`, `wc` and `du`, and `eclipse-agent find NAME` (looks only:
+    `find`, `fd` and `rg` themselves can delete files or run programs, so they still ask).
+- The briefing and the notification digest run without any commands: they read text other people
+  wrote (invitations, messages), which must not be able to make the agent do something.
 - `eclipse-agent checkup`: the agent looks over the system (disk, memory, failed services, recent
   errors, how old the packages are, generations), says in a few sentences what is fine and what
   needs you, and tries the first step of any fix so you can allow it. More read-only commands for

@@ -58,6 +58,7 @@ done
 mkdir -p "$work/run" "$work/config/eclipse" "$work/state" "$work/bin"
 ln -s "$real_runtime/hypr" "$work/run/hypr"
 conf="$work/config/eclipse/eclipse.conf"
+# (side_drawer off: the real pointer may rest on the test window's edge, and the drawer would replace the panel)
 cat > "$conf" <<'CONF'
 wallpaper = none
 desk_clock = off
@@ -65,6 +66,7 @@ desk_media = off
 launcher_standby = off
 idle_lock = 0
 idle_suspend = 0
+side_drawer = off
 bar_style = plain
 CONF
 touch "$work/config/eclipse/.welcomed"
@@ -155,6 +157,130 @@ WAYLAND_DISPLAY="$real_runtime/$sock" "$build/tests/typekeys" shift+slash "turn 
 sleep 0.8
 check "? and a request: eclipse-agent is asked" 'grep -qx -- "ask turn it down" "$work/agent-calls"'
 check "and the launcher becomes the Claude panel" 'hyprctl -i "$sig" -j layers | grep -q eclipse-launcher && kill -0 $lp 2>/dev/null'
+WAYLAND_DISPLAY="$real_runtime/$sock" "$build/tests/typekeys" escape
+wait $lp 2>/dev/null
+
+echo "calendar today/week, routines, workspace, doc"
+today_ymd="$(date +%Y%m%d)"
+cat > "$work/today.ics" <<ICS
+BEGIN:VCALENDAR
+VERSION:2.0
+BEGIN:VEVENT
+UID:test-1@eclipse
+DTSTART:${today_ymd}T140000
+DTEND:${today_ymd}T150000
+SUMMARY:Daily standup
+LOCATION:Room 2
+END:VEVENT
+END:VCALENDAR
+ICS
+printf 'calendar.work = %s/today.ics\n' "$work" >> "$conf"
+msg reload > /dev/null
+sleep 0.2
+check "calendar today lists today's event" 'msg calendar today | grep -q "Daily standup (Room 2)"'
+check "calendar week includes the date" 'msg calendar week | grep -q "Daily standup"'
+
+real_agent="$(cd "$(dirname "$0")/../.." && pwd)/bin/eclipse-agent"
+R() { E env XDG_DATA_HOME="$work/data" "$real_agent" "$@"; }
+check "routine add saves entry" 'R routine add morning 08:30 daily "briefing" > /dev/null && R routine list | grep -q "\[on\] morning"'
+check "routine disable toggles off" 'R routine disable morning > /dev/null && R routine list | grep -q "\[off\] morning"'
+check "routine enable toggles on" 'R routine enable morning > /dev/null && R routine list | grep -q "\[on\] morning"'
+check "routine remove deletes it" 'R routine remove morning > /dev/null && R routine list | grep -q "No routines"'
+
+printf '<html><body><h1>Notes</h1><p>Hello world</p></body></html>\n' > "$work/note.html"
+check "doc extracts readable html text" 'R doc "$work/note.html" | grep -q "Hello world"'
+check "workspace list shows workspaces" 'R workspace list | grep -q "Workspace "'
+check "workspace empty finds a workspace" 'R workspace empty | grep -Eq "^[1-9][0-9]*$"'
+
+printf 'greet | unlock | daily | on | say hello\n' > "$work/config/eclipse/agent-routines"
+: > "$work/agent-calls"
+msg unlocked > /dev/null
+sleep 0.4
+check "eclipsed runs unlock routine once" 'grep -qx -- "routine run greet" "$work/agent-calls"'
+: > "$work/agent-calls"
+msg unlocked > /dev/null
+sleep 0.3
+check "eclipsed does not repeat unlock routine same day" '! grep -q "routine run greet" "$work/agent-calls"'
+
+rm -f "$work/run/eclipse-agent/question" "$work/run/eclipse-agent/answer"
+E env ECLIPSE_DRAWLOG="$log" "$build/eclipse-launch" --agent > /dev/null 2>&1 & lp=$!
+sleep 1.2
+check "idle panel shows Daily briefing and Daily routines" 'grep -q "Daily briefing" "$log" && grep -q "Daily routines" "$log"'
+WAYLAND_DISPLAY="$real_runtime/$sock" "$build/tests/typekeys" escape
+wait $lp 2>/dev/null
+
+echo "names that try to leave the folder, and other people's text"
+mkdir -p "$work/config/eclipse/agent-workspaces"; echo keep > "$work/config/eclipse/precious"
+check "workspace remove can't reach another file" '! R workspace remove ../precious 2>/dev/null && [ -f "$work/config/eclipse/precious" ]'
+check "workspace open can't either" '! R workspace open ../precious 2>/dev/null'
+check "a workspace must be a number" '! R workspace gather foot "2 }) --" 2>/dev/null'
+touch "$work/a file.txt"
+check "find looks by name" 'R find "a file" "$work" | grep -qx "$work/a file.txt"'
+check "find takes no options" 'R find --exec "$work" | grep -q "^Nothing in"'
+
+echo "who answers"
+# stand-ins: each says who it is, and records what it was given
+cat > "$work/bin/claude" <<EOF
+#!/bin/sh
+printf '%s\n' "\$@" > "$work/claude-args"; cat > /dev/null
+case "\$*" in *stream-json*) echo '{"type":"result","is_error":false,"result":"claude here","session_id":"s1"}' ;; *) echo "claude here" ;; esac
+EOF
+cat > "$work/bin/agy" <<EOF
+#!/bin/sh
+printf '%s\n' "\$@" > "$work/agy-args"; cp "$work/data/eclipse/agent/agy-settings.json" "$work/agy-rules" 2>/dev/null
+echo '{"status":"SUCCESS","response":"gemini here","conversation_id":"c1"}'
+EOF
+printf '#!/bin/sh\nexec "$@"\n' > "$work/bin/stand-in-term"
+printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "%s/said"\n' "$work" > "$work/bin/notify-send"
+chmod +x "$work/bin/claude" "$work/bin/agy" "$work/bin/stand-in-term" "$work/bin/notify-send"
+printf 'claude = stand-in-term claude\n' >> "$conf"
+limit="$work/state/eclipse/agent-claude-back-at"; mkdir -p "$work/state/eclipse"
+says() { R ask hello > /dev/null 2>&1; grep -q "$1 here" "$work/run/eclipse-agent/answer"; }
+ran() { for _ in $(seq 20); do [ -s "$work/$1-args" ] && return 0; sleep 0.1; done; return 1; }
+check "auto: Claude" 'says claude'
+echo $(( $(date +%s) + 3600 )) > "$limit"
+check "auto at Claude's limit: Gemini" 'says gemini'
+check "Gemini's rules are valid, and don't allow find or fd" 'jq -e ".permissions.allow | index(\"command(eclipse-msg)\") and (index(\"command(find)\") or index(\"command(fd)\") | not)" "$work/agy-rules" > /dev/null'
+rm -f "$work/agy-args" "$work/claude-args"
+(cd "$work" && R chat --new "it's me")
+check "auto at the limit: a full chat opens Gemini, asking before commands" 'ran agy && grep -qx "accept-edits" "$work/agy-args" && grep -qx "it.s me" "$work/agy-args" && [ ! -e "$work/claude-args" ]'
+cp "$work/bin/agy" "$work/agy-works"
+printf '#!/bin/sh\necho "{\\"status\\":\\"ERROR\\",\\"error\\":\\"Individual quota reached. Resets in 49h2m3s.\\"}"\n' > "$work/bin/agy"
+cat > "$work/bin/ollama" <<EOF
+#!/bin/sh
+printf '%s\n' "\$*" >> "$work/ollama-args"
+EOF
+chmod +x "$work/bin/ollama"
+R ask hello > /dev/null 2>&1
+check "Gemini's quota is out: it says until when" 'grep -q "Gemini.s limit is reached: it is back at .* on " "$work/run/eclipse-agent/answer"'
+check "and that is remembered (49 hours)" '[ $(( ($(cat "$work/state/eclipse/agent-gemini-back-at") - $(date +%s)) / 3600 )) = 49 ]'
+(cd "$work" && R chat --new); sleep 0.5
+check "a full chat then opens the local model" 'grep -q "^run qwen" "$work/ollama-args"'
+mv "$work/agy-works" "$work/bin/agy"; rm -f "$work/state/eclipse/agent-gemini-back-at"
+rm -f "$limit" "$work/agy-args" "$work/claude-args"
+(cd "$work" && R chat --new)
+check "after it resets: Claude Code again" 'ran claude && [ ! -e "$work/agy-args" ]'
+msg set agent_provider gemini
+check "agent_provider = gemini: always Gemini" 'says gemini'
+: > "$work/agent-calls"; msg claude hello there > /dev/null; sleep 0.4
+check "and SUPER + A hands over to eclipse-agent" 'grep -qx -- "chat --new hello there" "$work/agent-calls"'
+msg set agent_provider claude
+echo $(( $(date +%s) + 3600 )) > "$limit"
+check "agent_provider = claude: Claude, even at its limit" 'says claude'
+rm -f "$limit"; msg unset agent_provider
+now="$(date +%s)"
+printf '%s\tMail\tOne\tfirst\n%s\tMail\tTwo\tsecond\n' "$now" "$now" > "$work/state/eclipse/notifications"
+R digest 1
+check "the digest gives Claude no tools" 'grep -qx -- "--tools" "$work/claude-args" && grep -q "While you were away" "$work/said"'
+echo $(( now + 3600 )) > "$limit"; R digest 1; rm -f "$limit"
+check "nor Gemini any commands" 'jq -e ".permissions | (.allow == []) and (.deny | index(\"command(*)\"))" "$work/agy-rules" > /dev/null'
+R briefing > /dev/null 2>&1
+check "nor does the briefing" 'grep -qx -- "--tools" "$work/claude-args" && ! grep -q "eclipse-msg:" "$work/claude-args"'
+
+rm -f "$work/run/eclipse-agent/question" "$work/run/eclipse-agent/answer"; : > "$log"
+E env ECLIPSE_DRAWLOG="$log" "$build/eclipse-launch" --agent > /dev/null 2>&1 & lp=$!
+sleep 1.2
+check "the Claude panel shows who answers" 'grep -q "Who answers: Automatic" "$log"'
 WAYLAND_DISPLAY="$real_runtime/$sock" "$build/tests/typekeys" escape
 wait $lp 2>/dev/null
 

@@ -86,3 +86,52 @@ void Agenda::minute() {
     }
     if (m_reminded.size() > 500) m_reminded.clear();
 }
+
+namespace {
+std::string format_event(const calendar::Event& e, bool with_day) {
+    std::string line;
+    if (with_day) {
+        char day[32];
+        tm   lt{};
+        localtime_r(&e.start, &lt);
+        strftime(day, sizeof day, "%a %d %b  ", &lt);
+        line += day;
+    }
+    line += e.all_day ? "All day" : hm(e.start) + "–" + hm(e.end);
+    line += "  " + e.title;
+    if (!e.location.empty()) line += " (" + e.location + ")";
+    return line;
+}
+
+time_t local_midnight() {
+    const time_t now = time(nullptr);
+    tm           lt{};
+    localtime_r(&now, &lt);
+    lt.tm_hour = 0;
+    lt.tm_min  = 0;
+    lt.tm_sec  = 0;
+    return mktime(&lt);
+}
+} // namespace
+
+std::string Agenda::today() const {
+    if (config().calendars.empty()) return "";
+    const time_t start = local_midnight();
+    std::string  out;
+    for (auto& e : calendar::between(start, start + 86400)) {
+        if (!out.empty()) out += '\n';
+        out += format_event(e, false);
+    }
+    return out;
+}
+
+std::string Agenda::week() const {
+    if (config().calendars.empty()) return "";
+    const time_t start = local_midnight();
+    std::string  out;
+    for (auto& e : calendar::between(start, start + 7 * 86400)) {
+        if (!out.empty()) out += '\n';
+        out += format_event(e, true);
+    }
+    return out;
+}

@@ -17,6 +17,8 @@ class Agenda {
     void        minute();             // the clock's minute: reminders, and what's next
     void        refresh();            // fetch everything now (eclipse-msg calendar refresh)
     std::string next() const { return m_next; } // "CS118 Lecture at 14:00 (in 25 min)", or ""
+    std::string today() const;                  // today's events, one per line
+    std::string week() const;                   // next 7 days of events, one per line
     std::function<void(const std::string& summary, const std::string& body)> remind;
 
   private:

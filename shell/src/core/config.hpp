@@ -14,7 +14,9 @@ struct Config {
     std::string claude_folder = "";      // where Claude starts; empty: ~/Projects if it exists, else home
     std::string agent_model   = "sonnet"; // the agent (eclipse-agent: ? in the launcher): Claude model for quick asks
     std::string agent_effort  = "low";    // ... and how hard it thinks: low, medium, high
+    std::string agent_provider = "auto";  // who answers: auto (Claude; Gemini, then a local model at its limit), claude, gemini, local
     std::string agent_digest  = "off";    // on: after unlocking, Claude sums up the notifications that came in
+    std::string agent_briefing = "off";   // off, on (first unlock of the day), or HH:MM (daily briefing at that time)
     std::string window_corners = "rounded"; // windows' corners: rounded, or square (Hyprland's rounding 0)
     std::string system_mon   = "foot --app-id eclipse-float btop";
     // nmtui in dark colours instead of its default cyan
@@ -181,8 +183,12 @@ std::string lock_verified_path();
 bool        lock_verified();
 void        mark_lock_verified();
 
-// Start Claude Code (eclipse.conf: claude) in claude_folder, with an optional first prompt.
+// Start Claude Code (eclipse.conf: claude) in claude_folder, with an optional first prompt. Opens
+// Gemini or the local model instead when agent_provider says so, or (auto) at Claude's limit.
 void open_claude(const std::string& prompt = "");
+// When Claude's usage limit resets, if a quick ask found it reached; 0 when Claude can answer.
+time_t claude_back_at();
+time_t gemini_back_at(); // the same for Gemini's quota
 
 // Where the bar is, for everything that has to fit around it (panels, tooltips, the desktop clock).
 struct BarGeometry {

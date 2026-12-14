@@ -1,0 +1,152 @@
+#!/usr/bin/env python3
+"""eclipse-agent-local: the agent's last resort, a local model (Ollama) doing a quick ask.
+
+eclipse-agent runs this when Claude's usage limit is reached and Gemini can't answer either. It is
+a small tool loop against Ollama's own API (http://127.0.0.1:11434/api/chat): the model may run
+the same everyday commands a quick ask may (the --allowed prefixes), read files, and remember
+things, and nothing else. A command is run without a shell, so `;`, `|`, `$( )` and redirections
+are refused rather than interpreted. Its answer goes to RUN/answer, each tool it uses to RUN/step.
+
+The system prompt is kept short on purpose: on a laptop's CPU every token of it is read before the
+first word comes back.
+"""
+import argparse
+import json
+import os
+import shlex
+import subprocess
+import sys
+import urllib.request
+
+OLLAMA = os.environ.get("OLLAMA_HOST", "http://127.0.0.1:11434")
+if not OLLAMA.startswith("http"):
+    OLLAMA = "http://" + OLLAMA
+
+SYSTEM = """You are Eclipse's desktop agent, answering for Claude while it is unavailable, on the
+user's Linux laptop (NixOS, Hyprland 0.57 with the Eclipse shell). Do what they ask with your
+tools, then reply in one to three short plain sentences: no markdown, no lists.
+
+Rules: one plain command per run_command call, no pipes, no ; or &&, no $( ). Only these commands
+are allowed: {allowed}. For anything else (editing files, installing, the web), say in one
+sentence that it needs Claude. British spelling.
+
+Useful commands: eclipse-msg (Eclipse: volume up 5, brightness set 40, theme nord, dnd on, get
+KEY, set KEY VALUE, launch --wifi); hyprctl -j clients (windows); hyprctl dispatch
+'hl.dsp.exec_cmd("firefox")' (open an app); hyprctl dispatch 'hl.dsp.focus({{ workspace = 3 }})';
+wpctl get-volume @DEFAULT_AUDIO_SINK@; brightnessctl; playerctl; nmcli; bluetoothctl;
+powerprofilesctl get|set power-saver|balanced|performance;
+upower -i /org/freedesktop/UPower/devices/battery_BAT0. Never join new Wi-Fi networks or pair new
+Bluetooth devices unless asked exactly that. To save something about the user:
+eclipse-agent remember "...".
+
+What you know about the user:
+{memory}"""
+
+TOOLS = [
+    {"type": "function", "function": {
+        "name": "run_command",
+        "description": "Run one allowed command (no shell) and get its output.",
+        "parameters": {"type": "object", "properties": {"command": {"type": "string"}}, "required": ["command"]}}},
+    {"type": "function", "function": {
+        "name": "read_file",
+        "description": "Read a text file (the first 8000 characters).",
+        "parameters": {"type": "object", "properties": {"path": {"type": "string"}}, "required": ["path"]}}},
+]
+
+FORBIDDEN = set(";|&$`<>\n")
+
+
+def write(path, text):
+    tmp = path + ".tmp"
+    with open(tmp, "w") as f:
+        f.write(text)
+    os.replace(tmp, path)
+
+
+def allowed_command(command, prefixes):
+    if any(c in FORBIDDEN for c in command):
+        return None, "refused: one plain command, without ; | & $ ` < > or new lines"
+    try:
+        argv = shlex.split(command)
+    except ValueError as e:
+        return None, f"refused: {e}"
+    if not argv:
+        return None, "refused: empty command"
+    for p in prefixes:
+        words = p.split()
+        if argv[:len(words)] == words:
+            return argv, None
+    return None, f"refused: {argv[0]} is not one of the allowed commands; say it needs Claude"
+
+
+def run_tool(name, args, prefixes):
+    if name == "run_command":
+        command = str(args.get("command", ""))
+        argv, why = allowed_command(command, prefixes)
+        if why:
+            return why, f"Refused: {command}"
+        try:
+            out = subprocess.run(argv, capture_output=True, text=True, timeout=30, cwd=os.path.expanduser("~"))
+            text = (out.stdout + out.stderr).strip() or f"(no output, exit {out.returncode})"
+        except Exception as e:
+            text = f"failed: {e}"
+        return text[:4000], f"Running {command}"
+    if name == "read_file":
+        path = os.path.expanduser(str(args.get("path", "")))
+        try:
+            with open(path, errors="replace") as f:
+                return f.read(8000), f"Reading {path}"
+        except Exception as e:
+            return f"failed: {e}", f"Reading {path}"
+    return f"no tool called {name}", name
+
+
+def chat(model, messages):
+    body = json.dumps({"model": model, "messages": messages, "tools": TOOLS, "stream": False, "think": False,
+                       "keep_alive": "2m", "options": {"num_ctx": 8192, "temperature": 0.3}}).encode()
+    req = urllib.request.Request(OLLAMA + "/api/chat", data=body, headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=240) as r:
+        return json.load(r)["message"]
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--model", required=True)
+    ap.add_argument("--run", required=True)
+    ap.add_argument("--memory", default="")
+    ap.add_argument("--allowed", default="")
+    ap.add_argument("--prompt", required=True)
+    a = ap.parse_args()
+    prefixes = [p.strip() for p in a.allowed.split(",") if p.strip()]
+    memory = "(nothing yet)"
+    if a.memory and os.path.exists(a.memory):
+        with open(a.memory, errors="replace") as f:
+            memory = f.read()[-3000:]
+    messages = [{"role": "system", "content": SYSTEM.format(allowed=", ".join(prefixes), memory=memory)},
+                {"role": "user", "content": a.prompt}]
+    for _ in range(8):
+        msg = chat(a.model, messages)
+        messages.append(msg)
+        calls = msg.get("tool_calls") or []
+        if not calls:
+            answer = (msg.get("content") or "").strip()
+            if not answer:
+                sys.exit("the model gave no answer")
+            write(os.path.join(a.run, "answer"), answer)
+            return
+        for c in calls:
+            fn = c.get("function", {})
+            args = fn.get("arguments") or {}
+            if isinstance(args, str):
+                try:
+                    args = json.loads(args)
+                except ValueError:
+                    args = {}
+            result, step = run_tool(fn.get("name", ""), args, prefixes)
+            write(os.path.join(a.run, "step"), step)
+            messages.append({"role": "tool", "tool_name": fn.get("name", ""), "content": result})
+    write(os.path.join(a.run, "answer"), "I couldn't finish that in a few steps; it may need Claude.")
+
+
+if __name__ == "__main__":
+    main()

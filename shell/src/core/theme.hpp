@@ -44,6 +44,8 @@ inline Color red      = hex(0xf38ba8); // bad, urgent, destructive
 
 inline double opacity = 0.94; // of bar, panel and popup backgrounds (eclipse.conf: opacity)
 inline Color  panel() { return fade(base, opacity); }
+inline double bar_opacity = 0.94; // of the bar's background (eclipse.conf: bar_opacity, else opacity)
+inline Color  bar_bg() { return fade(base, bar_opacity); }
 
 // "Family Size" strings for pango. The icon glyphs come from a Nerd Font whatever is set.
 inline const char* font      = "JetBrainsMono Nerd Font 10";

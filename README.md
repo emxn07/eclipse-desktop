@@ -74,7 +74,9 @@ above compare the two shells as they are, not like for like.
   always included. Quick asks can only run those tools (Claude Code's `dontAsk` mode with a fixed
   list) and never reach the web; anything more it wants to do (edit a file, install an app, a
   rebuild) is shown to you with an Allow button first. It remembers what you tell it
-  (`~/.config/eclipse/agent-memory.md`, yours to edit). ✦ turns yellow while it works. `agent_digest = on` (off by
+  (`~/.config/eclipse/agent-memory.md`, yours to edit). When Claude's usage limit is reached,
+  Gemini (Gemini CLI) answers until it resets, then a local model (Ollama, `agent_local_model`),
+  with the same everyday commands; the panel says who answered. ✦ turns yellow while it works. `agent_digest = on` (off by
   default) sums up the notifications that came in while the screen was locked. "Claude" is also an
   app (`eclipse-agent`), so it can sit in the dock. Asks run in your home folder, and "Continue"
   resumes that very conversation. Needs Claude Code and jq; costs nothing until you ask
@@ -363,6 +365,7 @@ to get the plain built-in value back, the "Default" below; the main ones:
 | `bar_left`, `bar_center`, `bar_right` | see file | widgets, in order |
 | `bar_position`, `bar_style` | `top`, `floating` | `bottom`, or `left` / `right` (a side bar); `full` (edge to edge), `islands` (a pill per widget, no strip) |
 | `bar_height` | `34` | 24 to 56 |
+| `bar_opacity` | (as `opacity`) | the bar alone: 0 see-through to 1 solid (Settings → Bar → Bar transparency) |
 | `window_corners` | `rounded` | `square`: every window with square corners (Settings → Look) |
 | `agent_model`, `agent_effort` | `sonnet`, `low` | the agent's Claude model and how hard it thinks (`medium`, `high`) |
 | `agent_digest` | `off` | `on`: after unlocking, Claude sums up the notifications that came in |

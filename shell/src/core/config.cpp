@@ -100,7 +100,7 @@ void Config::load() {
     std::map<std::string, std::string*> strings = {
         {"terminal", &terminal},       {"editor", &editor},          {"launcher", &launcher},
         {"claude", &claude},           {"claude_folder", &claude_folder},
-        {"agent_model", &agent_model}, {"agent_effort", &agent_effort}, {"agent_digest", &agent_digest}, {"window_corners", &window_corners},           {"system_monitor", &system_mon}, {"network", &network},
+        {"agent_model", &agent_model}, {"agent_effort", &agent_effort}, {"agent_digest", &agent_digest}, {"window_corners", &window_corners}, {"bar_opacity", &bar_opacity},           {"system_monitor", &system_mon}, {"network", &network},
         {"bluetooth", &bluetooth},     {"audio", &audio},
         {"power_menu", &power_menu},   {"clock_format", &clock_format}, {"wallpaper", &wallpaper},
         {"wallpaper_dir", &wallpaper_dir}, {"wallpaper_fill", &wallpaper_fill}, {"wallpaper_transition", &wallpaper_transition}, {"wallpaper_picker", &wallpaper_picker}, {"bar_left", &bar_left},  {"bar_center", &bar_center},

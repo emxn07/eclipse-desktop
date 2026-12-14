@@ -1096,7 +1096,9 @@ int main(int argc, char** argv) {
                     return "ok";
                 }
                 if (answer.size() > 600) answer = answer.substr(0, 600) + "…";
-                notifier.post("Claude", failed ? "Claude couldn't answer" : q.empty() ? "Claude" : q, answer, failed ? 12000 : 20000, "",
+                const std::string who = util::trim(util::read_file(agent_dir + "/provider").value_or("Claude"));
+                const std::string by  = who.empty() || who == "Claude" ? "" : "(" + who.substr(0, who.find(" (")) + ") ";
+                notifier.post("Claude", failed ? "Claude couldn't answer" : by + (q.empty() ? "Claude" : q), answer, failed ? 12000 : 20000, "",
                               {{"continue", "Continue in Claude Code"}}, [](const std::string& key) {
                                   if (key == "continue") util::spawn("eclipse-agent chat --continue");
                                   else util::spawn("eclipse-msg launch --agent"); // the popup itself: the whole answer

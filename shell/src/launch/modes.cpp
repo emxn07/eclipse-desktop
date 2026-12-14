@@ -1733,6 +1733,15 @@ std::vector<Item> settings_items(Panel& p) {
     }));
 
     items.push_back(page("Bar", icon::dock_top));
+    { // how much of the wallpaper shows through the bar: 0% solid, 100% none of its background
+        const int clear = (int)std::lround((1.0 - theme::bar_opacity) * 100);
+        items.push_back(slider("Bar transparency", icon::dock_top, clear, [](int v) {
+            char buf[16];
+            snprintf(buf, sizeof buf, "%.2f", 1.0 - std::clamp(v, 0, 100) / 100.0);
+            config_set("bar_opacity", buf); // eclipsed applies it as soon as the file changes
+        }));
+        items.back().subtitle = "0%: solid · more: the wallpaper shows through";
+    }
     items.push_back(action("Bar position: " + c.bar_position, "Enter: top, bottom, or a side bar on the left or right", icon::dock_top, theme::blue,
                            [cycle, &c] { return cycle("bar_position", {"top", "bottom", "left", "right"}, c.bar_position); }));
     {
@@ -3066,6 +3075,21 @@ std::vector<Item> agent_items(Panel& p) {
     }
 
     out.push_back(header(q));
+    // a backup answered (Claude's usage limit): who, and when Claude is back
+    if (const std::string who = util::trim(agent_read("provider")); !who.empty() && who != "Claude") {
+        std::string back;
+        const long  at = atol(util::read_file(util::env_or("XDG_STATE_HOME", util::home() + "/.local/state") +
+                                              "/eclipse/agent-claude-back-at").value_or("0").c_str());
+        if (at > (long)time(nullptr)) {
+            char    hm[16];
+            time_t  t = at;
+            tm      lt;
+            localtime_r(&t, &lt);
+            strftime(hm, sizeof hm, "%H:%M", &lt);
+            back = std::string("Claude's limit is reached: it is back at ") + hm;
+        }
+        out.push_back(info("Answered by " + who, back, icon::info, theme::yellow));
+    }
     const auto lines = wrap_text(answer, mode_info(Mode::Agent).width - 60);
     if (lines.empty()) {
         if (working) out.push_back(info(step.empty() ? "Thinking…" : step, "", icon::claude, theme::yellow));

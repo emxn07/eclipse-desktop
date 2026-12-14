@@ -96,6 +96,7 @@ struct Config {
     std::string theme_mode   = "dark";            // dark or light
     std::string accent       = "theme";           // theme (the theme's own), wallpaper, or #rrggbb
     std::string opacity      = "0.94";            // of bar, panel and popup backgrounds, 0.3 to 1
+    std::string bar_opacity  = "";                // the bar's alone, 0 (see-through) to 1; empty: as opacity
     std::string font         = "JetBrainsMono Nerd Font";
     int         font_size    = 10;
     std::string theme_desktop = "on";             // also colour Hyprland's borders, the terminal and apps' dark/light (see theme.hpp)

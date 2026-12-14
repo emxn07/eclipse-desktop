@@ -8,6 +8,15 @@ and versions follow [semantic versioning](https://semver.org/). Every number und
 
 ### Added
 
+- **Bar transparency** (Settings → Bar, a slider: 0% solid to 100% none of its background):
+  `bar_opacity`, the bar's own; left out, it follows `opacity` as before.
+- **Backups when Claude's limit is reached.** The agent reads Claude Code's rate-limit report; when
+  Claude isn't allowed now, it notes when that resets and asks **Gemini** (Gemini CLI, signed in
+  with Google; the everyday commands as a `--policy` file) until then, and a **local model**
+  (Ollama, `agent_local_model`, default qwen3.5:9b) if Gemini can't answer; then Claude again.
+  The local one runs through `bin/eclipse-agent-local`, a small tool loop that runs only the
+  allowed commands, without a shell. The Claude panel says who answered and when Claude is back;
+  the notification is marked "(Gemini)". Settings `agent_gemini_model`, `agent_local_model`.
 - **The agent asks before it does more.** Anything a quick ask tries beyond its everyday commands
   (editing a file, installing an app, `sudo nixos-rebuild`, the web) is refused and recorded, and
   shown as "Claude wants to: Run … / Change …" in the Claude panel, or a "Claude needs your OK"

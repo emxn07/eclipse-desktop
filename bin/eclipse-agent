@@ -24,7 +24,10 @@
 # the focused window's name, what you attached and your notes for it (agent-memory.md).
 # A chat in a terminal is ordinary Claude Code, which asks before it does anything else.
 #
-# Settings (eclipse.conf): agent_model (default sonnet), agent_effort (default low).
+# When Claude's usage limit is reached, Gemini (Gemini CLI, signed in with Google) answers until it
+# resets, and a local model (Ollama) if Gemini can't; then Claude again. Settings (eclipse.conf):
+# agent_model (default sonnet), agent_effort (low), agent_gemini_model (Gemini CLI's own default),
+# agent_local_model (qwen3.5:9b). AGENT_PROVIDER=claude never falls back.
 # Needs: claude (Claude Code), jq; wl-paste for `about selection`, slurp and grim for `about screen`.
 set -u
 
@@ -180,28 +183,22 @@ fail() {
     exit 1
 }
 
-ask() {
-    local follow=0 q prompt model effort rc result
-    [ "${1:-}" = --follow ] && { follow=1; shift; }
-    q="$*"
-    [ -n "${q//[[:space:]]/}" ] || exit 0
-    if busy; then echo "eclipse-agent: still working on: $(cat "$run/question")" >&2; exit 1; fi
-    # our own process group, so `stop` ends Claude and the filters with us
-    if [ "$(ps -o pgid= -p $$ | tr -d ' ')" != "$$" ]; then
-        exec setsid -w "$0" ask $([ $follow = 1 ] && echo --follow) "$q"
-    fi
-    printf '%s' "${AGENT_SHOWN_QUESTION:-$q}" > "$run/question"
-    : > "$run/answer"; : > "$run/step"; rm -f "$run/stopped"
-    echo $$ > "$run/pid"; echo working > "$run/state"
-    msg agent working "$q"
-    command -v jq >/dev/null || fail "The agent needs jq, which isn't installed."
-    [ -x "$claude" ] || fail "Claude Code isn't installed (no claude command). Get it from claude.com/claude-code, then ask again."
+# ---------------------------------------------------------------- who answers
+# Claude first. When Claude's usage limit is reached (its stream says so, and when it resets),
+# Gemini answers until then, and the local model if Gemini can't either. Each says who answered
+# ($run/provider). Backups get the same everyday commands, but no approvals: for more they say
+# it needs Claude.
+limit_file="${XDG_STATE_HOME:-$HOME/.local/state}/eclipse/agent-claude-back-at" # seconds since 1970
+claude_back_at() { local t; t="$(cat "$limit_file" 2>/dev/null)"; [ -n "$t" ] && [ "$t" -gt "$(date +%s)" ] && echo "$t"; }
+back_note() { local t; t="$(claude_back_at)" && echo "Claude is back at $(date -d "@$t" +%H:%M)$([ "$(date -d "@$t" +%F)" != "$(date +%F)" ] && date -d "@$t" +' on %a')"; }
+step() { printf '%s' "$1" > "$run/step.tmp" && mv -f "$run/step.tmp" "$run/step"; }
 
-    notes
-    prompt="$(context)$q"
+run_claude() { # 0 answered, 2 its limit is reached, 3 stopped, 1 failed ($run/why)
+    [ -x "$claude" ] || { echo "Claude Code isn't installed (no claude command)." > "$run/why"; return 1; }
+    local model effort rc result back
     model="$(setting agent_model sonnet)"
     effort="$(setting agent_effort low)"
-    args=(-p --model "$model" --effort "$effort" --permission-mode dontAsk --strict-mcp-config
+    local args=(-p --model "$model" --effort "$effort" --permission-mode dontAsk --strict-mcp-config
           --output-format stream-json --verbose --include-partial-messages --add-dir "$run"
           --append-system-prompt "$(cat "$work/CLAUDE.md")")
     local extra=() dirs=() d
@@ -212,11 +209,12 @@ ask() {
         rm -f "$run/approved-dirs"
         args+=("${dirs[@]}")
     fi
-    if [ $follow = 1 ]; then # the same conversation as the last answer
+    if [ "$follow" = 1 ]; then # the same conversation as the last answer
         local s
         s="$(cat "$run/session" 2>/dev/null)"
         if [ -n "$s" ]; then args+=(--resume "$s"); else args+=(--continue); fi
     fi
+    echo Claude > "$run/provider"
 
     # The text appears in `answer` as it is written; each tool Claude uses goes in `step`.
     (cd "$HOME" && printf '%s' "$prompt" | timeout 300 "$claude" "${args[@]}" --allowedTools "${allowed[@]}" "${extra[@]}") 2> "$run/error" |
@@ -225,7 +223,7 @@ ask() {
                 | if .name == "Bash" then "Running " + (.input.command | tostring)
                   elif .name == "Read" then "Reading " + (.input.file_path | tostring)
                   else .name end' 2>/dev/null |
-              while IFS= read -r s; do printf '%s' "$s" > "$run/step.tmp" && mv -f "$run/step.tmp" "$run/step"; done) |
+              while IFS= read -r s; do step "$s"; done) |
         jq --unbuffered -j 'if .type == "stream_event" and .event.type == "content_block_delta" and .event.delta.type == "text_delta" then .event.delta.text
                             elif .type == "stream_event" and .event.type == "message_stop" then "\n\n"
                             else empty end' 2>/dev/null >> "$run/answer"
@@ -234,34 +232,138 @@ ask() {
     session="$(jq -r 'select(.type == "result") | .session_id // empty' "$run/stream.jsonl" 2>/dev/null | tail -1)"
     [ -n "$session" ] && printf '%s' "$session" > "$run/session"
 
-    if [ -e "$run/stopped" ]; then
+    [ -e "$run/stopped" ] && return 3
+    # the final reply alone (without the "let me check..." on the way there)
+    result="$(jq -r 'select(.type == "result" and (.is_error | not)) | .result // empty' "$run/stream.jsonl" 2>/dev/null | tail -c 20000)"
+    if [ -n "${result//[[:space:]]/}" ]; then
+        printf '%s' "$result" > "$run/answer.tmp" && mv -f "$run/answer.tmp" "$run/answer"
+        echo done > "$run/state"
+        # what it tried and wasn't allowed: for the user to allow (or not)
+        jq -c 'select(.type == "result") | .permission_denials[]?' "$run/stream.jsonl" 2>/dev/null | sort -u > "$run/denied.jsonl"
+        if [ -s "$run/denied.jsonl" ]; then
+            jq -r 'if .tool_name == "Bash" then "Run: " + .tool_input.command
+                   elif (.tool_name | test("^(Edit|MultiEdit)$")) then "Change: " + .tool_input.file_path
+                   elif .tool_name == "Write" then "Write: " + .tool_input.file_path
+                   elif .tool_name == "WebFetch" then "Open: " + .tool_input.url
+                   elif .tool_name == "WebSearch" then "Search the web: " + .tool_input.query
+                   else "Use " + .tool_name end' "$run/denied.jsonl" > "$run/denied"
+            echo approval > "$run/state"
+        else
+            rm -f "$run/denied.jsonl" "$run/denied"
+        fi
+        return 0
+    fi
+    # its usage limit: the rate-limit report says it isn't "allowed" now, and when that resets
+    back="$(jq -r 'select(.type == "rate_limit_event") | .rate_limit_info | select((.status // "allowed") | startswith("allowed") | not) | .resetsAt // empty' "$run/stream.jsonl" 2>/dev/null | sort -n | tail -1)"
+    if [ -z "$back" ] && jq -e 'select(.type == "result" and .is_error) | .result // "" | test("limit"; "i")' "$run/stream.jsonl" >/dev/null 2>&1; then
+        back=$(( $(date +%s) + 3600 )) # it said "limit" without a time: try again in an hour
+    fi
+    if [ -n "$back" ]; then
+        mkdir -p "$(dirname "$limit_file")"
+        echo "$back" > "$limit_file"
+        : > "$run/answer"
+        return 2
+    fi
+    [ "$rc" = 124 ] && { echo "Claude gave up after 5 minutes without an answer." > "$run/why"; return 1; }
+    printf 'No answer from Claude Code. %s' "$(tail -c 300 "$run/error" 2>/dev/null)" > "$run/why"
+    return 1
+}
+
+gemini_policy() { # the everyday commands, as Gemini CLI policy rules (anything else: asked, so refused)
+    local cmds
+    cmds="$(printf '%s\n' "${allowed[@]}" | sed -n 's/^Bash(\(.*\):\*)$/\1/p' | grep -v '^/' | sed 's/[.]/\\./g' | paste -sd '|')"
+    cat > "$work/gemini-policy.toml" <<EOF
+# Written by eclipse-agent before each ask Gemini answers: what it may do without asking.
+[[rule]]
+toolName = ["read_file", "read_many_files", "list_directory", "glob", "grep_search"]
+decision = "allow"
+priority = 200
+
+[[rule]]
+toolName = "run_shell_command"
+commandRegex = '^($cmds)( |\$)'
+decision = "allow"
+priority = 200
+EOF
+}
+
+run_gemini() { # 0 answered, 1 couldn't ($run/why)
+    command -v gemini >/dev/null || { echo "Gemini CLI isn't installed." > "$run/why"; return 1; }
+    if [ ! -s "$HOME/.gemini/oauth_creds.json" ] && [ -z "${GEMINI_API_KEY:-}" ]; then
+        echo "Gemini isn't signed in yet: run gemini once in a terminal and choose to log in with Google." > "$run/why"
+        return 1
+    fi
+    echo Gemini > "$run/provider"
+    step "Asking Gemini$(back_note | sed 's/^/ (/; s/$/)/')"
+    gemini_policy
+    local gm out resp
+    gm="$(setting agent_gemini_model "")"
+    out="$(cd "$HOME" && timeout 240 gemini -o json --policy "$work/gemini-policy.toml" ${gm:+-m "$gm"} \
+        -p "$(printf '%s\n\n## You are the backup\n\nYou are answering instead of Claude (Gemini, through Gemini CLI). Your shell tool is run_shell_command, with the same rule: one plain command per call. You cannot edit files or use the web here: for that, say it needs Claude.\n\n# The request\n\n%s' "$(cat "$work/CLAUDE.md")" "$prompt")" \
+        2> "$run/error")"
+    resp="$(printf '%s' "$out" | jq -r '.response // empty' 2>/dev/null)"
+    if [ -n "${resp//[[:space:]]/}" ]; then
+        printf '%s' "$resp" > "$run/answer"
+        echo done > "$run/state"
+        return 0
+    fi
+    printf 'Gemini couldn'"'"'t answer: %s' "$(printf '%s' "$out" | jq -r '.error.message // empty' 2>/dev/null || true)$(tail -c 200 "$run/error")" > "$run/why"
+    return 1
+}
+
+run_local() { # 0 answered, 1 couldn't ($run/why)
+    local lm
+    lm="$(setting agent_local_model qwen3.5:9b)"
+    command -v ollama >/dev/null || { echo "Ollama isn't installed, so there is no local model." > "$run/why"; return 1; }
+    ollama list 2>/dev/null | awk 'NR > 1 {print $1}' | grep -qx "$lm" ||
+        { echo "The local model $lm isn't downloaded (ollama pull $lm)." > "$run/why"; return 1; }
+    echo "$lm (on this laptop)" > "$run/provider"
+    step "Asking $lm on this laptop$(back_note | sed 's/^/ (/; s/$/)/')"
+    python3 "$(dirname "$(readlink -f "$0")")/eclipse-agent-local" --model "$lm" --run "$run" --memory "$memory" \
+        --allowed "$(printf '%s\n' "${allowed[@]}" | sed -n 's/^Bash(\(.*\):\*)$/\1/p' | grep -v '^/' | paste -sd ',')" \
+        --prompt "$prompt" 2> "$run/error" || { printf 'The local model couldn'"'"'t answer. %s' "$(tail -c 200 "$run/error")" > "$run/why"; return 1; }
+    echo done > "$run/state"
+}
+
+ask() {
+    local follow=0 q prompt
+    [ "${1:-}" = --follow ] && { follow=1; shift; }
+    q="$*"
+    [ -n "${q//[[:space:]]/}" ] || exit 0
+    if busy; then echo "eclipse-agent: still working on: $(cat "$run/question")" >&2; exit 1; fi
+    # our own process group, so `stop` ends Claude and the filters with us
+    if [ "$(ps -o pgid= -p $$ | tr -d ' ')" != "$$" ]; then
+        exec setsid -w "$0" ask $([ $follow = 1 ] && echo --follow) "$q"
+    fi
+    printf '%s' "${AGENT_SHOWN_QUESTION:-$q}" > "$run/question"
+    : > "$run/answer"; : > "$run/step"; rm -f "$run/stopped" "$run/provider" "$run/why" "$run/denied" "$run/denied.jsonl"
+    echo $$ > "$run/pid"; echo working > "$run/state"
+    msg agent working "$q"
+    command -v jq >/dev/null || fail "The agent needs jq, which isn't installed."
+
+    notes
+    prompt="$(context)$q"
+    local r=1 why=""
+    if [ -z "$(claude_back_at)" ] || [ "${AGENT_PROVIDER:-}" = claude ]; then
+        run_claude; r=$?
+        [ $r = 1 ] && why="$(cat "$run/why")"
+    else
+        r=2
+    fi
+    if [ $r = 2 ] && [ "${AGENT_PROVIDER:-}" != claude ]; then # Claude's limit: the backups, in order
+        run_gemini; r=$?
+        if [ $r != 0 ]; then
+            why="$(cat "$run/why")"
+            run_local; r=$?
+            [ $r != 0 ] && why="$why $(cat "$run/why")"
+        fi
+    fi
+    if [ $r = 3 ]; then
         printf '%s\n\n(Stopped.)' "$(cat "$run/answer")" > "$run/answer.tmp" && mv -f "$run/answer.tmp" "$run/answer"
         echo stopped > "$run/state"
-    else
-        # the final reply alone (without the "let me check..." on the way there)
-        result="$(jq -r 'select(.type == "result") | .result // empty' "$run/stream.jsonl" 2>/dev/null | tail -c 20000)"
-        if [ -n "${result//[[:space:]]/}" ]; then
-            printf '%s' "$result" > "$run/answer.tmp" && mv -f "$run/answer.tmp" "$run/answer"
-            echo done > "$run/state"
-            # what it tried and wasn't allowed: for the user to allow (or not)
-            jq -c 'select(.type == "result") | .permission_denials[]?' "$run/stream.jsonl" 2>/dev/null | sort -u > "$run/denied.jsonl"
-            if [ -s "$run/denied.jsonl" ]; then
-                jq -r 'if .tool_name == "Bash" then "Run: " + .tool_input.command
-                       elif (.tool_name | test("^(Edit|MultiEdit)$")) then "Change: " + .tool_input.file_path
-                       elif .tool_name == "Write" then "Write: " + .tool_input.file_path
-                       elif .tool_name == "WebFetch" then "Open: " + .tool_input.url
-                       elif .tool_name == "WebSearch" then "Search the web: " + .tool_input.query
-                       else "Use " + .tool_name end' "$run/denied.jsonl" > "$run/denied"
-                echo approval > "$run/state"
-            else
-                rm -f "$run/denied.jsonl" "$run/denied"
-            fi
-        elif [ -n "$(tr -d '[:space:]' < "$run/answer")" ]; then
-            echo done > "$run/state"
-        else
-            [ "$rc" = 124 ] && fail "Gave up after 5 minutes without an answer."
-            fail "No answer from Claude Code. $(tail -c 300 "$run/error" 2>/dev/null)"
-        fi
+    elif [ $r != 0 ]; then
+        [ -n "$(claude_back_at)" ] && why="Claude's limit is reached ($(back_note)). $why"
+        fail "${why:-No answer.}"
     fi
     : > "$run/step"
     msg agent done "$(viewing && echo seen)"
@@ -332,8 +434,12 @@ chat() { # Claude Code in a terminal (eclipse.conf: claude), in your home folder
     local cmd s
     cmd="$(setting claude "foot --app-id eclipse-claude claude")"
     if [ "${1:-}" = --continue ]; then # the conversation of the last answer
-        s="$(cat "$run/session" 2>/dev/null)"
-        if [ -n "$s" ]; then cmd+=" --resume $s"; else cmd+=" --continue"; fi
+        case "$(cat "$run/provider" 2>/dev/null)" in
+            Gemini) cmd="${cmd% claude} gemini --resume latest" ;;
+            *"(on this laptop)") cmd="${cmd% claude} ollama run $(setting agent_local_model qwen3.5:9b)" ;;
+            *) s="$(cat "$run/session" 2>/dev/null)"
+               if [ -n "$s" ]; then cmd+=" --resume $s"; else cmd+=" --continue"; fi ;;
+        esac
     fi
     cd "$HOME" && setsid -f sh -c "$cmd" >/dev/null 2>&1 </dev/null
 }
@@ -368,6 +474,6 @@ case "${1:-}" in
     remember) shift; remember "$@" ;;
     memory) shift; memory_cmd "$@" ;;
     digest) shift; digest "$@" ;;
-    status) busy && echo working || cat "$run/state" 2>/dev/null || echo idle ;;
+    status) busy && echo working || cat "$run/state" 2>/dev/null || echo idle; back_note || true ;;
     *)      sed -n '2,/^set -u/p' "$0" | sed '$d; s/^# \{0,1\}//'; exit 1 ;;
 esac

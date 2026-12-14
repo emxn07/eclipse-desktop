@@ -985,8 +985,8 @@ void Bar::draw(cairo_t* cr, int w, int h) {
     if (m_viz_only && !m_full) { // a visualizer frame: only its patch (the surface clips to it)
         m_viz_only = false;
         if (const Piece* v = viz_piece()) { // the surface has already clipped to this patch (and a pixel round it)
-            if (islands) draw::fill_rounded(cr, v->x - ISLAND_PAD, 2, v->w + 2 * ISLAND_PAD, h - 4, (h - 4) / 2.0, theme::panel());
-            else draw::fill_rounded(cr, 0, 0, w, h, bar_geometry().radius, theme::panel());
+            if (islands) draw::fill_rounded(cr, v->x - ISLAND_PAD, 2, v->w + 2 * ISLAND_PAD, h - 4, (h - 4) / 2.0, theme::bar_bg());
+            else draw::fill_rounded(cr, 0, 0, w, h, bar_geometry().radius, theme::bar_bg());
             paint(cr, *v, cy);
             return;
         }
@@ -996,7 +996,7 @@ void Bar::draw(cairo_t* cr, int w, int h) {
     // background: one strip, or (islands) none, each widget getting its own pill below
     const double radius = bar_geometry().radius;
     if (!islands) {
-        draw::fill_rounded(cr, 0, 0, w, h, radius, theme::panel());
+        draw::fill_rounded(cr, 0, 0, w, h, radius, theme::bar_bg());
         draw::rounded_rect(cr, 0.5, 0.5, w - 1, h - 1, radius);
         draw::color(cr, theme::fade(theme::surface0, 0.9));
         cairo_set_line_width(cr, 1);
@@ -1133,7 +1133,7 @@ void Bar::draw(cairo_t* cr, int w, int h) {
                 while (j + 1 < v->size() && same_widget((*v)[j], (*v)[j + 1])) j++;
                 const double x0 = (*v)[i].x - ISLAND_PAD, x1 = (*v)[j].x + (*v)[j].w + ISLAND_PAD, ph = h - 4;
                 const double a  = begin_rise(&(*v)[i]);
-                draw::fill_rounded(cr, x0, 2, x1 - x0, ph, ph / 2, theme::panel());
+                draw::fill_rounded(cr, x0, 2, x1 - x0, ph, ph / 2, theme::bar_bg());
                 draw::rounded_rect(cr, x0 + 0.5, 2.5, x1 - x0 - 1, ph - 1, ph / 2);
                 draw::color(cr, theme::fade(theme::surface0, 0.9));
                 cairo_set_line_width(cr, 1);
@@ -1397,7 +1397,7 @@ void Bar::draw_vertical(cairo_t* cr, int w, int h) {
     const double radius = std::min<double>(bar_geometry().radius + 4, W / 2);
     auto background = [&] {
         if (islands) return;
-        draw::fill_rounded(cr, 0, 0, w, h, radius, theme::panel());
+        draw::fill_rounded(cr, 0, 0, w, h, radius, theme::bar_bg());
         draw::rounded_rect(cr, 0.5, 0.5, w - 1, h - 1, radius);
         draw::color(cr, theme::fade(theme::surface0, 0.9));
         cairo_set_line_width(cr, 1);
@@ -1406,8 +1406,8 @@ void Bar::draw_vertical(cairo_t* cr, int w, int h) {
     if (m_viz_only && !m_full) { // a visualizer frame: only its patch (the surface clips to it)
         m_viz_only = false;
         if (const Piece* v = viz_piece()) {
-            if (islands) draw::fill_rounded(cr, 2, v->x - ISLAND_PAD, W - 4, v->w + 2 * ISLAND_PAD, (W - 4) / 2, theme::panel());
-            else draw::fill_rounded(cr, 0, 0, w, h, radius, theme::panel());
+            if (islands) draw::fill_rounded(cr, 2, v->x - ISLAND_PAD, W - 4, v->w + 2 * ISLAND_PAD, (W - 4) / 2, theme::bar_bg());
+            else draw::fill_rounded(cr, 0, 0, w, h, radius, theme::bar_bg());
             paint_v(cr, *v, W);
             return;
         }
@@ -1491,7 +1491,7 @@ void Bar::draw_vertical(cairo_t* cr, int w, int h) {
                 while (j + 1 < v->size() && same_widget((*v)[j], (*v)[j + 1])) j++;
                 const double y0 = (*v)[i].x - ISLAND_PAD, y1 = (*v)[j].x + (*v)[j].w + ISLAND_PAD, pw = W - 4;
                 const double a  = begin_rise(&(*v)[i]);
-                draw::fill_rounded(cr, 2, y0, pw, y1 - y0, pw / 2, theme::panel());
+                draw::fill_rounded(cr, 2, y0, pw, y1 - y0, pw / 2, theme::bar_bg());
                 draw::rounded_rect(cr, 2.5, y0 + 0.5, pw - 1, y1 - y0 - 1, pw / 2);
                 draw::color(cr, theme::fade(theme::surface0, 0.9));
                 cairo_set_line_width(cr, 1);

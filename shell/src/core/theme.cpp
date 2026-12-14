@@ -488,6 +488,8 @@ void apply() {
 
     const double o = atof(c.opacity.c_str());
     opacity        = o > 0 ? std::clamp(o, 0.3, 1.0) : 0.94;
+    // the bar on its own (Settings → Bar → Bar transparency); it may go all the way to see-through
+    bar_opacity = c.bar_opacity.empty() ? opacity : std::clamp(atof(c.bar_opacity.c_str()), 0.0, 1.0);
 
     // The glyph icons live in a Nerd Font; name one after the chosen family so they are
     // always found, whatever font the text is in.

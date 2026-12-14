@@ -361,6 +361,7 @@ to get the plain built-in value back, the "Default" below; the main ones:
 | `bar_left`, `bar_center`, `bar_right` | see file | widgets, in order |
 | `bar_position`, `bar_style` | `top`, `floating` | `bottom`, or `left` / `right` (a side bar); `full` (edge to edge), `islands` (a pill per widget, no strip) |
 | `bar_height` | `34` | 24 to 56 |
+| `window_corners` | `rounded` | `square`: every window with square corners (Settings → Look) |
 | `agent_model`, `agent_effort` | `sonnet`, `low` | the agent's Claude model and how hard it thinks (`medium`, `high`) |
 | `agent_digest` | `off` | `on`: after unlocking, Claude sums up the notifications that came in |
 | `dashboard` | `off` | `on`: the clock opens the dashboard (right-click: the calendar) |

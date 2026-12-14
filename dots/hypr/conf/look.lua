@@ -1,6 +1,18 @@
 local c = require("conf.colors")
 local function rgba(hex, alpha) return "rgba(" .. hex .. (alpha or "ff") .. ")" end
 
+-- One setting from ~/.config/eclipse/eclipse.conf (nil if it isn't set)
+local function eclipse_setting(key)
+    local f = io.open((os.getenv("XDG_CONFIG_HOME") or (os.getenv("HOME") .. "/.config")) .. "/eclipse/eclipse.conf")
+    if not f then return nil end
+    for line in f:lines() do
+        local k, v = line:match("^%s*([%w_%.]+)%s*=%s*([^#]-)%s*$")
+        if k == key then f:close(); return v end
+    end
+    f:close()
+end
+local square_corners = eclipse_setting("window_corners") == "square"
+
 local active   = { colors = { rgba(c.lavender), rgba(c.mauve) }, angle = 45 }
 local inactive = rgba(c.surface0, "cc")
 
@@ -27,7 +39,7 @@ hl.config({
     },
 
     decoration = {
-        rounding       = 10,
+        rounding       = square_corners and 0 or 10, -- eclipse.conf: window_corners (Settings → Look)
         rounding_power = 2,
 
         active_opacity   = 1.0,

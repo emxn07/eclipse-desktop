@@ -8,6 +8,8 @@ and versions follow [semantic versioning](https://semver.org/). Every number und
 
 ### Added
 
+- `window_corners = square` (Settings → Look → "Rounded window corners" off): every window with
+  square corners. Applied at once, and `conf/look.lua` reads it whenever Hyprland loads its config.
 - **Claude as an app** (`eclipse-agent.desktop`, with a friendly blue robot for its icon):
   the launcher lists it and the dock can pin it
   (`dock_apps = ... eclipse-agent`); it opens the Claude panel. The bar's `claude` widget shows the

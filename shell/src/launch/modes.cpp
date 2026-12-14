@@ -1743,6 +1743,12 @@ std::vector<Item> settings_items(Panel& p) {
         items.push_back(action("Bar style: " + style, std::string(what) + " · Enter for the next", icon::dock_top, theme::blue,
                                [cycle, style] { return cycle("bar_style", {"floating", "full", "islands"}, style); }));
     }
+    items.push_back(toggle("Rounded window corners", "Off: every window has square corners", icon::window,
+                           c.window_corners != "square", [&p](bool v) {
+                               config_set("window_corners", v ? "rounded" : "square");
+                               config().load();
+                               p.rebuild();
+                           }));
     items.push_back(toggle("Hide the bar", "It comes out when the pointer touches the screen edge", icon::dock_top,
                            c.bar_autohide == "on", [&p](bool v) {
                                config_set("bar_autohide", v ? "on" : "off");

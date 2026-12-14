@@ -823,10 +823,16 @@ int main(int argc, char** argv) {
         arm_clock(clock_fd);
     };
 
+    // window_corners: applied live (conf/look.lua reads the same setting whenever Hyprland loads its config)
+    auto apply_corners = [&] {
+        if (hypr.available())
+            hypr.request(std::string("eval hl.config({ decoration = { rounding = ") + (config().window_corners == "square" ? "0" : "10") + " } })");
+    };
     auto reload_config = [&] {
         const Config old = config();
         config().load();
         const Config& now = config();
+        if (now.window_corners != old.window_corners) apply_corners();
         const bool walls_changed = now.wallpaper != old.wallpaper || now.wallpaper_on != old.wallpaper_on || now.wallpaper_fill != old.wallpaper_fill;
         if (walls_changed) {
             for (auto& w : walls) old_walls.push_back(std::move(w)); // under the new ones until they have faded in

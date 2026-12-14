@@ -9,14 +9,20 @@
 #   eclipse-agent chat [--continue]        Claude Code in a terminal, in your home folder
 #                                          (--continue: the conversation of the last answer)
 #   eclipse-agent stop                     stop the ask that is running
+#   eclipse-agent approve | deny           what the last ask was refused: allow exactly that and
+#                                          carry on (the same conversation), or let it go
+#   eclipse-agent remember TEXT            add a line to what Claude knows about you
+#   eclipse-agent memory [--open]          show (or edit) that: ~/.config/eclipse/agent-memory.md
 #   eclipse-agent digest SINCE             sum up the notifications since SINCE (seconds since
 #                                          1970); eclipsed runs it after unlocking (agent_digest)
 #   eclipse-agent status                   idle / working / done / failed / stopped
 #
 # A quick ask runs Claude Code with --permission-mode dontAsk and only the commands in `allowed`
-# below: nothing else can run, and nothing asks. No web access: only what you typed, the
-# focused window's name and what you attached go in. A chat in a terminal is ordinary Claude
-# Code, which asks before it does anything else.
+# below run straight away. Anything else it tries is refused and recorded; you are shown it
+# (the Claude panel, a notification) and `approve` resumes the same conversation with exactly
+# that allowed, nothing broader. The web only if you allow it: what goes in is what you typed,
+# the focused window's name, what you attached and your notes for it (agent-memory.md).
+# A chat in a terminal is ordinary Claude Code, which asks before it does anything else.
 #
 # Settings (eclipse.conf): agent_model (default sonnet), agent_effort (default low).
 # Needs: claude (Claude Code), jq; wl-paste for `about selection`, slurp and grim for `about screen`.
@@ -26,6 +32,7 @@ run="${XDG_RUNTIME_DIR:-/tmp}/eclipse-agent"                     # what the pane
 work="${XDG_DATA_HOME:-$HOME/.local/share}/eclipse/agent"         # its notes (CLAUDE.md, passed as a system prompt)
 # Asks and chats run in your home folder; "Continue in Claude Code" resumes the exact
 # conversation by its id (saved in $run/session), which --continue doesn't find for quick asks.
+memory="${XDG_CONFIG_HOME:-$HOME/.config}/eclipse/agent-memory.md" # what it knows about you (yours to edit)
 mkdir -p "$run" "$work"
 claude="$(command -v claude || echo "$HOME/.local/bin/claude")"
 
@@ -47,6 +54,7 @@ allowed=(
     "Bash(notify-send:*)" "Bash(wl-copy:*)" "Bash(wl-paste:*)" "Bash(xdg-open:*)"
     "Bash(date:*)" "Bash(cal:*)" "Bash(uptime:*)" "Bash(free:*)" "Bash(df:*)" "Bash(ps:*)"
     "Bash(ls:*)" "Bash(cat:*)" "Bash(grep:*)" "Bash(head:*)" "Bash(tail:*)"
+    "Bash(eclipse-agent remember:*)"
     "Read" "Glob" "Grep"
 )
 
@@ -69,11 +77,15 @@ notifications and lock screen, controlled with \`eclipse-msg\`). The user asks f
 - Your reply is shown in the launcher's Claude panel and in a notification. Keep it to one to
   three short plain sentences: no markdown, no headings, no code blocks, no bullet lists.
 - Do it, don't describe how to. Then say what you did ("Volume set to 40%."), or give the answer.
-- Only the commands listed below are allowed; anything else is refused without asking.
-  **Run one plain command per Bash call**: no \`\$(...)\`, backticks, \`;\`, \`&&\` or \`|\`
-  (those are refused even when each part is allowed). Make several calls instead.
-- If the request needs more (editing files, installing things, the web), say in one sentence
-  that it needs a full chat: the Claude panel's "Continue in Claude Code".
+- Everyday commands (listed below) run straight away. **Anything else** (editing a file,
+  installing an app, a rebuild, the web, another program) is not run yet: try it anyway, exactly
+  as it should be done, and the user is shown it with an Allow button. If they allow it, you are
+  resumed with exactly that permitted. So when a step is refused, end with one short sentence
+  saying what you want to do and why ("I'd add btop to modules/packages.nix and rebuild."), and
+  stop there: don't look for a way round it.
+- **Run one plain command per Bash call**: no \`\$(...)\`, backticks, \`;\`, \`&&\` or \`|\`
+  (those are refused even when each part is allowed, and couldn't be approved). Make several calls.
+- Edit files with the Edit tool (not sed or echo), so the user sees exactly which file changes.
 - If this conversation is later continued in a terminal (interactive Claude Code), these limits
   no longer apply there: any tool can be used, the user approves each one, and answers can be
   as long as they need to be.
@@ -106,12 +118,44 @@ $conf: read it to see what is set now. Examples: \`eclipse-msg set bar_style isl
   battery \`upower -i /org/freedesktop/UPower/devices/battery_BAT0\`.
 - **Never join a new Wi-Fi network or pair a new Bluetooth device unless asked for exactly that.**
 
+## What you know about the user
+
+Their notes for you are in $memory (theirs to edit too). When they tell you something worth
+keeping (a preference, a routine, a project, a fact about their setup), save it as one line with
+\`eclipse-agent remember "..."\` (runs straight away) and say so in a few words. Never store
+passwords or keys. What it holds now:
+
+$( [ -s "$memory" ] && tail -c 6000 "$memory" || echo "(nothing yet)")
+$(nixos_notes)
 ## Context
 
 The request may start with the focused window ("Focused window: ..."), text the user selected,
 or the path of a screenshot of part of the screen: read that file to see it.
 EOF
     } > "$work/CLAUDE.md.tmp" && mv -f "$work/CLAUDE.md.tmp" "$work/CLAUDE.md"
+}
+
+nixos_notes() { # how to change this computer, if it is NixOS run from a flake
+    [ -e /etc/NIXOS ] || return 0
+    local flake="$HOME/nixos"
+    [ -f "$flake/flake.nix" ] || flake=/etc/nixos
+    [ -f "$flake/flake.nix" ] || return 0
+    cat <<EOF
+
+## This computer: NixOS
+
+- The system is NixOS, built from the flake in $flake (a git repository: read its README.md if
+  there is one). Apps go in its packages module (e.g. modules/packages.nix,
+  environment.systemPackages). A new file must be \`git add\`ed before a rebuild sees it.
+- To apply a change: first \`nix build $flake#nixosConfigurations.$(hostname).config.system.build.toplevel --dry-run\`
+  and say how much it would build and download. **This laptop froze once compiling a big build**:
+  if it would compile more than a few packages, or download more than about 1 GB, stop and say
+  so instead of going on. Then:
+  \`nice -n 10 sudo -n nixos-rebuild switch --flake $flake#$(hostname) --max-jobs 2 --cores 4\`
+  Afterwards commit the change in $flake (\`git -C $flake add -A\`, then \`git -C $flake commit -m "..."\`),
+  with a short message and no co-author lines.
+- Clearing old generations and unused files: \`nix-collect-garbage -d\`.
+EOF
 }
 
 context() { # what goes in front of the request
@@ -146,7 +190,7 @@ ask() {
     if [ "$(ps -o pgid= -p $$ | tr -d ' ')" != "$$" ]; then
         exec setsid -w "$0" ask $([ $follow = 1 ] && echo --follow) "$q"
     fi
-    printf '%s' "$q" > "$run/question"
+    printf '%s' "${AGENT_SHOWN_QUESTION:-$q}" > "$run/question"
     : > "$run/answer"; : > "$run/step"; rm -f "$run/stopped"
     echo $$ > "$run/pid"; echo working > "$run/state"
     msg agent working "$q"
@@ -160,6 +204,14 @@ ask() {
     args=(-p --model "$model" --effort "$effort" --permission-mode dontAsk --strict-mcp-config
           --output-format stream-json --verbose --include-partial-messages --add-dir "$run"
           --append-system-prompt "$(cat "$work/CLAUDE.md")")
+    local extra=() dirs=() d
+    if [ -s "$run/approved" ]; then # what the user just allowed: for this run only
+        mapfile -t extra < "$run/approved"
+        rm -f "$run/approved"
+        while IFS= read -r d; do [ -n "$d" ] && dirs+=(--add-dir "$d"); done < "$run/approved-dirs"
+        rm -f "$run/approved-dirs"
+        args+=("${dirs[@]}")
+    fi
     if [ $follow = 1 ]; then # the same conversation as the last answer
         local s
         s="$(cat "$run/session" 2>/dev/null)"
@@ -167,7 +219,7 @@ ask() {
     fi
 
     # The text appears in `answer` as it is written; each tool Claude uses goes in `step`.
-    (cd "$HOME" && printf '%s' "$prompt" | timeout 300 "$claude" "${args[@]}" --allowedTools "${allowed[@]}") 2> "$run/error" |
+    (cd "$HOME" && printf '%s' "$prompt" | timeout 300 "$claude" "${args[@]}" --allowedTools "${allowed[@]}" "${extra[@]}") 2> "$run/error" |
         tee "$run/stream.jsonl" |
         tee >(jq --unbuffered -r 'select(.type == "assistant") | .message.content[]? | select(.type == "tool_use")
                 | if .name == "Bash" then "Running " + (.input.command | tostring)
@@ -191,6 +243,19 @@ ask() {
         if [ -n "${result//[[:space:]]/}" ]; then
             printf '%s' "$result" > "$run/answer.tmp" && mv -f "$run/answer.tmp" "$run/answer"
             echo done > "$run/state"
+            # what it tried and wasn't allowed: for the user to allow (or not)
+            jq -c 'select(.type == "result") | .permission_denials[]?' "$run/stream.jsonl" 2>/dev/null | sort -u > "$run/denied.jsonl"
+            if [ -s "$run/denied.jsonl" ]; then
+                jq -r 'if .tool_name == "Bash" then "Run: " + .tool_input.command
+                       elif (.tool_name | test("^(Edit|MultiEdit)$")) then "Change: " + .tool_input.file_path
+                       elif .tool_name == "Write" then "Write: " + .tool_input.file_path
+                       elif .tool_name == "WebFetch" then "Open: " + .tool_input.url
+                       elif .tool_name == "WebSearch" then "Search the web: " + .tool_input.query
+                       else "Use " + .tool_name end' "$run/denied.jsonl" > "$run/denied"
+                echo approval > "$run/state"
+            else
+                rm -f "$run/denied.jsonl" "$run/denied"
+            fi
         elif [ -n "$(tr -d '[:space:]' < "$run/answer")" ]; then
             echo done > "$run/state"
         else
@@ -200,6 +265,50 @@ ask() {
     fi
     : > "$run/step"
     msg agent done "$(viewing && echo seen)"
+}
+
+approve() { # allow exactly what was refused, and carry on in the same conversation
+    [ -s "$run/denied.jsonl" ] || { echo "eclipse-agent: nothing is waiting to be allowed" >&2; exit 1; }
+    busy && exit 1
+    jq -r 'if .tool_name == "Bash" then "Bash(" + .tool_input.command + ")"
+           elif (.tool_name | test("^(Edit|MultiEdit|Write|NotebookEdit)$")) then "Edit(/" + (.tool_input.file_path // .tool_input.notebook_path) + ")" # (Edit rules cover every tool that writes files)
+           elif .tool_name == "WebFetch" then "WebFetch(domain:" + ((.tool_input.url | capture("^[a-z]+://(?<h>[^/:]+)") | .h) // "none") + ")"
+           else .tool_name end' "$run/denied.jsonl" | sort -u > "$run/approved"
+    # folders outside your home that those touch: Claude Code refuses even an allowed command
+    # there unless the folder is one it may work in (for this run only)
+    jq -r '(.tool_input.file_path // .tool_input.notebook_path // empty), (.tool_input.command // "" | splits("[ =\"'"'"']+") | select(startswith("/")))' \
+        "$run/denied.jsonl" | while IFS= read -r f; do
+            [ -d "$f" ] && echo "$f" || dirname "$f"
+        done | grep -v "^$HOME\(/\|$\)" | grep -vx "/" | sort -u > "$run/approved-dirs"
+    local what q
+    what="$(head -3 "$run/denied" | paste -sd ';' | sed 's/;/; /g')"
+    q="$(cat "$run/question")"
+    rm -f "$run/denied.jsonl" "$run/denied"
+    AGENT_SHOWN_QUESTION="$q" exec "$0" ask --follow "I allowed that ($what). Go ahead and carry on with what I asked."
+}
+
+deny() {
+    [ -s "$run/denied" ] || exit 0
+    rm -f "$run/denied.jsonl" "$run/denied" "$run/approved"
+    echo done > "$run/state"
+    msg agent done seen
+}
+
+remember() {
+    local t="$*"
+    [ -n "${t//[[:space:]]/}" ] || { echo "usage: eclipse-agent remember TEXT" >&2; exit 1; }
+    mkdir -p "$(dirname "$memory")"
+    [ -f "$memory" ] || printf '# What Claude knows about you\n\nOne line each, edited freely: every ask reads this. Claude adds to it with\n`eclipse-agent remember`.\n\n' > "$memory"
+    printf -- '- %s (%s)\n' "$(printf '%s' "$t" | tr '\n' ' ')" "$(date +%F)" >> "$memory"
+    echo "Remembered."
+}
+
+memory_cmd() {
+    if [ "${1:-}" = --open ]; then
+        [ -f "$memory" ] || remember "(Claude adds what it learns about you here.)" > /dev/null
+        exec setsid -f xdg-open "$memory" >/dev/null 2>&1
+    fi
+    cat "$memory" 2>/dev/null || echo "(nothing yet)"
 }
 
 about() {
@@ -254,7 +363,11 @@ case "${1:-}" in
     about)  shift; about "$@" ;;
     chat)   shift; chat "$@" ;;
     stop)   stop ;;
+    approve) approve ;;
+    deny)   deny ;;
+    remember) shift; remember "$@" ;;
+    memory) shift; memory_cmd "$@" ;;
     digest) shift; digest "$@" ;;
     status) busy && echo working || cat "$run/state" 2>/dev/null || echo idle ;;
-    *)      sed -n "2,24p" "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+    *)      sed -n '2,/^set -u/p' "$0" | sed '$d; s/^# \{0,1\}//'; exit 1 ;;
 esac

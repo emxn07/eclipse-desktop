@@ -8,6 +8,18 @@ and versions follow [semantic versioning](https://semver.org/). Every number und
 
 ### Added
 
+- **The agent asks before it does more.** Anything a quick ask tries beyond its everyday commands
+  (editing a file, installing an app, `sudo nixos-rebuild`, the web) is refused and recorded, and
+  shown as "Claude wants to: Run … / Change …" in the Claude panel, or a "Claude needs your OK"
+  notification, with **Allow**: `eclipse-agent approve` resumes the same conversation with exactly
+  that allowed (an `Edit(//path)` or exact `Bash(command)` rule, and the folder if it is outside
+  your home), for that run only. "Not now" (`eclipse-agent deny`) lets it go.
+- **The agent remembers you**: `~/.config/eclipse/agent-memory.md`, read on every ask and yours to
+  edit ("What Claude knows about you" in the Claude panel). Tell it something worth keeping and it
+  adds a line (`eclipse-agent remember`).
+- On NixOS the agent knows how to change the system: the flake, the packages module, a dry run
+  first (it stops and asks before anything that would compile a lot), then
+  `nixos-rebuild switch --max-jobs 2 --cores 4` at low priority, and a commit.
 - `window_corners = square` (Settings → Look → "Rounded window corners" off): every window with
   square corners. Applied at once, and `conf/look.lua` reads it whenever Hyprland loads its config.
 - **Claude as an app** (`eclipse-agent.desktop`, with a friendly blue robot for its icon):
@@ -101,6 +113,11 @@ and versions follow [semantic versioning](https://semver.org/). Every number und
 
 ### Fixed
 
+- The Claude panel could miss the answer as it was written (it began watching on the thread that
+  builds the first rows, after the main loop had started waiting), and once watching it rebuilt
+  itself without end (its own "I'm showing this" marker woke the watch): now the main loop starts
+  the watch and only the files it shows count. `agent-test.sh` skips while the screen is locked
+  (the test compositor then gets no frames).
 - App icons that changed with an update kept their old look in the dock, taskbar and launcher on
   NixOS: the icon cache knew a file had changed by its time, and every file in the Nix store
   dates from 1970. It also notes where the icon's path really leads now, which an update changes.

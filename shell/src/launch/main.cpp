@@ -2384,6 +2384,7 @@ int main(int argc, char** argv) {
     int    rechecks = 0;
 
     while (p.running) {
+        if (p.mode == Mode::Agent && p.agent_fd < 0) agent_watch(p);
         client.before_poll();
         const bool idle_work = (p.mode == Mode::Apps && warm < p.apps.size()) || (thumbs && thumbs->pending()) || (covers && covers->pending()) || (discs && discs->pending());
         pollfd fds[5] = {{client.fd(), POLLIN, 0}, {client.repeat_fd(), POLLIN, 0}, {sig_fd, POLLIN, 0}, {p.audio.fd(), POLLIN, 0},
@@ -2405,9 +2406,7 @@ int main(int argc, char** argv) {
         }
         if (fds[3].revents) p.audio.dispatch();
         if (fds[4].revents & POLLIN) { // the agent wrote more of its answer (or finished)
-            char buf[4096];
-            while (read(p.agent_fd, buf, sizeof buf) > 0) {}
-            if (p.mode == Mode::Agent) { p.rebuild(); refresh(); full_redraw(); }
+            if (agent_change_matters(p.agent_fd) && p.mode == Mode::Agent) { p.rebuild(); refresh(); full_redraw(); }
         }
         if (p.audio_changed && dragging < 0) { // something else changed the volume or the devices
             p.audio_changed = false;

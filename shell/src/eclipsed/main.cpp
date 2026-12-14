@@ -1083,7 +1083,18 @@ int main(int argc, char** argv) {
                 if (arg(2) == "seen") return "ok"; // read in the Claude panel already
                 const std::string q      = util::read_file(agent_dir + "/question").value_or("");
                 std::string       answer = util::trim(util::read_file(agent_dir + "/answer").value_or(""));
-                const bool        failed = util::trim(util::read_file(agent_dir + "/state").value_or("")) == "failed";
+                const std::string st     = util::trim(util::read_file(agent_dir + "/state").value_or(""));
+                const bool        failed = st == "failed";
+                if (st == "approval") { // it tried something that needs your OK
+                    std::string wants = util::trim(util::read_file(agent_dir + "/denied").value_or(""));
+                    if (wants.size() > 400) wants = wants.substr(0, 400) + "…";
+                    notifier.post("Claude", "Claude needs your OK", wants, 0, "", {{"approve", "Allow"}, {"show", "Show"}},
+                                  [](const std::string& key) {
+                                      if (key == "approve") util::spawn("eclipse-agent approve");
+                                      else util::spawn("eclipse-msg launch --agent");
+                                  });
+                    return "ok";
+                }
                 if (answer.size() > 600) answer = answer.substr(0, 600) + "…";
                 notifier.post("Claude", failed ? "Claude couldn't answer" : q.empty() ? "Claude" : q, answer, failed ? 12000 : 20000, "",
                               {{"continue", "Continue in Claude Code"}}, [](const std::string& key) {

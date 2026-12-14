@@ -3033,12 +3033,6 @@ std::vector<Item> agent_items(Panel& p) {
     const std::string dir = agent_dir();
     std::error_code   ec;
     std::filesystem::create_directories(dir, ec);
-    if (p.agent_fd < 0) { // see the answer arrive (closed again when the panel goes)
-        p.agent_fd = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
-        if (p.agent_fd >= 0) inotify_add_watch(p.agent_fd, dir.c_str(), IN_CLOSE_WRITE | IN_MODIFY | IN_MOVED_TO | IN_DELETE);
-    }
-    // we are showing it: eclipse-agent then sends no notification for an answer read here
-    if (FILE* f = fopen((dir + "/viewing").c_str(), "w")) { fprintf(f, "%d\n", (int)getpid()); fclose(f); }
 
     const bool        working = agent_working();
     const std::string q       = util::trim(agent_read("question"));
@@ -3055,11 +3049,19 @@ std::vector<Item> agent_items(Panel& p) {
     if (std::filesystem::exists(dir + "/context.png", ec))
         out.push_back(info("About the part of the screen you picked", "type your question", icon::image, theme::lavender));
 
+    auto memory_row = [] { // its notes about you (eclipse-agent remember)
+        return action("What Claude knows about you", "your notes for it, read on every ask · Enter to edit", icon::pencil,
+                      theme::lavender, [] {
+                          util::spawn("eclipse-agent memory --open");
+                          return false;
+                      });
+    };
     if (q.empty() && !working) { // nothing asked yet
         out.push_back(header("Ask Claude to do something on this computer"));
         for (const char* e : {"“turn the volume down to 30%”", "“make the bar islands and the theme nord”",
-                              "“connect my headphones”", "“what's using my battery?”", "“move Firefox to workspace 3”"})
+                              "“install btop for me”", "“what's using my battery?”", "“remember that I like square corners”"})
             out.push_back(text_line(e, true));
+        out.push_back(memory_row());
         return out;
     }
 
@@ -3078,6 +3080,23 @@ std::vector<Item> agent_items(Panel& p) {
         }));
         return out;
     }
+    // It tried something that needs your OK: exactly that, to allow or not (eclipse-agent approve | deny)
+    if (util::trim(agent_read("state")) == "approval") {
+        out.push_back(header("Claude wants to"));
+        std::istringstream wants(agent_read("denied"));
+        for (std::string w; std::getline(wants, w);)
+            for (auto& l : wrap_text(w, mode_info(Mode::Agent).width - 60)) out.push_back(text_line(l));
+        out.push_back(action("Allow and carry on", "just this, once: Claude goes on from where it stopped", icon::check, theme::green, [] {
+            util::spawn("eclipse-agent approve");
+            return true;
+        }));
+        out.push_back(action("Not now", "nothing is changed", icon::alert, theme::red, [&p] {
+            util::spawn("eclipse-agent deny");
+            p.rebuild();
+            return true;
+        }));
+        return out;
+    }
     out.push_back(action("Continue in Claude Code", "a full chat in a terminal, which can do more", icon::claude, theme::peach, [] {
         util::spawn("eclipse-agent chat --continue");
         return false;
@@ -3087,7 +3106,39 @@ std::vector<Item> agent_items(Panel& p) {
             util::spawn("printf '%s' " + shell_quote(util::trim(answer)) + " | wl-copy");
             return false;
         }));
+    out.push_back(memory_row());
     return out;
+}
+
+void agent_watch(Panel& p) {
+    if (p.agent_fd >= 0) return;
+    const std::string dir = agent_dir();
+    std::error_code   ec;
+    std::filesystem::create_directories(dir, ec);
+    p.agent_fd = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
+    if (p.agent_fd >= 0) inotify_add_watch(p.agent_fd, dir.c_str(), IN_CLOSE_WRITE | IN_MODIFY | IN_MOVED_TO | IN_DELETE);
+    // we are showing it: eclipse-agent then sends no notification for an answer read here. Once,
+    // here: written on every rebuild it would wake the watch above, which rebuilds, without end
+    if (FILE* f = fopen((dir + "/viewing").c_str(), "w")) { fprintf(f, "%d\n", (int)getpid()); fclose(f); }
+}
+
+bool agent_change_matters(int fd) {
+    alignas(inotify_event) char buf[4096];
+    bool    matters = false;
+    ssize_t n;
+    while ((n = read(fd, buf, sizeof buf)) > 0) {
+        for (char* q = buf; q < buf + n;) {
+            auto* ev = reinterpret_cast<inotify_event*>(q);
+            if (ev->len) {
+                const std::string name = ev->name; // (not `viewing`, ours, nor stream.jsonl: the raw stream)
+                if (name == "answer" || name == "question" || name == "step" || name == "state" || name == "denied" ||
+                    name == "context.txt" || name == "context.png")
+                    matters = true;
+            }
+            q += sizeof(inotify_event) + ev->len;
+        }
+    }
+    return matters;
 }
 
 void agent_panel_left(Panel& p) {

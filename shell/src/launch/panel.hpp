@@ -180,6 +180,11 @@ std::vector<Item> filter_items(Panel& p);
 // The Claude panel is no longer on screen: stop watching the agent, and say we aren't showing
 // its answer any more (so eclipse-agent sends it as a notification again)
 void agent_panel_left(Panel& p);
+// The Claude panel is on screen: watch the agent's folder (from the main loop only: the first rows
+// are built on another thread, and the loop must have the watch before it waits)
+void agent_watch(Panel& p);
+// Read the watch's events: true if one of the files the panel shows changed
+bool agent_change_matters(int fd);
 
 // The wallpaper picker's colour groups, in the order its chips show them, and each one's colour
 constexpr int WALL_HUES = 8;

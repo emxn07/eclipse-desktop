@@ -12,6 +12,9 @@ if [ -z "${AGENT_TEST_INNER:-}" ]; then
     command -v dbus-run-session >/dev/null || { echo "agent-test: needs dbus-run-session"; exit 77; }
     exec env AGENT_TEST_INNER=1 dbus-run-session -- "$0" "$@"
 fi
+# The test compositor is a window in your session: while that is locked it gets no frames, so
+# nothing in it is drawn again after the first frame
+if [ "$(hyprctl locked 2>/dev/null)" = true ]; then echo "agent-test: the screen is locked; unlock it and run this again"; exit 77; fi
 work="$(mktemp -d)"
 fails=0
 ok()    { printf '  \033[32mok\033[0m    %s\n' "$*"; }
@@ -39,6 +42,7 @@ cleanup() {
     pgrep -f -- "$work/hypr.lua" > /dev/null && echo "agent-test: the test compositor is still running: kill it by hand"
     [ -n "$saved_env" ] && systemctl --user set-environment $saved_env 2>/dev/null
     [ -n "$sig" ] && rm -rf "${real_runtime:?}/hypr/${sig:?}"
+    [ -n "$sock" ] && ! ss -xlH 2>/dev/null | grep -q "$real_runtime/$sock " && rm -f "${real_runtime:?}/${sock:?}" "${real_runtime:?}/${sock:?}.lock"
     rm -rf "$work"
 }
 trap cleanup EXIT
@@ -127,6 +131,21 @@ check "typing and Enter asks a follow-up" 'grep -qx -- "ask --follow what next" 
 WAYLAND_DISPLAY="$real_runtime/$sock" "$build/tests/typekeys" escape
 wait $lp 2>/dev/null
 check "closed: no longer marked as showing it" '[ ! -e "$work/run/eclipse-agent/viewing" ]'
+
+echo "approval"
+: > "$work/agent-calls"
+echo approval > "$work/run/eclipse-agent/state"
+printf 'Run: touch ~/x.txt\n' > "$work/run/eclipse-agent/denied"
+printf 'I would like to create ~/x.txt.' > "$work/run/eclipse-agent/answer"
+E env ECLIPSE_DRAWLOG="$log" "$build/eclipse-launch" --agent > /dev/null 2>&1 & lp=$!
+sleep 1.5
+check "the panel says what Claude wants to do" 'grep -q "line:Run: touch ~/x.txt" "$log"'
+WAYLAND_DISPLAY="$real_runtime/$sock" "$build/tests/typekeys" enter
+sleep 0.6
+check "Enter allows it (eclipse-agent approve)" 'grep -qx -- "approve" "$work/agent-calls"'
+WAYLAND_DISPLAY="$real_runtime/$sock" "$build/tests/typekeys" escape
+wait $lp 2>/dev/null
+echo done > "$work/run/eclipse-agent/state"
 
 echo "the launcher's ?"
 : > "$work/agent-calls"

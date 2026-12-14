@@ -315,6 +315,22 @@ check "nor Gemini any commands" 'jq -e ".permissions | (.allow == []) and (.deny
 R briefing > /dev/null 2>&1
 check "nor does the briefing" 'grep -qx -- "--tools" "$work/claude-args" && ! grep -q "eclipse-msg:" "$work/claude-args"'
 
+cp "$work/bin/claude" "$work/claude-works"
+cat > "$work/bin/claude" <<EOF
+#!/bin/sh
+echo run >> "$work/probes"; cat "$work/probe-says"
+EOF
+soon=$(( now + 7200 )); rm -f "$limit"
+echo '{"type":"rate_limit_event","rate_limit_info":{"status":"allowed","resetsAt":'$soon'}}' > "$work/probe-says"
+R limit-check
+check "limit-check: a short hiccup isn't the limit" '[ ! -e "$limit" ] && [ "$(wc -l < "$work/probes")" = 1 ]'
+E env ECLIPSE_LIMIT_CHECK=1 XDG_DATA_HOME="$work/data" "$real_agent" limit-check
+check "  and it never sets itself off" '[ "$(wc -l < "$work/probes")" = 1 ]'
+echo '{"type":"rate_limit_event","rate_limit_info":{"status":"rejected","resetsAt":'$soon'}}' > "$work/probe-says"
+: > "$work/said"; R limit-check; R limit-check
+check "  the real limit is remembered, said once, with who answers" '[ "$(cat "$limit")" = "$soon" ] && [ "$(grep -c "Until then Codex answers" "$work/said")" = 1 ]'
+rm -f "$limit"; mv "$work/claude-works" "$work/bin/claude"
+
 rm -f "$work/run/eclipse-agent/question" "$work/run/eclipse-agent/answer"; : > "$log"
 E env ECLIPSE_DRAWLOG="$log" "$build/eclipse-launch" --agent > /dev/null 2>&1 & lp=$!
 sleep 1.2

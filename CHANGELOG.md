@@ -12,7 +12,8 @@ and versions follow [semantic versioning](https://semver.org/). Every number und
   at its limit), or always `claude`, `gemini` or `local`. "Who answers" in the Claude panel and in
   Settings → Apps. SUPER + A, the launcher's "Claude" and the bar's right-click open the next one while
   Claude is at its limit, and Claude again after it resets. Gemini's own quota is remembered the
-  same way: while it is out, the local model answers.
+  same way: while it is out, the local model answers. `eclipse-agent limit-check`, as a Claude Code
+  `StopFailure` hook, notices the limit in a Claude Code window too.
 - **Codex** (OpenAI's CLI) can answer too: `agent_provider = codex`, or in `auto` straight after Claude, once
   you have run `codex login`. What it runs stays in Codex's read-only sandbox, apart from the same
   everyday commands Claude may use.

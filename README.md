@@ -77,7 +77,9 @@ above compare the two shells as they are, not like for like.
   (`~/.config/eclipse/agent-memory.md`, yours to edit). When Claude's usage limit is reached,
   Codex (OpenAI, `codex login`) answers until it resets, then Gemini (Antigravity CLI, `agy`), then a local model (Ollama, `agent_local_model`),
   with the same everyday commands; the panel says who answered. "Who answers" in the panel and
-  in Settings (`agent_provider`) picks one for good, and SUPER + A opens the same one. ✦ turns yellow while it works. `agent_digest = on` (off by
+  in Settings (`agent_provider`) picks one for good, and SUPER + A opens the same one. To notice the
+  limit in a Claude Code window too, add a `StopFailure` hook (matcher `rate_limit`) that runs
+  `eclipse-agent limit-check` to `~/.claude/settings.json`. ✦ turns yellow while it works. `agent_digest = on` (off by
   default) sums up the notifications that came in while the screen was locked, `agent_briefing`
   delivers a daily briefing (weather, today's calendar, system check) on unlock or at a set time,
   and `eclipse-agent routine` schedules recurring prompts (`~/.config/eclipse/agent-routines`).

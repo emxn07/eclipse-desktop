@@ -25,6 +25,8 @@
 #   eclipse-agent find NAME [FOLDER]       files and folders by name (your home folder if none is given)
 #   eclipse-agent chat --new [PROMPT]      a full chat in a terminal with whoever answers now
 #   eclipse-agent doc PATH                 extract readable text from a document (pdf, docx, odt, txt...)
+#   eclipse-agent limit-check              for a Claude Code hook (StopFailure, rate_limit): if Claude's
+#                                          usage limit is reached, the next one takes over
 #   eclipse-agent status                   idle / working / done / failed / stopped
 #
 # A quick ask runs Claude Code with --permission-mode dontAsk and only the commands in `allowed`
@@ -244,6 +246,30 @@ provider() { # who should answer: auto, claude, gemini, codex or local
 }
 step() { printf '%s' "$1" > "$run/step.tmp" && mv -f "$run/step.tmp" "$run/step"; }
 
+limit_in() { # when Claude is back, if the stream in file $1 says its usage limit is reached
+    jq -r 'select(.type == "rate_limit_event") | .rate_limit_info | select((.status // "allowed") | startswith("allowed") | not) | .resetsAt // empty' "$1" 2>/dev/null | sort -n | tail -1
+}
+
+# A Claude Code window ran into "too many requests" (its StopFailure hook). That can also be a
+# short hiccup, so ask Claude one word: at the real limit it says so, and when it resets.
+limit_check() {
+    [ -z "${ECLIPSE_LIMIT_CHECK:-}" ] || exit 0 # (the hook of a Claude we started ourselves: no loop)
+    [ -z "$(claude_back_at)" ] || exit 0        # (already known)
+    local f back next="the model on this laptop"
+    f="$(mktemp "$run/limit.XXXXXX")" || exit 1
+    (cd "$work" && ECLIPSE_LIMIT_CHECK=1 timeout 60 "$claude" -p --model "$(setting agent_model sonnet)" --effort low --tools "" \
+        --permission-mode dontAsk --strict-mcp-config --no-session-persistence --output-format stream-json --verbose "Reply with: ok" </dev/null >"$f" 2>/dev/null)
+    back="$(limit_in "$f")"
+    rm -f "${f:?}"
+    [[ "$back" =~ ^[0-9]+$ ]] || exit 0
+    mkdir -p "${limit_file%/*}"
+    echo "$back" > "$limit_file"
+    [ "$(provider)" = auto ] || exit 0
+    if codex_ready && [ -z "$(codex_back_at)" ]; then next=Codex
+    elif command -v agy >/dev/null && [ -z "$(gemini_back_at)" ]; then next=Gemini; fi
+    notify-send -a Claude "Claude's limit is reached" "$(back_note). Until then $next answers (SUPER + A too)."
+}
+
 run_claude() { # 0 answered, 2 its limit is reached, 3 stopped, 1 failed ($run/why)
     [ -x "$claude" ] || { echo "Claude Code isn't installed (no claude command)." > "$run/why"; return 1; }
     local model effort rc result back
@@ -270,7 +296,7 @@ run_claude() { # 0 answered, 2 its limit is reached, 3 stopped, 1 failed ($run/w
     [ "${AGENT_TOOLS:-}" = none ] && tools=(--tools "")
 
     # The text appears in `answer` as it is written; each tool Claude uses goes in `step`.
-    (cd "$HOME" && printf '%s' "$prompt" | timeout 300 "$claude" "${args[@]}" "${tools[@]}") 2> "$run/error" |
+    (cd "$HOME" && printf '%s' "$prompt" | ECLIPSE_LIMIT_CHECK=1 timeout 300 "$claude" "${args[@]}" "${tools[@]}") 2> "$run/error" |
         tee "$run/stream.jsonl" |
         tee >(jq --unbuffered -r 'select(.type == "assistant") | .message.content[]? | select(.type == "tool_use")
                 | if .name == "Bash" then "Running " + (.input.command | tostring)
@@ -307,7 +333,7 @@ run_claude() { # 0 answered, 2 its limit is reached, 3 stopped, 1 failed ($run/w
         return 0
     fi
     # its usage limit: the rate-limit report says it isn't "allowed" now, and when that resets
-    back="$(jq -r 'select(.type == "rate_limit_event") | .rate_limit_info | select((.status // "allowed") | startswith("allowed") | not) | .resetsAt // empty' "$run/stream.jsonl" 2>/dev/null | sort -n | tail -1)"
+    back="$(limit_in "$run/stream.jsonl")"
     if [ -z "$back" ] && jq -e 'select(.type == "result" and .is_error) | .result // "" | test("limit"; "i")' "$run/stream.jsonl" >/dev/null 2>&1; then
         back=$(( $(date +%s) + 3600 )) # it said "limit" without a time: try again in an hour
     fi
@@ -963,7 +989,7 @@ digest() { # what came in while you were away, in a few sentences
     [ "$who" = local ] && exit 0 # (it would keep the laptop busy for a minute after each unlock)
     if { [ "$who" = auto ] || [ "$who" = claude ]; } && [ -z "$(claude_back_at)" ] && [ -x "$claude" ]; then
         summary="$(cd "$work" && printf '%s' "$prompt_txt" |
-            timeout 120 "$claude" -p --model "$(setting agent_model sonnet)" --effort low --permission-mode dontAsk \
+            ECLIPSE_LIMIT_CHECK=1 timeout 120 "$claude" -p --model "$(setting agent_model sonnet)" --effort low --permission-mode dontAsk \
                 --tools "" --strict-mcp-config --no-session-persistence --output-format text 2>/dev/null)"
     fi
     if { [ "$who" = auto ] || [ "$who" = codex ]; } && [ -z "${summary//[[:space:]]/}" ] && [ -z "$(codex_back_at)" ] && codex_ready; then
@@ -997,6 +1023,7 @@ case "${1:-}" in
     doc)       shift; doc_cmd "$@" ;;
     digest)    shift; digest "$@" ;;
     checkup)   checkup ;;
+    limit-check) limit_check ;;
     status)    busy && echo working || cat "$run/state" 2>/dev/null || echo idle; back_note || true ;;
     *)         sed -n '2,/^set -u/p' "$0" | sed '$d; s/^# \{0,1\}//'; exit 1 ;;
 esac

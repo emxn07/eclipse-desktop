@@ -578,7 +578,23 @@ int main(int argc, char** argv) {
         }
         state.taskbar = taskbar.get();
     };
+    // The claude widget draws the eclipse-agent app's logo (only while it is on a bar)
+    std::unique_ptr<Icons> agent_icons;
+    auto configure_agent_icon = [&] {
+        if (!on_bar("claude")) {
+            agent_icons.reset();
+            state.agent_icon = nullptr;
+            return;
+        }
+        if (!agent_icons) {
+            int scale = 1;
+            for (auto& o : client.outputs) scale = std::max(scale, o->scale);
+            agent_icons = std::make_unique<Icons>(18 * scale);
+        }
+        state.agent_icon = agent_icons->get("eclipse-agent");
+    };
     configure_taskbar();
+    configure_agent_icon();
 
     // ---------------------------------------------------------------- recording indicator
     CameraWatch camera;
@@ -883,6 +899,7 @@ int main(int argc, char** argv) {
         }
         configure_tray();
         configure_taskbar();
+        configure_agent_icon();
         forecast.configure(weather_wanted());
         show_weather();
         agenda.configure();

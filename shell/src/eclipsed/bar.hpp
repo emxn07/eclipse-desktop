@@ -33,6 +33,7 @@ struct BarState {
     std::function<void(Output*, int x, const std::string& text)> tooltip;
     bool                  awake = false;     // "stay awake" is on
     bool                  agent_busy = false; // the agent (eclipse-agent) is working on an ask
+    cairo_surface_t*      agent_icon = nullptr; // the claude widget's logo (the eclipse-agent app's icon), if found
     std::string           agent_question;     // ... this one
     std::function<void()> toggle_awake;
     // Open the launcher or a panel with these arguments (eclipsed hands them to the standby launcher)

@@ -8,8 +8,10 @@ and versions follow [semantic versioning](https://semver.org/). Every number und
 
 ### Added
 
-- **Claude as an app** (`eclipse-agent.desktop`, with a sparkle icon): the launcher lists it and
-  the dock can pin it (`dock_apps = ... eclipse-agent`); it opens the Claude panel.
+- **Claude as an app** (`eclipse-agent.desktop`, with a starburst icon in Claude's terracotta,
+  Eclipse's own drawing): the launcher lists it and the dock can pin it
+  (`dock_apps = ... eclipse-agent`); it opens the Claude panel. The bar's `claude` widget shows the
+  same logo (the sparkle, in yellow, while the agent works).
 - **The agent.** `? request` in the launcher (or ✦ on the bar) hands it to Claude Code, which does
   it with this desktop's own tools and answers in the new **Claude panel**
   (`eclipse-launch --agent`): the answer as it is written (the panel watches it with inotify;

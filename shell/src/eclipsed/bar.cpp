@@ -288,7 +288,10 @@ std::vector<Bar::Piece> Bar::build(const std::string& names) {
             std::vector<Piece>& v; size_t from; const std::string& n;
             ~Tag() { for (size_t k = from; k < v.size(); k++) v[k].widget = n; }
         } tag{out, out.size(), name};
-        if (name == "claude") add(Hit::Claude, ICON_CLAUDE, s.agent_busy ? theme::yellow : theme::peach); // yellow: working on an ask
+        if (name == "claude") { // the app's logo; while the agent works, the sparkle in yellow
+            Piece* c = add(Hit::Claude, ICON_CLAUDE, s.agent_busy ? theme::yellow : theme::peach);
+            if (s.agent_icon && !s.agent_busy) c->image = s.agent_icon;
+        }
         else if (name == "logo") {
             const auto& mark = logo::pick(config().bar_logo);
             add(Hit::Logo, mark.glyph, theme::hex(mark.rgb));
@@ -676,7 +679,7 @@ void Bar::measure(Piece& p) {
         p.w       = std::max(26, w + 14); // the same for all: the highlight slides from one to the next
         return;
     }
-    if (p.hit == Hit::Tray || p.hit == Hit::Task) {
+    if (p.hit == Hit::Tray || p.hit == Hit::Task || (p.hit == Hit::Claude && p.image)) {
         p.w = TRAY_ICON + (p.hit == Hit::Task ? 14 : 10);
         return;
     }
@@ -870,7 +873,7 @@ void Bar::paint(cairo_t* cr, const Piece& p, double cy) {
     if (p.hit == Hit::Task) { // the focused window: a short line under it; minimised ones: faded
         if (p.active) draw::fill_rounded(cr, p.x + p.w / 2 - 6, cy + 9, 12, 2.5, 1.25, theme::lavender);
     }
-    if (p.hit == Hit::Tray || p.hit == Hit::Task) {
+    if (p.hit == Hit::Tray || p.hit == Hit::Task || (p.hit == Hit::Claude && p.image)) {
         const double alpha = p.dim ? 0.4 : 1.0;
         if (p.image) {
             const double k = (double)TRAY_ICON / cairo_image_surface_get_width(p.image);
@@ -1267,6 +1270,7 @@ void Bar::measure_v(Piece& p, double W) {
         case Hit::MediaButton: p.w = BUTTON; return;
         case Hit::Viz: p.w = VIZ_BARS / 2 * 5 - 2 + 10; return;
         case Hit::Tray: case Hit::Task: p.w = TRAY_ICON + 12; return;
+        case Hit::Claude: if (p.image) { p.w = TRAY_ICON + 12; return; } break;
         case Hit::Clock: {
             const int hh = height_of("0", heavy(15, theme::text));
             p.w = 6 + 2 * hh - 4 + 6;

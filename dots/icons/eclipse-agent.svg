@@ -1,11 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
-  <!-- Eclipse's agent: a four-point sparkle with a small one beside it (Eclipse's peach) -->
-  <defs>
-    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#fcc9a8"/>
-      <stop offset="1" stop-color="#f5a06a"/>
-    </linearGradient>
-  </defs>
-  <path fill="url(#g)" d="M28 6 C30 20 34 24 48 26 C34 28 30 32 28 46 C26 32 22 28 8 26 C22 24 26 20 28 6 Z"/>
-  <path fill="url(#g)" d="M48 38 C49 44 50 45 56 46 C50 47 49 48 48 54 C47 48 46 47 40 46 C46 45 47 44 48 38 Z"/>
+  <!-- Eclipse's agent (Claude): a hand-drawn starburst in Claude's terracotta. Eclipse's own
+       drawing, not Anthropic's logo. -->
+  <circle cx="32" cy="32" r="6" fill="#d97757"/>
+  <path fill="#d97757" d="M36.09 35.63 L56.49 36.01 Q58.80 35.29 56.74 34.03 L36.84 29.47 Z M33.73 37.18 L48.81 45.92 Q51.17 46.44 50.01 44.32 L37.46 32.23 Z M30.90 37.35 L41.16 56.14 Q42.94 57.77 43.00 55.36 L36.61 34.93 Z M28.37 36.09 L28.23 54.51 Q28.95 56.81 30.21 54.75 L34.53 36.84 Z M26.82 33.73 L16.88 50.41 Q16.35 52.76 18.48 51.61 L31.77 37.46 Z M26.65 30.90 L12.46 39.21 Q10.83 40.99 13.24 41.05 L29.07 36.61 Z M27.91 28.37 L6.51 27.86 Q4.21 28.59 6.27 29.85 L27.16 34.53 Z M30.27 26.82 L15.19 18.08 Q12.83 17.56 13.99 19.68 L26.54 31.77 Z M33.10 26.65 L23.23 8.78 Q21.45 7.15 21.39 9.56 L27.39 29.07 Z M35.63 27.91 L35.77 9.49 Q35.05 7.19 33.79 9.25 L29.47 27.16 Z M37.18 30.27 L47.12 13.59 Q47.65 11.24 45.52 12.39 L32.23 26.54 Z M37.35 33.10 L52.46 24.40 Q54.09 22.62 51.68 22.56 L34.93 27.39 Z"/>
 </svg>

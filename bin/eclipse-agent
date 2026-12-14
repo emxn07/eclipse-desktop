@@ -35,10 +35,12 @@
 # A chat in a terminal is ordinary Claude Code, which asks before it does anything else.
 #
 # When Claude's usage limit is reached, Gemini (Antigravity CLI, signed in with Google) answers until it
-# resets, and a local model (Ollama) if Gemini can't; then Claude again. Settings (eclipse.conf):
+# resets, then Codex (OpenAI, signed in with ChatGPT: `codex login`), and a local model (Ollama) if
+# neither can; then Claude again. Settings (eclipse.conf):
 # agent_model (default sonnet), agent_effort (low), agent_gemini_model (agy's own default),
-# agent_local_model (qwen3.5:9b), and agent_provider: auto (as above), or always claude, gemini or
-# local. AGENT_PROVIDER=... in the environment overrides it for one ask.
+# agent_codex_model (Codex's own default),
+# agent_local_model (qwen3.5:9b), and agent_provider: auto (as above), or always claude, gemini,
+# codex or local. AGENT_PROVIDER=... in the environment overrides it for one ask.
 # Needs: claude (Claude Code), jq; wl-paste for `about selection`, slurp and grim for `about screen`.
 set -u
 
@@ -221,19 +223,24 @@ fail() {
 # it needs Claude.
 limit_file="${XDG_STATE_HOME:-$HOME/.local/state}/eclipse/agent-claude-back-at" # seconds since 1970
 gemini_limit_file="${limit_file%/*}/agent-gemini-back-at" # the same for Gemini's quota
+codex_limit_file="${limit_file%/*}/agent-codex-back-at"   # and Codex's
 back_at() { local t; t="$(cat "$1" 2>/dev/null)"; [[ "$t" =~ ^[0-9]+$ ]] && [ "$t" -gt "$(date +%s)" ] && echo "$t"; }
 claude_back_at() { back_at "$limit_file"; }
 gemini_back_at() { back_at "$gemini_limit_file"; }
-gemini_note() { # (its quota can be out for days: the date too)
+codex_back_at() { back_at "$codex_limit_file"; }
+limit_note() { # $1 = its name, $2 = its limit file (a quota can be out for days: the date too)
     local t f=%H:%M
-    t="$(gemini_back_at)" || return 1
+    t="$(back_at "$2")" || return 1
     [ "$(date -d "@$t" +%F)" = "$(date +%F)" ] || f='%H:%M on %a %-d %b'
-    echo "Gemini's limit is reached: it is back at $(date -d "@$t" +"$f")."
+    echo "$1's limit is reached: it is back at $(date -d "@$t" +"$f")."
 }
+gemini_note() { limit_note Gemini "$gemini_limit_file"; }
+codex_note() { limit_note Codex "$codex_limit_file"; }
+codex_ready() { command -v codex >/dev/null && codex login status >/dev/null 2>&1; } # installed and signed in
 back_note() { local t; t="$(claude_back_at)" && echo "Claude is back at $(date -d "@$t" +%H:%M)$([ "$(date -d "@$t" +%F)" != "$(date +%F)" ] && date -d "@$t" +' on %a')"; }
-provider() { # who should answer: auto, claude, gemini or local
+provider() { # who should answer: auto, claude, gemini, codex or local
     local p="${AGENT_PROVIDER:-$(setting agent_provider auto)}"
-    case "${p,,}" in claude | gemini | local) echo "${p,,}" ;; *) echo auto ;; esac
+    case "${p,,}" in claude | gemini | codex | local) echo "${p,,}" ;; *) echo auto ;; esac
 }
 step() { printf '%s' "$1" > "$run/step.tmp" && mv -f "$run/step.tmp" "$run/step"; }
 
@@ -326,14 +333,66 @@ agy_settings() { # the everyday commands as Antigravity CLI permission rules, fo
             '{toolPermission: "request-review", permissions: {allow: ([inputs] + $read), deny: $deny}}' > "$work/agy-settings.json"
 }
 
+backup_notes() { # agy and codex read AGENTS.md in the folder they run in (neither has a system-prompt option)
+    printf '%s\n\n## You are the backup\n\nYou are answering instead of Claude (%s), with the same rules: one plain command per call. You cannot edit files or use the web here: for that, say it needs Claude.\n' \
+        "$(cat "$work/CLAUDE.md")" "$1" > "$work/AGENTS.md"
+}
+
+# codex exec on stdin's prompt, answer in $1. Everything it runs is in Codex's read-only sandbox (no
+# writes, no network, no sockets), except the everyday commands, which its rules let out. Those rules
+# are read only because we call the folder trusted; with AGENT_TOOLS=none we don't, so nothing gets out.
+codex_exec() {
+    local cm trust=() q
+    mkdir -p "$work/.codex/rules"
+    printf '%s\n' "${allowed[@]}" | sed -n 's/^Bash(\(.*\):\*)$/\1/p' | grep -v '^/' |
+        jq -Rr '"prefix_rule(pattern = \(split(" ") | tojson), decision = \"allow\")"' > "$work/.codex/rules/eclipse.rules"
+    if [ "${AGENT_TOOLS:-}" = none ]; then trust=(--ignore-rules)
+    else
+        q="$(jq -n --arg p "$work" '$p')"
+        trust=(-c "projects={$q={trust_level=\"trusted\"}}")
+    fi
+    cm="$(setting agent_codex_model "")"
+    (cd "$work" && timeout 240 codex exec --sandbox read-only -c 'approval_policy="never"' -c 'web_search="disabled"' \
+        -c 'model_reasoning_effort="low"' "${trust[@]}" ${cm:+-m "$cm"} --ignore-user-config --skip-git-repo-check \
+        --json -C "$work" -o "$1" - 2> "$run/error")
+}
+
+run_codex() { # OpenAI's Codex. 0 answered, 1 couldn't ($run/why)
+    command -v codex >/dev/null || { echo "Codex isn't installed." > "$run/why"; return 1; }
+    codex_ready || { echo "Codex isn't signed in yet: run codex login once in a terminal." > "$run/why"; return 1; }
+    echo Codex > "$run/provider"
+    step "Asking Codex$(back_note | sed 's/^/ (/; s/$/)/')"
+    backup_notes "Codex, from OpenAI"
+    rm -f "$run/codex-answer"
+    printf '%s' "$prompt" | codex_exec "$run/codex-answer" > "$run/codex.jsonl"
+    if grep -q '[^[:space:]]' "$run/codex-answer" 2>/dev/null; then
+        rm -f "$codex_limit_file"
+        mv -f "$run/codex-answer" "$run/answer"
+        jq -r 'select(.type == "thread.started") | .thread_id // empty' "$run/codex.jsonl" > "$run/codex-session"
+        echo done > "$run/state"
+        return 0
+    fi
+    local err at t
+    err="$(jq -r 'select(.type == "turn.failed" or .type == "error") | .error.message // .message // empty' "$run/codex.jsonl" 2>/dev/null | tail -1)"
+    if grep -qi 'hit your usage limit' <<< "$err"; then # "... try again at 3:05 PM." or "at Dec 20th, 2026 3:05 PM."
+        at="$(grep -oiP 'try again at \K[^.]+' <<< "$err" | tail -1 | sed -E 's/([0-9])(st|nd|rd|th)\b/\1/')"
+        t="$([ -n "$at" ] && date -d "$at" +%s 2>/dev/null)" || t=""
+        [ -n "$t" ] && [ "$t" -le "$(date +%s)" ] && t=$((t + 86400)) # a time alone, past midnight
+        mkdir -p "${codex_limit_file%/*}"
+        echo "${t:-$(($(date +%s) + 3600))}" > "$codex_limit_file" # (no time given: try again in an hour)
+        codex_note > "$run/why"
+        return 1
+    fi
+    printf 'Codex couldn'"'"'t answer. %s' "${err:-$(tail -c 200 "$run/error")}" > "$run/why"
+    return 1
+}
+
 run_gemini() { # Google's Gemini through Antigravity CLI (agy). 0 answered, 1 couldn't ($run/why)
     command -v agy >/dev/null || { echo "Antigravity CLI (agy) isn't installed." > "$run/why"; return 1; }
     echo Gemini > "$run/provider"
     step "Asking Gemini$(back_note | sed 's/^/ (/; s/$/)/')"
     agy_settings
-    # agy has no system-prompt option: it reads AGENTS.md in the folder it runs in
-    printf '%s\n\n## You are the backup\n\nYou are answering instead of Claude (Gemini, through Antigravity CLI), with the same rules: one plain command per call. You cannot edit files or use the web here: for that, say it needs Claude.\n' \
-        "$(cat "$work/CLAUDE.md")" > "$work/AGENTS.md"
+    backup_notes "Gemini, through Antigravity CLI"
     local gm out resp
     gm="$(setting agent_gemini_model "")"
     # accept-edits, not agy's default "auto" (which approves commands by itself): unlisted commands
@@ -416,11 +475,15 @@ ask() {
     if [ $r = 2 ] && [ "$who" != claude ]; then # Claude's limit (or your choice): the others, in order
         if [ "$who" = auto ] && gemini_note > "$run/why"; then # its quota is out too: don't wait to be told again
             r=1; why="$(cat "$run/why")"
-        elif [ "$who" != local ]; then
+        elif [ "$who" = auto ] || [ "$who" = gemini ]; then
             run_gemini; r=$?
             [ $r != 0 ] && why="$(cat "$run/why")"
         fi
-        if [ $r != 0 ] && [ "$who" != gemini ]; then
+        if [ "$who" = codex ] || { [ $r != 0 ] && [ "$who" = auto ] && codex_ready && ! codex_note > "$run/why"; }; then
+            run_codex; r=$?
+            [ $r != 0 ] && why="${why:+$why }$(cat "$run/why")"
+        fi
+        if [ $r != 0 ] && { [ "$who" = auto ] || [ "$who" = local ]; }; then
             run_local; r=$?
             [ $r != 0 ] && why="${why:+$why }$(cat "$run/why")"
         fi
@@ -852,6 +915,8 @@ chat() { # a full chat in a terminal: Claude Code (eclipse.conf: claude), or a b
             case "$(cat "$run/provider" 2>/dev/null)" in
                 Gemini) s="$(cat "$run/agy-conversation" 2>/dev/null)"
                         cmd="$agy${s:+ --conversation $(printf '%q' "$s")}" ;;
+                Codex) s="$(cat "$run/codex-session" 2>/dev/null)"
+                       cmd="$base codex${s:+ resume $(printf '%q' "$s")}" ;;
                 *"(on this laptop)") cmd="$lm" ;;
                 *) s="$(cat "$run/session" 2>/dev/null)"
                    if [ -n "$s" ]; then cmd+=" --resume $(printf '%q' "$s")"; else cmd+=" --continue"; fi ;;
@@ -863,11 +928,13 @@ chat() { # a full chat in a terminal: Claude Code (eclipse.conf: claude), or a b
                 who=claude
                 if [ -n "$(claude_back_at)" ]; then
                     if command -v agy >/dev/null && [ -z "$(gemini_back_at)" ]; then who=gemini
+                    elif codex_ready && [ -z "$(codex_back_at)" ]; then who=codex
                     elif command -v ollama >/dev/null; then who=local; fi
                 fi
             fi
             case "$who" in
                 gemini) cmd="$agy${q:+ --prompt-interactive $(printf '%q' "$q")}" ;;
+                codex)  cmd="$base codex${q:+ $(printf '%q' "$q")}" ;;
                 local)  cmd="$lm" ;; # (ollama answers a prompt once and closes: just the chat)
                 *)      cmd+="${q:+ $(printf '%q' "$q")}" ;;
             esac ;;
@@ -895,17 +962,22 @@ digest() { # what came in while you were away, in a few sentences
     local who
     who="$(provider)"
     [ "$who" = local ] && exit 0 # (it would keep the laptop busy for a minute after each unlock)
-    if [ "$who" != gemini ] && [ -z "$(claude_back_at)" ] && [ -x "$claude" ]; then
+    if { [ "$who" = auto ] || [ "$who" = claude ]; } && [ -z "$(claude_back_at)" ] && [ -x "$claude" ]; then
         summary="$(cd "$work" && printf '%s' "$prompt_txt" |
             timeout 120 "$claude" -p --model "$(setting agent_model sonnet)" --effort low --permission-mode dontAsk \
                 --tools "" --strict-mcp-config --no-session-persistence --output-format text 2>/dev/null)"
     fi
-    if [ "$who" != claude ] && [ -z "${summary//[[:space:]]/}" ] && [ -z "$(gemini_back_at)" ] && command -v agy >/dev/null; then
+    if { [ "$who" = auto ] || [ "$who" = gemini ]; } && [ -z "${summary//[[:space:]]/}" ] && [ -z "$(gemini_back_at)" ] && command -v agy >/dev/null; then
         local gm
         gm="$(setting agent_gemini_model "")"
         agy_settings
         summary="$(cd "$work" && timeout 120 agy -p "$prompt_txt" --mode accept-edits --output-format json \
             --settings "$work/agy-settings.json" ${gm:+--model "$gm"} 2>/dev/null | jq -r 'select(.status == "SUCCESS") | .response // empty' 2>/dev/null)"
+    fi
+    if { [ "$who" = auto ] || [ "$who" = codex ]; } && [ -z "${summary//[[:space:]]/}" ] && [ -z "$(codex_back_at)" ] && codex_ready; then
+        rm -f "$run/codex-digest"
+        printf '%s' "$prompt_txt" | codex_exec "$run/codex-digest" > /dev/null
+        summary="$(cat "$run/codex-digest" 2>/dev/null)"
     fi
     [ -n "${summary//[[:space:]]/}" ] && notify-send -a Claude "While you were away ($n notifications)" "$summary"
 }

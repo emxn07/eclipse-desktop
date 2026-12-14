@@ -74,6 +74,7 @@ static time_t back_at(const char* file) { // written by eclipse-agent
 }
 time_t claude_back_at() { return back_at("agent-claude-back-at"); }
 time_t gemini_back_at() { return back_at("agent-gemini-back-at"); }
+time_t codex_back_at() { return back_at("agent-codex-back-at"); }
 
 void open_claude(const std::string& prompt) {
     const Config& c = config();
@@ -85,7 +86,7 @@ void open_claude(const std::string& prompt) {
         if (access(dir.c_str(), X_OK) != 0) dir = util::home();
     }
     const std::string& who   = c.agent_provider;
-    const bool         other = who == "gemini" || who == "local" || (who != "claude" && claude_back_at());
+    const bool         other = who == "gemini" || who == "codex" || who == "local" || (who != "claude" && claude_back_at());
     std::string        cmd   = other ? "eclipse-agent chat --new" : c.claude; // (it works out who, and the command)
     if (!prompt.empty()) {
         cmd += " '";

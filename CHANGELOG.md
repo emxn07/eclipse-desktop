@@ -13,6 +13,9 @@ and versions follow [semantic versioning](https://semver.org/). Every number und
   Settings → Apps. SUPER + A, the launcher's "Claude" and the bar's right-click open Gemini while
   Claude is at its limit, and Claude again after it resets. Gemini's own quota is remembered the
   same way: while it is out, the local model answers.
+- **Codex** (OpenAI's CLI) can answer too: `agent_provider = codex`, or in `auto` after Gemini, once
+  you have run `codex login`. What it runs stays in Codex's read-only sandbox, apart from the same
+  everyday commands Claude may use.
 - **Daily briefings and routines (`eclipse-agent briefing`, `eclipse-agent routine`)**:
   - `eclipse-agent briefing` gathers today's weather, calendar (`eclipse-msg calendar today`),
     battery, disk and failed services and asks the agent for a short briefing. Setting

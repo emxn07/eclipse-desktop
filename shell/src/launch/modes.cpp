@@ -1649,13 +1649,14 @@ void move_widget(const std::string& id, int d, const std::string& screen = "") {
 
 // Who answers quick asks and opens with SUPER + A (agent_provider): Enter for the next
 Item agent_provider_row(Panel& p) {
-    static const std::vector<std::string> choices = {"auto", "claude", "gemini", "local"};
+    static const std::vector<std::string> choices = {"auto", "claude", "gemini", "codex", "local"};
     size_t at = 0;
     for (size_t i = 0; i < choices.size(); i++)
         if (choices[i] == config().agent_provider) at = i;
-    static const char* const names[] = {"Automatic", "Claude", "Gemini", "This laptop"};
-    static const char* const about[] = {"Claude, and Gemini while Claude is at its limit", "always Claude, also at its limit",
+    static const char* const names[] = {"Automatic", "Claude", "Gemini", "Codex", "This laptop"};
+    static const char* const about[] = {"Claude, and the others while Claude is at its limit", "always Claude, also at its limit",
                                         "always Gemini, for quick asks and full chats",
+                                        "always Codex (OpenAI; sign in once with: codex login)",
                                         "always the model on this laptop (slow, private)"};
     std::string sub = about[at];
     auto until = [](time_t t) { // "18:40", or "14:45 on Mon 21 Dec"
@@ -1667,11 +1668,13 @@ Item agent_provider_row(Panel& p) {
         strftime(buf, sizeof buf, lt.tm_yday == today.tm_yday ? "%H:%M" : "%H:%M on %a %-d %b", &lt);
         return std::string(buf);
     };
-    const time_t claude = claude_back_at(), gemini = gemini_back_at();
+    const time_t claude = claude_back_at(), gemini = gemini_back_at(), codex = codex_back_at();
     if (claude && at < 2)
-        sub = "Claude is at its limit until " + until(claude) + (at == 1 ? "" : gemini ? ": this laptop answers" : ": Gemini answers");
+        sub = "Claude is at its limit until " + until(claude) + (at == 1 ? "" : gemini ? ": another one answers" : ": Gemini answers");
     else if (gemini && (at == 0 || at == 2))
         sub = (at == 0 ? "Claude · Gemini is at its limit until " : "Gemini is at its limit until ") + until(gemini);
+    else if (codex && at == 3)
+        sub = "Codex is at its limit until " + until(codex);
     return action(std::string("Who answers: ") + names[at], sub + " · Enter for the next", icon::claude, theme::peach, [&p, at] {
         config_set("agent_provider", choices[(at + 1) % choices.size()]);
         config().load();

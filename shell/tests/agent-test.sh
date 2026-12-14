@@ -234,6 +234,7 @@ if command -v foot > /dev/null; then # save a workspace with a terminal (in a fo
 fi
 
 echo "who answers"
+printf '#!/bin/sh\nexit 1\n' > "$work/bin/codex"; chmod +x "$work/bin/codex" # (not signed in, whatever this computer has)
 # stand-ins: each says who it is, and records what it was given
 cat > "$work/bin/claude" <<EOF
 #!/bin/sh
@@ -271,6 +272,24 @@ check "Gemini's quota is out: it says until when" 'grep -q "Gemini.s limit is re
 check "and that is remembered (49 hours)" '[ $(( ($(cat "$work/state/eclipse/agent-gemini-back-at") - $(date +%s)) / 3600 )) = 49 ]'
 (cd "$work" && R chat --new); sleep 0.5
 check "a full chat then opens the local model" 'grep -q "^run qwen" "$work/ollama-args"'
+cat > "$work/bin/codex" <<EOF
+#!/bin/sh
+[ "\$1" = login ] && exit 0
+printf '%s\n' "\$@" > "$work/codex-args"
+while [ \$# -gt 0 ]; do [ "\$1" = -o ] && out="\$2"; shift; done
+if [ -e "$work/codex-out" ]; then echo '{"type":"turn.failed","error":{"message":"You'"'"'ve hit your usage limit. Upgrade to Plus, or try again at Dec 20th, 2099 3:05 PM."}}'; exit 1; fi
+echo '{"type":"thread.started","thread_id":"t1"}'; [ -n "\$out" ] && echo "codex here" > "\$out"
+EOF
+check "with Codex signed in, auto goes on to Codex" 'says codex'
+check "its rules let the everyday commands out, not find" 'grep -qF "pattern = [\"systemctl\",\"--failed\"]" "$work/data/eclipse/agent/.codex/rules/eclipse.rules" && ! grep -qF "[\"find\"]" "$work/data/eclipse/agent/.codex/rules/eclipse.rules"'
+check "in the read-only sandbox, never asking" 'grep -qx "read-only" "$work/codex-args" && grep -qx "approval_policy=.never." "$work/codex-args" && grep -q "trust_level" "$work/codex-args"'
+R briefing > /dev/null 2>&1
+check "with other people's text, nothing leaves the sandbox" 'grep -qx -- "--ignore-rules" "$work/codex-args" && ! grep -q "trust_level" "$work/codex-args"'
+rm -f "$work/codex-args"; (cd "$work" && R chat --new "hi there")
+check "a full chat opens Codex" 'ran codex && grep -qx "hi there" "$work/codex-args"'
+touch "$work/codex-out"; E env XDG_DATA_HOME="$work/data" AGENT_PROVIDER=codex "$real_agent" ask hello > /dev/null 2>&1; rm -f "$work/codex-out"
+check "Codex's limit is said and remembered" 'grep -q "Codex.s limit is reached: it is back at 15:05 on" "$work/run/eclipse-agent/answer" && [ "$(date -d "@$(cat "$work/state/eclipse/agent-codex-back-at")" "+%F %R")" = "2099-12-20 15:05" ]'
+rm -f "$work/state/eclipse/agent-codex-back-at"
 mv "$work/agy-works" "$work/bin/agy"; rm -f "$work/state/eclipse/agent-gemini-back-at"
 rm -f "$limit" "$work/agy-args" "$work/claude-args"
 (cd "$work" && R chat --new)

@@ -28,7 +28,7 @@ saved_env="$(systemctl --user show-environment 2>/dev/null | grep -E '^(WAYLAND_
 printf 'hl.config({ misc = { disable_hyprland_logo = true, disable_splash_rendering = true }, animations = { enabled = false }, xwayland = { enabled = false } })\n' > "$work/hypr.lua"
 before_inst="$(ls "$real_runtime/hypr" 2>/dev/null)"
 before_sock="$(ls "$real_runtime" | grep -E '^wayland-[0-9]+$')"
-timeout 120 Hyprland --config "$work/hypr.lua" > "$work/hypr.log" 2>&1 &
+PATH="$work/bin:$PATH" timeout 120 Hyprland --config "$work/hypr.lua" > "$work/hypr.log" 2>&1 &
 hypr_pid=$!
 daemon=""
 cleanup() {
@@ -217,6 +217,19 @@ check "a workspace must be a number" '! R workspace gather foot "2 }) --" 2>/dev
 touch "$work/a file.txt"
 check "find looks by name" 'R find "a file" "$work" | grep -qx "$work/a file.txt"'
 check "find takes no options" 'R find --exec "$work" | grep -q "^Nothing in"'
+
+if command -v foot > /dev/null; then # save a workspace with a terminal (in a folder with a space) and an app, then reopen it
+    mkdir -p "$work/a dir"
+    printf '#!/bin/sh\nexec foot --app-id stand-app sleep 60\n' > "$work/bin/stand-app"; chmod +x "$work/bin/stand-app"
+    (cd "$work/a dir" && E foot sleep 60 > /dev/null 2>&1 &) ; (E stand-app > /dev/null 2>&1 &); sleep 1.5
+    check "workspace save keeps the folder, and an app without one" 'R workspace save code > /dev/null && grep -qxF "$work/a dir	foot" "$work/config/eclipse/agent-workspaces/code" && grep -qxF -- "-	stand-app" "$work/config/eclipse/agent-workspaces/code"'
+    R workspace open code 5 > /dev/null; sleep 2
+    on5() { hyprctl -i "$sig" -j clients | jq -r '.[] | select(.workspace.id == 5) | .class' | sort | paste -sd ' '; }
+    check "workspace open starts the terminal again ($(on5))" 'on5 | grep -qw foot'
+    check "  and the app" 'on5 | grep -qw stand-app'
+    check "  in its folder" '[ "$(readlink "/proc/$(pgrep -P "$(hyprctl -i "$sig" -j clients | jq -r ".[] | select(.workspace.id == 5 and .class == \"foot\") | .pid")" | head -1)/cwd")" = "$work/a dir" ]'
+    for p in $(hyprctl -i "$sig" -j clients | jq -r '.[].pid'); do kill "$p" 2>/dev/null; done
+fi
 
 echo "who answers"
 # stand-ins: each says who it is, and records what it was given

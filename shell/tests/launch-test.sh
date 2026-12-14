@@ -3,6 +3,8 @@
 # D-Bus session (the emoji picker's "copied" notification must not reach your screen).
 #   launch-test.sh <build>
 set -u
+# the test compositor leaves the real session's systemd target and variables alone
+export HYPRLAND_NO_SD_VARS=1 HYPRLAND_NO_SD_TARGET=1
 build="$(cd "${1:?usage: launch-test.sh <build>}" && pwd)"
 if [ -z "${LAUNCH_TEST_INNER:-}" ]; then
     command -v dbus-run-session >/dev/null && command -v wl-paste >/dev/null || { echo "launch-test: needs dbus-run-session and wl-clipboard"; exit 77; }

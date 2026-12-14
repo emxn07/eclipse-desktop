@@ -4,6 +4,8 @@
 # checked at the next whole minute.
 #   widgets-test.sh <build>
 set -u
+# the test compositor leaves the real session's systemd target and variables alone
+export HYPRLAND_NO_SD_VARS=1 HYPRLAND_NO_SD_TARGET=1
 build="$(cd "${1:?usage: widgets-test.sh <build>}" && pwd)"
 if [ -z "${WIDGETS_TEST_INNER:-}" ]; then
     command -v dbus-run-session >/dev/null || { echo "widgets-test: needs dbus-run-session"; exit 77; }

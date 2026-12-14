@@ -12,6 +12,8 @@
 #
 #   idle-test.sh <build>      (the folder holding eclipsed and tests/)
 set -u
+# the test compositor leaves the real session's systemd target and variables alone
+export HYPRLAND_NO_SD_VARS=1 HYPRLAND_NO_SD_TARGET=1
 build="$(cd "${1:?usage: idle-test.sh <build>}" && pwd)"
 work="$(mktemp -d)"
 fails=0

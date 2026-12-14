@@ -7,6 +7,8 @@
 #
 #   bar-look-test.sh <build>      (the folder holding eclipsed, eclipse-msg and tests/)
 set -u
+# the test compositor leaves the real session's systemd target and variables alone
+export HYPRLAND_NO_SD_VARS=1 HYPRLAND_NO_SD_TARGET=1
 if [ -z "${BAR_LOOK_INNER:-}" ]; then
     command -v dbus-run-session >/dev/null && command -v grim >/dev/null || { echo "bar-look-test: needs dbus-run-session and grim"; exit 77; }
     exec env BAR_LOOK_INNER=1 dbus-run-session -- "$0" "$@"

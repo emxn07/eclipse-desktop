@@ -10,6 +10,8 @@
 #
 #   panels-test.sh <build>      (the folder holding eclipse-launch and tests/)
 set -u
+# the test compositor leaves the real session's systemd target and variables alone
+export HYPRLAND_NO_SD_VARS=1 HYPRLAND_NO_SD_TARGET=1
 if [ -z "${PANELS_INNER:-}" ]; then
     command -v dbus-run-session >/dev/null || { echo "panels-test: needs dbus-run-session"; exit 77; }
     exec env PANELS_INNER=1 dbus-run-session -- "$0" "$@"

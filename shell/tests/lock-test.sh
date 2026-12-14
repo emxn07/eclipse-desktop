@@ -13,6 +13,8 @@
 #
 #   lock-test.sh <build>/tests [screenshot-dir]
 set -u
+# the test compositor leaves the real session's systemd target and variables alone
+export HYPRLAND_NO_SD_VARS=1 HYPRLAND_NO_SD_TARGET=1
 bin="${1:?usage: lock-test.sh <build>/tests [screenshot-dir]}"
 shots="${2:-}"
 work="$(mktemp -d)"

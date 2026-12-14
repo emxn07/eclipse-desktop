@@ -7,6 +7,8 @@
 #
 #   shell/tests/agent-test.sh shell/build
 set -u
+# the test compositor leaves the real session's systemd target and variables alone
+export HYPRLAND_NO_SD_VARS=1 HYPRLAND_NO_SD_TARGET=1
 build="$(cd "${1:?usage: agent-test.sh <build>}" && pwd)"
 if [ -z "${AGENT_TEST_INNER:-}" ]; then
     command -v dbus-run-session >/dev/null || { echo "agent-test: needs dbus-run-session"; exit 77; }

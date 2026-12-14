@@ -5,6 +5,8 @@
 #
 #   notify-test.sh <build>
 set -u
+# the test compositor leaves the real session's systemd target and variables alone
+export HYPRLAND_NO_SD_VARS=1 HYPRLAND_NO_SD_TARGET=1
 build="$(cd "${1:?usage: notify-test.sh <build>}" && pwd)"
 if [ -z "${NOTIFY_TEST_INNER:-}" ]; then
     command -v dbus-run-session >/dev/null && command -v notify-send >/dev/null || { echo "notify-test: needs dbus-run-session and notify-send"; exit 77; }

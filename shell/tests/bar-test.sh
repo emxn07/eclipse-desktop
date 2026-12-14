@@ -8,6 +8,8 @@
 #
 #   bar-test.sh <build>      (the folder holding eclipsed and eclipse-msg)
 set -u
+# the test compositor leaves the real session's systemd target and variables alone
+export HYPRLAND_NO_SD_VARS=1 HYPRLAND_NO_SD_TARGET=1
 build="$(cd "${1:?usage: bar-test.sh <build>}" && pwd)"
 work="$(mktemp -d)"
 fails=0

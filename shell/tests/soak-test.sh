@@ -9,6 +9,8 @@
 #   SOAK_ONLY=notify|panel|osd|theme|reload|bar soak-test.sh ...   one kind of event alone; notify+theme: those together
 #   SOAK_CONF='desk_clock = off\\nbar_left = clock' soak-test.sh ...   extra settings for the run
 set -u
+# the test compositor leaves the real session's systemd target and variables alone
+export HYPRLAND_NO_SD_VARS=1 HYPRLAND_NO_SD_TARGET=1
 build="$(cd "${1:?usage: soak-test.sh <build> [ROUNDS]}" && pwd)"
 rounds="${2:-300}"
 if [ -z "${SOAK_TEST_INNER:-}" ]; then

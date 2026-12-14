@@ -8,6 +8,8 @@ and versions follow [semantic versioning](https://semver.org/). Every number und
 
 ### Added
 
+- **Claude as an app** (`eclipse-agent.desktop`, with a sparkle icon): the launcher lists it and
+  the dock can pin it (`dock_apps = ... eclipse-agent`); it opens the Claude panel.
 - **The agent.** `? request` in the launcher (or ✦ on the bar) hands it to Claude Code, which does
   it with this desktop's own tools and answers in the new **Claude panel**
   (`eclipse-launch --agent`): the answer as it is written (the panel watches it with inotify;
@@ -92,6 +94,12 @@ and versions follow [semantic versioning](https://semver.org/). Every number und
   transition. The comments are on their own lines now.
 - The README's screenshots show the current look (dashboard, side bar, dials and cards,
   settings, notifications), taken on a test screen with made-up weather.
+
+### Fixed
+
+- "Continue in Claude Code" on an agent's answer said "No conversation found": `--continue` doesn't
+  find conversations started with `claude -p`. It now resumes that exact one (`--resume`, the id
+  saved from the answer), and asks and chats run in your home folder rather than the agent's own.
 
 ## [0.4.0] - 2026-11-28
 

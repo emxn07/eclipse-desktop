@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Claude
+GenericName=Ask Claude to do something
+Comment=Eclipse's agent: say what you want done on this computer, and Claude Code does it
+Exec=sh -c "eclipse-msg launch --agent || eclipse-launch --agent"
+Icon=eclipse-agent
+Terminal=false
+Categories=Utility;
+Keywords=ai;assistant;agent;claude;ask;help;

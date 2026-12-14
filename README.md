@@ -73,8 +73,10 @@ above compare the two shells as they are, not like for like.
   selected, SUPER + CTRL + A about an area of the screen you draw; the focused window's name is
   always included. Quick asks can only run those tools (Claude Code's `dontAsk` mode with a fixed
   list) and never reach the web; ✦ turns yellow while it works. `agent_digest = on` (off by
-  default) sums up the notifications that came in while the screen was locked. Needs Claude
-  Code and jq; costs nothing until you ask (`bin/eclipse-agent`).
+  default) sums up the notifications that came in while the screen was locked. "Claude" is also an
+  app (`eclipse-agent`), so it can sit in the dock. Asks run in your home folder, and "Continue"
+  resumes that very conversation. Needs Claude Code and jq; costs nothing until you ask
+  (`bin/eclipse-agent`).
 - **Control centre** (the `control` widget, or "Control centre" in the launcher): your name,
   the date and uptime; tiles for Wi-Fi, Bluetooth, Do Not Disturb, night light, stay awake,
   power mode, dark mode, a screenshot and Settings (Enter or a click switches or acts,

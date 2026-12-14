@@ -6,7 +6,8 @@
 #   eclipse-agent ask [--follow] REQUEST   ask (--follow: carry on from the last answer)
 #   eclipse-agent about selection|screen   attach the selected text, or an area of the screen
 #                                          you draw, to your next ask; the Claude panel opens
-#   eclipse-agent chat [--continue]        Claude Code in a terminal, in the agent's folder
+#   eclipse-agent chat [--continue]        Claude Code in a terminal, in your home folder
+#                                          (--continue: the conversation of the last answer)
 #   eclipse-agent stop                     stop the ask that is running
 #   eclipse-agent digest SINCE             sum up the notifications since SINCE (seconds since
 #                                          1970); eclipsed runs it after unlocking (agent_digest)
@@ -22,7 +23,9 @@
 set -u
 
 run="${XDG_RUNTIME_DIR:-/tmp}/eclipse-agent"                     # what the panel and eclipsed read
-work="${XDG_DATA_HOME:-$HOME/.local/share}/eclipse/agent"         # Claude's folder (its notes, its conversations)
+work="${XDG_DATA_HOME:-$HOME/.local/share}/eclipse/agent"         # its notes (CLAUDE.md, passed as a system prompt)
+# Asks and chats run in your home folder; "Continue in Claude Code" resumes the exact
+# conversation by its id (saved in $run/session), which --continue doesn't find for quick asks.
 mkdir -p "$run" "$work"
 claude="$(command -v claude || echo "$HOME/.local/bin/claude")"
 
@@ -71,6 +74,9 @@ notifications and lock screen, controlled with \`eclipse-msg\`). The user asks f
   (those are refused even when each part is allowed). Make several calls instead.
 - If the request needs more (editing files, installing things, the web), say in one sentence
   that it needs a full chat: the Claude panel's "Continue in Claude Code".
+- If this conversation is later continued in a terminal (interactive Claude Code), these limits
+  no longer apply there: any tool can be used, the user approves each one, and answers can be
+  as long as they need to be.
 - British spelling. The user's keyboard is gb.
 - Never suspend, restart, shut down or log out: say it's in the power menu (CTRL + ALT + Delete).
 
@@ -152,11 +158,16 @@ ask() {
     model="$(setting agent_model sonnet)"
     effort="$(setting agent_effort low)"
     args=(-p --model "$model" --effort "$effort" --permission-mode dontAsk --strict-mcp-config
-          --output-format stream-json --verbose --include-partial-messages --add-dir "$run")
-    [ $follow = 1 ] && args+=(--continue)
+          --output-format stream-json --verbose --include-partial-messages --add-dir "$run"
+          --append-system-prompt "$(cat "$work/CLAUDE.md")")
+    if [ $follow = 1 ]; then # the same conversation as the last answer
+        local s
+        s="$(cat "$run/session" 2>/dev/null)"
+        if [ -n "$s" ]; then args+=(--resume "$s"); else args+=(--continue); fi
+    fi
 
     # The text appears in `answer` as it is written; each tool Claude uses goes in `step`.
-    (cd "$work" && printf '%s' "$prompt" | timeout 300 "$claude" "${args[@]}" --allowedTools "${allowed[@]}") 2> "$run/error" |
+    (cd "$HOME" && printf '%s' "$prompt" | timeout 300 "$claude" "${args[@]}" --allowedTools "${allowed[@]}") 2> "$run/error" |
         tee "$run/stream.jsonl" |
         tee >(jq --unbuffered -r 'select(.type == "assistant") | .message.content[]? | select(.type == "tool_use")
                 | if .name == "Bash" then "Running " + (.input.command | tostring)
@@ -167,6 +178,9 @@ ask() {
                             elif .type == "stream_event" and .event.type == "message_stop" then "\n\n"
                             else empty end' 2>/dev/null >> "$run/answer"
     rc=${PIPESTATUS[0]}
+    local session
+    session="$(jq -r 'select(.type == "result") | .session_id // empty' "$run/stream.jsonl" 2>/dev/null | tail -1)"
+    [ -n "$session" ] && printf '%s' "$session" > "$run/session"
 
     if [ -e "$run/stopped" ]; then
         printf '%s\n\n(Stopped.)' "$(cat "$run/answer")" > "$run/answer.tmp" && mv -f "$run/answer.tmp" "$run/answer"
@@ -205,12 +219,14 @@ about() {
     msg launch --agent
 }
 
-chat() { # Claude Code in a terminal (eclipse.conf: claude), in the agent's folder
-    notes
-    local cmd
+chat() { # Claude Code in a terminal (eclipse.conf: claude), in your home folder
+    local cmd s
     cmd="$(setting claude "foot --app-id eclipse-claude claude")"
-    [ "${1:-}" = --continue ] && cmd+=" --continue"
-    cd "$work" && setsid -f sh -c "$cmd" >/dev/null 2>&1 </dev/null
+    if [ "${1:-}" = --continue ]; then # the conversation of the last answer
+        s="$(cat "$run/session" 2>/dev/null)"
+        if [ -n "$s" ]; then cmd+=" --resume $s"; else cmd+=" --continue"; fi
+    fi
+    cd "$HOME" && setsid -f sh -c "$cmd" >/dev/null 2>&1 </dev/null
 }
 
 stop() {
@@ -229,7 +245,7 @@ digest() { # what came in while you were away, in a few sentences
     [ -x "$claude" ] || exit 0
     summary="$(cd "$work" && printf 'These notifications came in while I was away. Sum them up for me in at most three short plain sentences (no markdown), most important first, and say if anything needs me now:\n\n%s' "$list" |
         timeout 120 "$claude" -p --model "$(setting agent_model sonnet)" --effort low --permission-mode dontAsk \
-            --strict-mcp-config --output-format text 2>/dev/null)"
+            --strict-mcp-config --no-session-persistence --output-format text 2>/dev/null)"
     [ -n "${summary//[[:space:]]/}" ] && notify-send -a Claude "While you were away ($n notifications)" "$summary"
 }
 
@@ -240,5 +256,5 @@ case "${1:-}" in
     stop)   stop ;;
     digest) shift; digest "$@" ;;
     status) busy && echo working || cat "$run/state" 2>/dev/null || echo idle ;;
-    *)      sed -n '2,23p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+    *)      sed -n "2,24p" "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
 esac

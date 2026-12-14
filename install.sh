@@ -115,6 +115,9 @@ install -m755 "$here/bin/eclipse-shell" "$bin/eclipse-shell"
 install -m755 "$here/bin/eclipse-checklist" "$bin/eclipse-checklist"
 install -m755 "$here/bin/eclipse-update" "$bin/eclipse-update"
 install -m755 "$here/bin/eclipse-agent" "$bin/eclipse-agent"
+# the Claude panel as an app, so the launcher lists it and the dock can pin it (eclipse-agent)
+install -Dm644 -t "${XDG_DATA_HOME:-$HOME/.local/share}/applications" "$here/dots/applications/eclipse-agent.desktop"
+install -Dm644 -t "${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/scalable/apps" "$here/dots/icons/eclipse-agent.svg"
 # where this copy is, for eclipse-update
 mkdir -p "${XDG_STATE_HOME:-$HOME/.local/state}/eclipse"
 printf '%s\n' "$here" > "${XDG_STATE_HOME:-$HOME/.local/state}/eclipse/source"

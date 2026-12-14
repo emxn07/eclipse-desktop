@@ -11,8 +11,8 @@ and versions follow [semantic versioning](https://semver.org/). Every number und
 - **Bar transparency** (Settings → Bar, a slider: 0% solid to 100% none of its background):
   `bar_opacity`, the bar's own; left out, it follows `opacity` as before.
 - **Backups when Claude's limit is reached.** The agent reads Claude Code's rate-limit report; when
-  Claude isn't allowed now, it notes when that resets and asks **Gemini** (Gemini CLI, signed in
-  with Google; the everyday commands as a `--policy` file) until then, and a **local model**
+  Claude isn't allowed now, it notes when that resets and asks **Gemini** (Antigravity CLI, `agy`,
+  signed in with Google; the everyday commands as its `--settings` permission rules) until then, and a **local model**
   (Ollama, `agent_local_model`, default qwen3.5:9b) if Gemini can't answer; then Claude again.
   The local one runs through `bin/eclipse-agent-local`, a small tool loop that runs only the
   allowed commands, without a shell. The Claude panel says who answered and when Claude is back;
@@ -34,7 +34,7 @@ and versions follow [semantic versioning](https://semver.org/). Every number und
 - **Claude as an app** (`eclipse-agent.desktop`, with a friendly blue robot for its icon):
   the launcher lists it and the dock can pin it
   (`dock_apps = ... eclipse-agent`); it opens the Claude panel. The bar's `claude` widget shows the
-  same logo (the sparkle, in yellow, while the agent works).
+  same logo, always (a yellow line under it while the agent works).
 - **The agent.** `? request` in the launcher (or ✦ on the bar) hands it to Claude Code, which does
   it with this desktop's own tools and answers in the new **Claude panel**
   (`eclipse-launch --agent`): the answer as it is written (the panel watches it with inotify;

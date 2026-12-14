@@ -24,9 +24,9 @@
 # the focused window's name, what you attached and your notes for it (agent-memory.md).
 # A chat in a terminal is ordinary Claude Code, which asks before it does anything else.
 #
-# When Claude's usage limit is reached, Gemini (Gemini CLI, signed in with Google) answers until it
+# When Claude's usage limit is reached, Gemini (Antigravity CLI, signed in with Google) answers until it
 # resets, and a local model (Ollama) if Gemini can't; then Claude again. Settings (eclipse.conf):
-# agent_model (default sonnet), agent_effort (low), agent_gemini_model (Gemini CLI's own default),
+# agent_model (default sonnet), agent_effort (low), agent_gemini_model (agy's own default),
 # agent_local_model (qwen3.5:9b). AGENT_PROVIDER=claude never falls back.
 # Needs: claude (Claude Code), jq; wl-paste for `about selection`, slurp and grim for `about screen`.
 set -u
@@ -269,45 +269,39 @@ run_claude() { # 0 answered, 2 its limit is reached, 3 stopped, 1 failed ($run/w
     return 1
 }
 
-gemini_policy() { # the everyday commands, as Gemini CLI policy rules (anything else: asked, so refused)
-    local cmds
-    cmds="$(printf '%s\n' "${allowed[@]}" | sed -n 's/^Bash(\(.*\):\*)$/\1/p' | grep -v '^/' | sed 's/[.]/\\./g' | paste -sd '|')"
-    cat > "$work/gemini-policy.toml" <<EOF
-# Written by eclipse-agent before each ask Gemini answers: what it may do without asking.
-[[rule]]
-toolName = ["read_file", "read_many_files", "list_directory", "glob", "grep_search"]
-decision = "allow"
-priority = 200
-
-[[rule]]
-toolName = "run_shell_command"
-commandRegex = '^($cmds)( |\$)'
-decision = "allow"
-priority = 200
-EOF
+agy_settings() { # the everyday commands as Antigravity CLI permission rules, for these runs only
+    {
+        printf '{"toolPermission": "request-review", "permissions": {"allow": ['
+        printf '%s\n' "${allowed[@]}" | sed -n 's/^Bash(\(.*\):\*)$/\1/p' | grep -v '^/' |
+            sed 's/.*/"command(&)"/' | paste -sd ',' | tr -d '\n'
+        printf ', "read_file(*)"], "deny": ["write_file(*)", "read_url(*)", "execute_url(*)", "download_url(*)"]}}\n'
+    } > "$work/agy-settings.json"
 }
 
-run_gemini() { # 0 answered, 1 couldn't ($run/why)
-    command -v gemini >/dev/null || { echo "Gemini CLI isn't installed." > "$run/why"; return 1; }
-    if [ ! -s "$HOME/.gemini/oauth_creds.json" ] && [ -z "${GEMINI_API_KEY:-}" ]; then
-        echo "Gemini isn't signed in yet: run gemini once in a terminal and choose to log in with Google." > "$run/why"
-        return 1
-    fi
+run_gemini() { # Google's Gemini through Antigravity CLI (agy). 0 answered, 1 couldn't ($run/why)
+    command -v agy >/dev/null || { echo "Antigravity CLI (agy) isn't installed." > "$run/why"; return 1; }
     echo Gemini > "$run/provider"
     step "Asking Gemini$(back_note | sed 's/^/ (/; s/$/)/')"
-    gemini_policy
+    agy_settings
+    # agy has no system-prompt option: it reads AGENTS.md in the folder it runs in
+    printf '%s\n\n## You are the backup\n\nYou are answering instead of Claude (Gemini, through Antigravity CLI), with the same rules: one plain command per call. You cannot edit files or use the web here: for that, say it needs Claude.\n' \
+        "$(cat "$work/CLAUDE.md")" > "$work/AGENTS.md"
     local gm out resp
     gm="$(setting agent_gemini_model "")"
-    out="$(cd "$HOME" && timeout 240 gemini -o json --policy "$work/gemini-policy.toml" ${gm:+-m "$gm"} \
-        -p "$(printf '%s\n\n## You are the backup\n\nYou are answering instead of Claude (Gemini, through Gemini CLI). Your shell tool is run_shell_command, with the same rule: one plain command per call. You cannot edit files or use the web here: for that, say it needs Claude.\n\n# The request\n\n%s' "$(cat "$work/CLAUDE.md")" "$prompt")" \
-        2> "$run/error")"
-    resp="$(printf '%s' "$out" | jq -r '.response // empty' 2>/dev/null)"
+    out="$(cd "$work" && timeout 240 agy -p "$prompt" --output-format json --settings "$work/agy-settings.json" \
+        --add-dir "$HOME" ${gm:+--model "$gm"} 2> "$run/error")"
+    resp="$(printf '%s' "$out" | jq -r 'select(.status == "SUCCESS") | .response // empty' 2>/dev/null)"
     if [ -n "${resp//[[:space:]]/}" ]; then
         printf '%s' "$resp" > "$run/answer"
+        printf '%s' "$out" | jq -r '.conversation_id // empty' > "$run/agy-conversation"
         echo done > "$run/state"
         return 0
     fi
-    printf 'Gemini couldn'"'"'t answer: %s' "$(printf '%s' "$out" | jq -r '.error.message // empty' 2>/dev/null || true)$(tail -c 200 "$run/error")" > "$run/why"
+    if grep -qi "authentication required\|sign in\|log in" "$run/error" 2>/dev/null; then
+        echo "Gemini isn't signed in yet: run agy once in a terminal and choose your Google account." > "$run/why"
+    else
+        printf 'Gemini couldn'"'"'t answer: %s' "$(printf '%s' "$out" | jq -r '.error // empty' 2>/dev/null)$(tail -c 200 "$run/error")" > "$run/why"
+    fi
     return 1
 }
 
@@ -435,7 +429,7 @@ chat() { # Claude Code in a terminal (eclipse.conf: claude), in your home folder
     cmd="$(setting claude "foot --app-id eclipse-claude claude")"
     if [ "${1:-}" = --continue ]; then # the conversation of the last answer
         case "$(cat "$run/provider" 2>/dev/null)" in
-            Gemini) cmd="${cmd% claude} gemini --resume latest" ;;
+            Gemini) cmd="${cmd% claude} agy$( [ -s "$run/agy-conversation" ] && echo " --conversation $(cat "$run/agy-conversation")")" ;;
             *"(on this laptop)") cmd="${cmd% claude} ollama run $(setting agent_local_model qwen3.5:9b)" ;;
             *) s="$(cat "$run/session" 2>/dev/null)"
                if [ -n "$s" ]; then cmd+=" --resume $s"; else cmd+=" --continue"; fi ;;

@@ -288,9 +288,10 @@ std::vector<Bar::Piece> Bar::build(const std::string& names) {
             std::vector<Piece>& v; size_t from; const std::string& n;
             ~Tag() { for (size_t k = from; k < v.size(); k++) v[k].widget = n; }
         } tag{out, out.size(), name};
-        if (name == "claude") { // the app's logo; while the agent works, the sparkle in yellow
+        if (name == "claude") { // the app's logo, always; while the agent works, a yellow line under it
             Piece* c = add(Hit::Claude, ICON_CLAUDE, s.agent_busy ? theme::yellow : theme::peach);
-            if (s.agent_icon && !s.agent_busy) c->image = s.agent_icon;
+            c->image  = s.agent_icon;
+            c->active = s.agent_busy;
         }
         else if (name == "logo") {
             const auto& mark = logo::pick(config().bar_logo);
@@ -873,6 +874,8 @@ void Bar::paint(cairo_t* cr, const Piece& p, double cy) {
     if (p.hit == Hit::Task) { // the focused window: a short line under it; minimised ones: faded
         if (p.active) draw::fill_rounded(cr, p.x + p.w / 2 - 6, cy + 9, 12, 2.5, 1.25, theme::lavender);
     }
+    if (p.hit == Hit::Claude && p.active) // the agent is working
+        draw::fill_rounded(cr, p.x + p.w / 2 - 6, cy + 9, 12, 2.5, 1.25, theme::yellow);
     if (p.hit == Hit::Tray || p.hit == Hit::Task || (p.hit == Hit::Claude && p.image)) {
         const double alpha = p.dim ? 0.4 : 1.0;
         if (p.image) {

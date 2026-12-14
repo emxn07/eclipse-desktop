@@ -75,7 +75,7 @@ above compare the two shells as they are, not like for like.
   list) and never reach the web; anything more it wants to do (edit a file, install an app, a
   rebuild) is shown to you with an Allow button first. It remembers what you tell it
   (`~/.config/eclipse/agent-memory.md`, yours to edit). When Claude's usage limit is reached,
-  Gemini (Gemini CLI) answers until it resets, then a local model (Ollama, `agent_local_model`),
+  Gemini (Antigravity CLI, `agy`) answers until it resets, then a local model (Ollama, `agent_local_model`),
   with the same everyday commands; the panel says who answered. ✦ turns yellow while it works. `agent_digest = on` (off by
   default) sums up the notifications that came in while the screen was locked. "Claude" is also an
   app (`eclipse-agent`), so it can sit in the dock. Asks run in your home folder, and "Continue"

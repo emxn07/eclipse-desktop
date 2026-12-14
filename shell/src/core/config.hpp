@@ -14,7 +14,7 @@ struct Config {
     std::string claude_folder = "";      // where Claude starts; empty: ~/Projects if it exists, else home
     std::string agent_model   = "sonnet"; // the agent (eclipse-agent: ? in the launcher): Claude model for quick asks
     std::string agent_effort  = "low";    // ... and how hard it thinks: low, medium, high
-    std::string agent_provider = "auto";  // who answers: auto (Claude; at its limit Gemini, Codex, then a local model), claude, gemini, codex, local
+    std::string agent_provider = "auto";  // who answers: auto (Claude; at its limit Codex, Gemini, then a local model), claude, codex, gemini, local
     std::string agent_digest  = "off";    // on: after unlocking, Claude sums up the notifications that came in
     std::string agent_briefing = "off";   // off, on (first unlock of the day), or HH:MM (daily briefing at that time)
     std::string window_corners = "rounded"; // windows' corners: rounded, or square (Hyprland's rounding 0)
@@ -184,7 +184,7 @@ bool        lock_verified();
 void        mark_lock_verified();
 
 // Start Claude Code (eclipse.conf: claude) in claude_folder, with an optional first prompt. Opens
-// Gemini, Codex or the local model instead when agent_provider says so, or (auto) at Claude's limit.
+// Codex, Gemini or the local model instead when agent_provider says so, or (auto) at Claude's limit.
 void open_claude(const std::string& prompt = "");
 // When Claude's usage limit resets, if a quick ask found it reached; 0 when Claude can answer.
 time_t claude_back_at();

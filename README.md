@@ -75,7 +75,7 @@ above compare the two shells as they are, not like for like.
   list) and never reach the web; anything more it wants to do (edit a file, install an app, a
   rebuild) is shown to you with an Allow button first. It remembers what you tell it
   (`~/.config/eclipse/agent-memory.md`, yours to edit). When Claude's usage limit is reached,
-  Gemini (Antigravity CLI, `agy`) answers until it resets, then Codex (OpenAI, `codex login`), then a local model (Ollama, `agent_local_model`),
+  Codex (OpenAI, `codex login`) answers until it resets, then Gemini (Antigravity CLI, `agy`), then a local model (Ollama, `agent_local_model`),
   with the same everyday commands; the panel says who answered. "Who answers" in the panel and
   in Settings (`agent_provider`) picks one for good, and SUPER + A opens the same one. ✦ turns yellow while it works. `agent_digest = on` (off by
   default) sums up the notifications that came in while the screen was locked, `agent_briefing`
@@ -373,7 +373,7 @@ to get the plain built-in value back, the "Default" below; the main ones:
 | `bar_opacity` | (as `opacity`) | the bar alone: 0 see-through to 1 solid (Settings → Bar → Bar transparency) |
 | `window_corners` | `rounded` | `square`: every window with square corners (Settings → Look) |
 | `agent_model`, `agent_effort` | `sonnet`, `low` | the agent's Claude model and how hard it thinks (`medium`, `high`) |
-| `agent_provider` | `auto` | who answers and opens with SUPER + A: `auto` (Claude; at its limit Gemini, Codex, then a local model), `claude`, `gemini`, `codex`, `local` |
+| `agent_provider` | `auto` | who answers and opens with SUPER + A: `auto` (Claude; at its limit Codex, Gemini, then a local model), `claude`, `codex`, `gemini`, `local` |
 | `agent_digest` | `off` | `on`: after unlocking, Claude sums up the notifications that came in |
 | `agent_briefing` | `off` | `on` (first unlock of the day) or `HH:MM`: daily briefing (weather, calendar, system check) |
 | `dashboard` | `off` | `on`: the clock opens the dashboard (right-click: the calendar) |

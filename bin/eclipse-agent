@@ -34,8 +34,8 @@
 # the focused window's name, what you attached and your notes for it (agent-memory.md).
 # A chat in a terminal is ordinary Claude Code, which asks before it does anything else.
 #
-# When Claude's usage limit is reached, Gemini (Antigravity CLI, signed in with Google) answers until it
-# resets, then Codex (OpenAI, signed in with ChatGPT: `codex login`), and a local model (Ollama) if
+# When Claude's usage limit is reached, Codex (OpenAI, signed in with ChatGPT: `codex login`) answers
+# until it resets, then Gemini (Antigravity CLI, signed in with Google), and a local model (Ollama) if
 # neither can; then Claude again. Settings (eclipse.conf):
 # agent_model (default sonnet), agent_effort (low), agent_gemini_model (agy's own default),
 # agent_codex_model (Codex's own default),
@@ -473,14 +473,13 @@ ask() {
         [ $r = 1 ] && why="$(cat "$run/why")"
     fi
     if [ $r = 2 ] && [ "$who" != claude ]; then # Claude's limit (or your choice): the others, in order
-        if [ "$who" = auto ] && gemini_note > "$run/why"; then # its quota is out too: don't wait to be told again
-            r=1; why="$(cat "$run/why")"
-        elif [ "$who" = auto ] || [ "$who" = gemini ]; then
-            run_gemini; r=$?
+        if [ "$who" = codex ] || { [ "$who" = auto ] && codex_ready; }; then # (auto: skipped until it is signed in)
+            # in auto, a quota known to be out isn't asked again
+            if [ "$who" = auto ] && codex_note > "$run/why"; then r=1; else run_codex; r=$?; fi
             [ $r != 0 ] && why="$(cat "$run/why")"
         fi
-        if [ "$who" = codex ] || { [ $r != 0 ] && [ "$who" = auto ] && codex_ready && ! codex_note > "$run/why"; }; then
-            run_codex; r=$?
+        if [ "$who" = gemini ] || { [ $r != 0 ] && [ "$who" = auto ]; }; then
+            if [ "$who" = auto ] && gemini_note > "$run/why"; then r=1; else run_gemini; r=$?; fi
             [ $r != 0 ] && why="${why:+$why }$(cat "$run/why")"
         fi
         if [ $r != 0 ] && { [ "$who" = auto ] || [ "$who" = local ]; }; then
@@ -927,8 +926,8 @@ chat() { # a full chat in a terminal: Claude Code (eclipse.conf: claude), or a b
             if [ "$who" = auto ]; then
                 who=claude
                 if [ -n "$(claude_back_at)" ]; then
-                    if command -v agy >/dev/null && [ -z "$(gemini_back_at)" ]; then who=gemini
-                    elif codex_ready && [ -z "$(codex_back_at)" ]; then who=codex
+                    if codex_ready && [ -z "$(codex_back_at)" ]; then who=codex
+                    elif command -v agy >/dev/null && [ -z "$(gemini_back_at)" ]; then who=gemini
                     elif command -v ollama >/dev/null; then who=local; fi
                 fi
             fi
@@ -967,17 +966,17 @@ digest() { # what came in while you were away, in a few sentences
             timeout 120 "$claude" -p --model "$(setting agent_model sonnet)" --effort low --permission-mode dontAsk \
                 --tools "" --strict-mcp-config --no-session-persistence --output-format text 2>/dev/null)"
     fi
+    if { [ "$who" = auto ] || [ "$who" = codex ]; } && [ -z "${summary//[[:space:]]/}" ] && [ -z "$(codex_back_at)" ] && codex_ready; then
+        rm -f "$run/codex-digest"
+        printf '%s' "$prompt_txt" | codex_exec "$run/codex-digest" > /dev/null
+        summary="$(cat "$run/codex-digest" 2>/dev/null)"
+    fi
     if { [ "$who" = auto ] || [ "$who" = gemini ]; } && [ -z "${summary//[[:space:]]/}" ] && [ -z "$(gemini_back_at)" ] && command -v agy >/dev/null; then
         local gm
         gm="$(setting agent_gemini_model "")"
         agy_settings
         summary="$(cd "$work" && timeout 120 agy -p "$prompt_txt" --mode accept-edits --output-format json \
             --settings "$work/agy-settings.json" ${gm:+--model "$gm"} 2>/dev/null | jq -r 'select(.status == "SUCCESS") | .response // empty' 2>/dev/null)"
-    fi
-    if { [ "$who" = auto ] || [ "$who" = codex ]; } && [ -z "${summary//[[:space:]]/}" ] && [ -z "$(codex_back_at)" ] && codex_ready; then
-        rm -f "$run/codex-digest"
-        printf '%s' "$prompt_txt" | codex_exec "$run/codex-digest" > /dev/null
-        summary="$(cat "$run/codex-digest" 2>/dev/null)"
     fi
     [ -n "${summary//[[:space:]]/}" ] && notify-send -a Claude "While you were away ($n notifications)" "$summary"
 }

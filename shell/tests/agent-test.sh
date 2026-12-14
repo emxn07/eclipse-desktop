@@ -255,7 +255,7 @@ says() { R ask hello > /dev/null 2>&1; grep -q "$1 here" "$work/run/eclipse-agen
 ran() { for _ in $(seq 20); do [ -s "$work/$1-args" ] && return 0; sleep 0.1; done; return 1; }
 check "auto: Claude" 'says claude'
 echo $(( $(date +%s) + 3600 )) > "$limit"
-check "auto at Claude's limit: Gemini" 'says gemini'
+check "auto at Claude's limit, Codex not signed in: Gemini" 'says gemini'
 check "Gemini's rules are valid, and don't allow find or fd" 'jq -e ".permissions.allow | index(\"command(eclipse-msg)\") and (index(\"command(find)\") or index(\"command(fd)\") | not)" "$work/agy-rules" > /dev/null'
 rm -f "$work/agy-args" "$work/claude-args"
 (cd "$work" && R chat --new "it's me")
@@ -280,7 +280,7 @@ while [ \$# -gt 0 ]; do [ "\$1" = -o ] && out="\$2"; shift; done
 if [ -e "$work/codex-out" ]; then echo '{"type":"turn.failed","error":{"message":"You'"'"'ve hit your usage limit. Upgrade to Plus, or try again at Dec 20th, 2099 3:05 PM."}}'; exit 1; fi
 echo '{"type":"thread.started","thread_id":"t1"}'; [ -n "\$out" ] && echo "codex here" > "\$out"
 EOF
-check "with Codex signed in, auto goes on to Codex" 'says codex'
+check "with Codex signed in, auto asks Codex" 'says codex'
 check "its rules let the everyday commands out, not find" 'grep -qF "pattern = [\"systemctl\",\"--failed\"]" "$work/data/eclipse/agent/.codex/rules/eclipse.rules" && ! grep -qF "[\"find\"]" "$work/data/eclipse/agent/.codex/rules/eclipse.rules"'
 check "in the read-only sandbox, never asking" 'grep -qx "read-only" "$work/codex-args" && grep -qx "approval_policy=.never." "$work/codex-args" && grep -q "trust_level" "$work/codex-args"'
 R briefing > /dev/null 2>&1
@@ -289,8 +289,10 @@ rm -f "$work/codex-args"; (cd "$work" && R chat --new "hi there")
 check "a full chat opens Codex" 'ran codex && grep -qx "hi there" "$work/codex-args"'
 touch "$work/codex-out"; E env XDG_DATA_HOME="$work/data" AGENT_PROVIDER=codex "$real_agent" ask hello > /dev/null 2>&1; rm -f "$work/codex-out"
 check "Codex's limit is said and remembered" 'grep -q "Codex.s limit is reached: it is back at 15:05 on" "$work/run/eclipse-agent/answer" && [ "$(date -d "@$(cat "$work/state/eclipse/agent-codex-back-at")" "+%F %R")" = "2099-12-20 15:05" ]'
-rm -f "$work/state/eclipse/agent-codex-back-at"
 mv "$work/agy-works" "$work/bin/agy"; rm -f "$work/state/eclipse/agent-gemini-back-at"
+check "then auto goes on to Gemini" 'says gemini'
+rm -f "$work/state/eclipse/agent-codex-back-at"
+check "with both able to answer, Codex comes first" 'says codex'
 rm -f "$limit" "$work/agy-args" "$work/claude-args"
 (cd "$work" && R chat --new)
 check "after it resets: Claude Code again" 'ran claude && [ ! -e "$work/agy-args" ]'
@@ -306,7 +308,9 @@ now="$(date +%s)"
 printf '%s\tMail\tOne\tfirst\n%s\tMail\tTwo\tsecond\n' "$now" "$now" > "$work/state/eclipse/notifications"
 R digest 1
 check "the digest gives Claude no tools" 'grep -qx -- "--tools" "$work/claude-args" && grep -q "While you were away" "$work/said"'
-echo $(( now + 3600 )) > "$limit"; R digest 1; rm -f "$limit"
+rm -f "$work/codex-args"; echo $(( now + 3600 )) > "$limit"; R digest 1; rm -f "$limit"
+check "at Claude's limit Codex sums it up, in the sandbox" 'grep -qx -- "--ignore-rules" "$work/codex-args"'
+E env XDG_DATA_HOME="$work/data" AGENT_PROVIDER=gemini "$real_agent" digest 1
 check "nor Gemini any commands" 'jq -e ".permissions | (.allow == []) and (.deny | index(\"command(*)\"))" "$work/agy-rules" > /dev/null'
 R briefing > /dev/null 2>&1
 check "nor does the briefing" 'grep -qx -- "--tools" "$work/claude-args" && ! grep -q "eclipse-msg:" "$work/claude-args"'

@@ -15,6 +15,9 @@
 #   eclipse-agent memory [--open]          show (or edit) that: ~/.config/eclipse/agent-memory.md
 #   eclipse-agent digest SINCE             sum up the notifications since SINCE (seconds since
 #                                          1970); eclipsed runs it after unlocking (agent_digest)
+#   eclipse-agent checkup                  a look over the system (disk, memory, failed services,
+#                                          how old the packages are), and the first step of any fix,
+#                                          for you to allow (a weekly timer can run it)
 #   eclipse-agent status                   idle / working / done / failed / stopped
 #
 # A quick ask runs Claude Code with --permission-mode dontAsk and only the commands in `allowed`
@@ -58,6 +61,8 @@ allowed=(
     "Bash(date:*)" "Bash(cal:*)" "Bash(uptime:*)" "Bash(free:*)" "Bash(df:*)" "Bash(ps:*)"
     "Bash(ls:*)" "Bash(cat:*)" "Bash(grep:*)" "Bash(head:*)" "Bash(tail:*)"
     "Bash(eclipse-agent remember:*)"
+    "Bash(systemctl --failed:*)" "Bash(systemctl --user --failed:*)" "Bash(journalctl:*)" "Bash(uname:*)"
+    "Bash(nix flake metadata:*)" "Bash(nixos-rebuild list-generations:*)" "Bash(systemctl list-timers:*)"
     "Read" "Glob" "Grep"
 )
 
@@ -398,6 +403,13 @@ deny() {
     msg agent done seen
 }
 
+checkup() { # the system check-up: what is fine, what needs you, and the first step of a fix
+    ask "System check-up. Look at: disk space (df -h /), memory (free -h), failed services (systemctl --failed, and systemctl --user --failed), recent errors (journalctl -p err -b --no-pager -n 20), how old the packages are if this is NixOS run from a flake (nix flake metadata on it: the nixpkgs input's last modified date), how many system generations there are (nixos-rebuild list-generations), and whether old ones are cleared automatically (systemctl list-timers nix-gc.timer). Then tell me in up to four short sentences what is fine and what needs attention. If something should be done (clearing old generations and unused files when the disk is over 80% full, or when there are more than five generations and nothing clears them automatically, updating the flake and rebuilding when nixpkgs is more than three weeks old, restarting a failed service), try just the first step of it so I can allow it; don't do more than that."
+    if ! pgrep -x eclipsed >/dev/null && command -v notify-send >/dev/null; then # (eclipsed shows it otherwise)
+        notify-send -a Claude "System check-up" "$(head -c 600 "$run/answer")"
+    fi
+}
+
 remember() {
     local t="$*"
     [ -n "${t//[[:space:]]/}" ] || { echo "usage: eclipse-agent remember TEXT" >&2; exit 1; }
@@ -410,7 +422,13 @@ remember() {
 memory_cmd() {
     if [ "${1:-}" = --open ]; then
         [ -f "$memory" ] || remember "(Claude adds what it learns about you here.)" > /dev/null
-        exec setsid -f xdg-open "$memory" >/dev/null 2>&1
+        # your editor setting if it is a window of its own; else nvim (or $EDITOR) in your terminal
+        # (xdg-open can't start a terminal for nvim.desktop, so it silently did nothing)
+        local ed term
+        ed="$(setting editor "")"
+        term="$(setting terminal foot)"
+        if [ -n "$ed" ]; then exec setsid -f sh -c "$ed \"\$1\"" sh "$memory" >/dev/null 2>&1
+        else exec setsid -f $term "${EDITOR:-nvim}" "$memory" >/dev/null 2>&1; fi
     fi
     cat "$memory" 2>/dev/null || echo "(nothing yet)"
 }
@@ -476,6 +494,7 @@ case "${1:-}" in
     remember) shift; remember "$@" ;;
     memory) shift; memory_cmd "$@" ;;
     digest) shift; digest "$@" ;;
+    checkup) checkup ;;
     status) busy && echo working || cat "$run/state" 2>/dev/null || echo idle; back_note || true ;;
     *)      sed -n '2,/^set -u/p' "$0" | sed '$d; s/^# \{0,1\}//'; exit 1 ;;
 esac

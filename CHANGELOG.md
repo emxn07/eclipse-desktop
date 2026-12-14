@@ -8,6 +8,10 @@ and versions follow [semantic versioning](https://semver.org/). Every number und
 
 ### Added
 
+- `eclipse-agent checkup`: the agent looks over the system (disk, memory, failed services, recent
+  errors, how old the packages are, generations), says in a few sentences what is fine and what
+  needs you, and tries the first step of any fix so you can allow it. More read-only commands for
+  quick asks (systemctl --failed, journalctl, nix flake metadata, nixos-rebuild list-generations).
 - **Bar transparency** (Settings → Bar, a slider: 0% solid to 100% none of its background):
   `bar_opacity`, the bar's own; left out, it follows `opacity` as before.
 - **Backups when Claude's limit is reached.** The agent reads Claude Code's rate-limit report; when
@@ -124,6 +128,8 @@ and versions follow [semantic versioning](https://semver.org/). Every number und
 
 ### Fixed
 
+- "What Claude knows about you" opened nothing when Markdown files open in a terminal editor (nvim):
+  it now opens the file in your `editor`, or nvim in your terminal.
 - The Claude panel could miss the answer as it was written (it began watching on the thread that
   builds the first rows, after the main loop had started waiting), and once watching it rebuilt
   itself without end (its own "I'm showing this" marker woke the watch): now the main loop starts

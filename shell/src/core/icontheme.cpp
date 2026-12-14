@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <cstdlib>
 #include <cstdio>
 #include <cstring>
 #include <ctime>
@@ -18,10 +19,19 @@
 
 namespace {
 
-constexpr uint32_t MAGIC        = 0x31494345; // "ECI1"
+constexpr uint32_t MAGIC        = 0x32494345; // "ECI2": the source is "path\nwhere it really is" (see read_cache)
 constexpr long     RETRY_MISSING = 24 * 3600; // look again for an icon we couldn't find, once a day
 
 bool readable(const std::string& p) { return access(p.c_str(), R_OK) == 0; }
+
+// Where a path really leads (symlinks followed), or "" if it can't be resolved
+std::string real_of(const std::string& p) {
+    char* r = realpath(p.c_str(), nullptr);
+    if (!r) return "";
+    std::string out = r;
+    free(r);
+    return out;
+}
 
 long mtime_of(const std::string& p) {
     struct stat st;
@@ -112,18 +122,26 @@ cairo_surface_t* Icons::read_cache(const std::string& name, bool& known) {
         if (h.path_len == 0 || fread(src.data(), 1, h.path_len, f) == h.path_len) {
             if (h.w == 0) { // recorded as missing; believe it for a day
                 known = time(nullptr) - h.mtime < RETRY_MISSING;
-            } else if (h.w == (uint32_t)m_px && h.h == (uint32_t)m_px && mtime_of(src) == h.mtime) {
-                out                  = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, m_px, m_px);
-                unsigned char* data  = cairo_image_surface_get_data(out);
-                const int      stride = cairo_image_surface_get_stride(out);
-                bool           ok     = cairo_surface_status(out) == CAIRO_STATUS_SUCCESS;
-                for (int y = 0; ok && y < m_px; y++) ok = fread(data + (size_t)y * stride, 4, m_px, f) == (size_t)m_px;
-                if (ok) {
-                    cairo_surface_mark_dirty(out);
-                    known = true;
-                } else {
-                    cairo_surface_destroy(out);
-                    out = nullptr;
+            } else if (h.w == (uint32_t)m_px && h.h == (uint32_t)m_px) {
+                // Still the same file? Its time, and where it really is: on NixOS every icon is a
+                // link into the Nix store, whose files all date from 1970, so an updated icon
+                // shows only in where the link now leads.
+                const size_t      nl   = src.find('\n');
+                const std::string path = src.substr(0, nl);
+                const std::string real = nl == std::string::npos ? "" : src.substr(nl + 1);
+                if (mtime_of(path) == h.mtime && real == real_of(path)) {
+                    out                  = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, m_px, m_px);
+                    unsigned char* data  = cairo_image_surface_get_data(out);
+                    const int      stride = cairo_image_surface_get_stride(out);
+                    bool           ok     = cairo_surface_status(out) == CAIRO_STATUS_SUCCESS;
+                    for (int y = 0; ok && y < m_px; y++) ok = fread(data + (size_t)y * stride, 4, m_px, f) == (size_t)m_px;
+                    if (ok) {
+                        cairo_surface_mark_dirty(out);
+                        known = true;
+                    } else {
+                        cairo_surface_destroy(out);
+                        out = nullptr;
+                    }
                 }
             }
         }
@@ -136,9 +154,10 @@ void Icons::write_cache(const std::string& name, const std::string& source, cair
     const std::string path = cache_file(name), tmp = path + ".tmp" + std::to_string(getpid());
     FILE*             f    = fopen(tmp.c_str(), "wb");
     if (!f) return;
-    CacheHeader h{MAGIC, s ? (uint32_t)m_px : 0, s ? (uint32_t)m_px : 0, (uint32_t)source.size(),
+    const std::string where = source.empty() ? "" : source + "\n" + real_of(source); // (read_cache)
+    CacheHeader h{MAGIC, s ? (uint32_t)m_px : 0, s ? (uint32_t)m_px : 0, (uint32_t)where.size(),
                   s ? (int64_t)mtime_of(source) : (int64_t)time(nullptr)};
-    bool ok = fwrite(&h, sizeof h, 1, f) == 1 && (source.empty() || fwrite(source.data(), 1, source.size(), f) == source.size());
+    bool ok = fwrite(&h, sizeof h, 1, f) == 1 && (where.empty() || fwrite(where.data(), 1, where.size(), f) == where.size());
     if (s && ok) {
         cairo_surface_flush(s);
         const unsigned char* data   = cairo_image_surface_get_data(s);

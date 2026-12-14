@@ -8,8 +8,8 @@ and versions follow [semantic versioning](https://semver.org/). Every number und
 
 ### Added
 
-- **Claude as an app** (`eclipse-agent.desktop`, with a starburst icon in Claude's terracotta,
-  Eclipse's own drawing): the launcher lists it and the dock can pin it
+- **Claude as an app** (`eclipse-agent.desktop`, with a friendly blue robot for its icon):
+  the launcher lists it and the dock can pin it
   (`dock_apps = ... eclipse-agent`); it opens the Claude panel. The bar's `claude` widget shows the
   same logo (the sparkle, in yellow, while the agent works).
 - **The agent.** `? request` in the launcher (or ✦ on the bar) hands it to Claude Code, which does
@@ -99,6 +99,9 @@ and versions follow [semantic versioning](https://semver.org/). Every number und
 
 ### Fixed
 
+- App icons that changed with an update kept their old look in the dock, taskbar and launcher on
+  NixOS: the icon cache knew a file had changed by its time, and every file in the Nix store
+  dates from 1970. It also notes where the icon's path really leads now, which an update changes.
 - "Continue in Claude Code" on an agent's answer said "No conversation found": `--continue` doesn't
   find conversations started with `claude -p`. It now resumes that exact one (`--resume`, the id
   saved from the answer), and asks and chats run in your home folder rather than the agent's own.

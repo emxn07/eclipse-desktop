@@ -288,12 +288,20 @@ run_gemini() { # Google's Gemini through Antigravity CLI (agy). 0 answered, 1 co
         "$(cat "$work/CLAUDE.md")" > "$work/AGENTS.md"
     local gm out resp
     gm="$(setting agent_gemini_model "")"
-    out="$(cd "$work" && timeout 240 agy -p "$prompt" --output-format json --settings "$work/agy-settings.json" \
+    # accept-edits, not agy's default "auto" (which approves commands by itself): unlisted commands
+    # then need approval, which headless can't give, so they're refused; writes are denied outright
+    out="$(cd "$work" && timeout 240 agy -p "$prompt" --mode accept-edits --output-format json --settings "$work/agy-settings.json" \
         --add-dir "$HOME" ${gm:+--model "$gm"} 2> "$run/error")"
     resp="$(printf '%s' "$out" | jq -r 'select(.status == "SUCCESS") | .response // empty' 2>/dev/null)"
     if [ -n "${resp//[[:space:]]/}" ]; then
         printf '%s' "$resp" > "$run/answer"
         printf '%s' "$out" | jq -r '.conversation_id // empty' > "$run/agy-conversation"
+        echo done > "$run/state"
+        return 0
+    fi
+    if grep -q "auto-denied" "$run/error" 2>/dev/null; then # it needed a command it isn't allowed
+        printf 'That needs a command Gemini isn'"'"'t allowed to run here. Ask again when Claude is back%s, or continue in a full chat.' \
+            "$(back_note | sed 's/^Claude is back \(.*\)$/ (\1)/')" > "$run/answer"
         echo done > "$run/state"
         return 0
     fi

@@ -12,7 +12,9 @@ and versions follow [semantic versioning](https://semver.org/). Every number und
   `bar_opacity`, the bar's own; left out, it follows `opacity` as before.
 - **Backups when Claude's limit is reached.** The agent reads Claude Code's rate-limit report; when
   Claude isn't allowed now, it notes when that resets and asks **Gemini** (Antigravity CLI, `agy`,
-  signed in with Google; the everyday commands as its `--settings` permission rules) until then, and a **local model**
+  signed in with Google; the everyday commands as its `--settings` permission rules, in
+  `--mode accept-edits`: agy's default "auto" approved unlisted commands by itself in a test, so
+  that mode is never used, and file writes and the web are denied outright) until then, and a **local model**
   (Ollama, `agent_local_model`, default qwen3.5:9b) if Gemini can't answer; then Claude again.
   The local one runs through `bin/eclipse-agent-local`, a small tool loop that runs only the
   allowed commands, without a shell. The Claude panel says who answered and when Claude is back;

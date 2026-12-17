@@ -8,6 +8,12 @@ notifications, desktop widgets you can drag and resize, a dock, animated wallpap
 a lock screen. No Qt, GTK or Electron, and nothing running at rest (measurements under
 [Performance](#performance)).
 
+[![Eclipse in action: fastfetch, btop and cava in foot, the dashboard, asking Claude from the launcher, and the colours following the wallpaper](docs/showcase.webp)](docs/showcase.mp4)
+
+**[Watch the two-minute showcase (with sound)](docs/showcase.mp4)**: terminals tiling in, the bar's panels,
+asking Claude from the launcher while it works the desktop, and the colours following the wallpaper.
+Recorded on NixOS, on the author's own setup.
+
 ![The desktop: the bar, the weather, battery, music, clock and usage widgets, and the dock](docs/screenshots/desktop.jpg)
 
 ## Vision

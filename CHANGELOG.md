@@ -19,6 +19,8 @@ and versions follow [semantic versioning](https://semver.org/). Every number und
   names (`usrPaths`). Then `eclipse-setup` (`install.sh --nixos`) installs the Hyprland config,
   links the programs into `~/.local/bin` and switches to Eclipse. `eclipse-update` on NixOS says how
   to update through the flake. Installation steps for both systems are in the README.
+- A showcase video (`docs/showcase.mp4`, with a moving preview at the top of the README): foot,
+  fish, fastfetch, btop and cava, the dashboard and panels, the agent at work, wallpaper colours.
 
 - **Choose who answers** (`agent_provider`): `auto` (Claude, then Codex, Gemini and a local model
   at its limit), or always `claude`, `gemini` or `local`. "Who answers" in the Claude panel and in

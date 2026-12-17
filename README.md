@@ -2,7 +2,7 @@
 
 > "Eclipse" is a working name. The permanent name hasn't been chosen.
 
-A desktop shell for Hyprland on Arch Linux, written in C++20 directly on Wayland: a bar (across
+A desktop shell for Hyprland on **Arch Linux and NixOS**, written in C++20 directly on Wayland: a bar (across
 the top or down a side), a launcher, a dashboard, panels with dials and live cards,
 notifications, desktop widgets you can drag and resize, a dock, animated wallpaper changes and
 a lock screen. No Qt, GTK or Electron, and nothing running at rest (measurements under
@@ -211,7 +211,11 @@ contain as little as possible, and the bar crashing must not be able to affect i
 
 ## Installation
 
-Needs Arch Linux and Hyprland 0.55 or newer (the config is Lua; it is developed on 0.57).
+Runs on **Arch Linux** and **NixOS**, with Hyprland 0.55 or newer (the config is Lua; it is
+developed on 0.57). The newest release is on the
+[Releases page](https://github.com/emxn07/eclipse-desktop/releases/latest).
+
+### Arch Linux
 
 ```sh
 git clone https://github.com/emxn07/eclipse-desktop ~/eclipse-desktop
@@ -231,6 +235,57 @@ package is needed (`eclipse-update --check` just says whether there's an update)
 (`~/.config/eclipse/eclipse.conf`) are never overwritten, so a new default look doesn't reach
 an existing install by itself: `./install.sh --reset-settings` starts them again from the
 defaults (the look in the screenshots), keeping the old file as `eclipse.conf.bak-DATE`.
+
+### NixOS
+
+Eclipse is a flake with a NixOS module. Add it to your system flake:
+
+```nix
+{
+  inputs = {
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
+    eclipse-desktop = {
+      url = "github:emxn07/eclipse-desktop";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+  };
+
+  outputs = { nixpkgs, eclipse-desktop, ... }: {
+    nixosConfigurations.HOSTNAME = nixpkgs.lib.nixosSystem {
+      system = "x86_64-linux";
+      modules = [
+        ./configuration.nix
+        eclipse-desktop.nixosModules.default
+        { programs.eclipse-desktop.enable = true; }
+      ];
+    };
+  };
+}
+```
+
+Rebuild (`sudo nixos-rebuild switch --flake .#HOSTNAME`), then, as your own user, once:
+
+```sh
+eclipse-setup
+```
+
+`programs.eclipse-desktop.enable` turns on Hyprland and installs the Eclipse programs and what
+the bar, panels and keys call. It also sets up the system parts that `install.sh` does on
+Arch: the lock screen's PAM service, polkit, the portals, gnome-keyring, NetworkManager,
+Bluetooth, power-profiles-daemon, PipeWire and the fonts. `eclipse-setup` copies the Hyprland
+config to `~/.config/hypr.eclipse`, links the programs into `~/.local/bin` (they follow every
+rebuild), and switches to Eclipse, keeping any setup you had.
+
+| Option | Default | |
+| --- | --- | --- |
+| `programs.eclipse-desktop.package` | this flake's build | the Eclipse package |
+| `programs.eclipse-desktop.extraPackages` | foot, fuzzel, grim, slurp, cliphist, btop, blueman... | programs the panels and keys call; `[ ]` to pick your own |
+| `programs.eclipse-desktop.usrPaths` | `true` | links the few `/usr/share` paths the config names (sounds, emoji, adw-gtk3, cursors, polkit agent) to Nix packages |
+
+To update: `nix flake update eclipse-desktop`, then rebuild. Run `eclipse-setup` again after a
+release whose changelog mentions a new Hyprland config. Your settings in `~/.config/eclipse` are
+kept. Without flakes, try it first with `nix build github:emxn07/eclipse-desktop`. To work on
+Eclipse itself, `nix develop` in a clone gives cmake, the compiler and every library.
 
 ### Arch Linux dependencies
 
@@ -451,7 +506,10 @@ never overwrite files in `~/.config/eclipse`.
 ## Project structure
 
 ```
-install.sh                  installer for Arch
+install.sh                  installer for Arch; `--nixos` (as eclipse-setup) sets up only your config
+flake.nix, flake.lock       NixOS: the package, nixosModules.default, an overlay, a dev shell
+nix/package.nix             how Nix builds Eclipse
+nix/module.nix              programs.eclipse-desktop: Hyprland, PAM, portals, services, fonts
 bin/eclipse-switch          switch between Hyprland setups
 bin/eclipse-shell           runs eclipsed and restarts it after a crash
 bin/eclipse-checklist       the checks a person at the computer has to do, one at a time
@@ -587,8 +645,9 @@ bench/bench.py startup eclipsed -- eclipsed      # with eclipsed stopped
 
 ## Roadmap
 
-0.3.0 brought Serpantinum's look and 0.4.0 (both 2026-11-28) its panels, side bar, widget faces
-and transitions: what of it is done and what is left is in `docs/SERPANTINUM.md` (a gallery for
+0.5.0 (2026-12-17) brought NixOS support (a flake with a NixOS module) and the agent (Claude in
+the launcher, with Codex, Gemini and a local model as backups). 0.3.0 brought Serpantinum's look
+and 0.4.0 (both 2026-11-28) its panels, side bar, widget faces and transitions: what of it is done and what is left is in `docs/SERPANTINUM.md` (a gallery for
 desktop widgets, more widget faces, lyrics). The rest, in rough order of value:
 
 1. ~~**Settings for everything.**~~ Done after 0.2.0: weather, calendars, notification

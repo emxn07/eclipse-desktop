@@ -15,6 +15,17 @@ die()  { printf '\033[1;31mxx\033[0m  %s\n' "$*" >&2; exit 1; }
 check_only=0
 [ "${1:-}" = "--check" ] && check_only=1
 
+# On NixOS Eclipse is part of the system: it updates with the flake that builds it.
+if [ -e /etc/NIXOS ] && [[ "$(readlink -f "$(command -v eclipsed 2>/dev/null)")" == /nix/store/* ]]; then
+    flake="$HOME/nixos"; [ -f "$flake/flake.nix" ] || flake=/etc/nixos
+    say "Eclipse comes from your NixOS configuration."
+    echo "  Update it with your flake, then rebuild:"
+    echo "     cd ${flake/#$HOME/\~} && nix flake update eclipse-desktop"
+    echo "     sudo nixos-rebuild switch --flake .#$(hostname)"
+    echo "  Then run 'eclipse-setup' if the README's changelog mentions a new Hyprland config."
+    exit 0
+fi
+
 # Where Eclipse was downloaded: the installer writes it down; else the usual places
 state="${XDG_STATE_HOME:-$HOME/.local/state}/eclipse"
 src=""

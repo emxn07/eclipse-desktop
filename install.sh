@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
-# Eclipse desktop installer for Arch Linux.
+# Eclipse desktop installer for Arch Linux (and the config half of it on NixOS).
 #
 #   ./install.sh                 install everything and switch to Eclipse
 #   ./install.sh --no-packages   skip pacman (if you already installed the packages)
 #   ./install.sh --no-switch     install, but keep your current setup active for now
 #   ./install.sh --reset-settings  start your Eclipse settings again from the defaults (the look
 #                                in the README); the old file is kept as eclipse.conf.bak-DATE
+#   ./install.sh --nixos         NixOS: the programs come from the flake (programs.eclipse-desktop);
+#                                only set up your config. `eclipse-setup` runs this.
 #
 # Safe to run again: it updates Eclipse and never deletes your existing Hyprland setup.
 set -euo pipefail
@@ -17,12 +19,15 @@ stamp="$(date +%Y%m%d-%H%M%S)"
 do_packages=1
 do_switch=1
 do_reset=0
+nixos=0
+[ -e /etc/NIXOS ] && nixos=1
 for arg in "$@"; do
     case "$arg" in
         --no-packages) do_packages=0 ;;
         --no-switch)   do_switch=0 ;;
         --reset-settings) do_reset=1 ;;
-        -h|--help)     sed -n '2,10p' "$0"; exit 0 ;;
+        --nixos)       nixos=1 ;;
+        -h|--help)     sed -n '2,12p' "$0"; exit 0 ;;
         *) echo "Unknown option: $arg" >&2; exit 1 ;;
     esac
 done
@@ -32,7 +37,16 @@ warn() { printf '\033[1;33m!!\033[0m  %s\n' "$*" >&2; }
 die()  { printf '\033[1;31mxx\033[0m  %s\n' "$*" >&2; exit 1; }
 
 [ "$(id -u)" -ne 0 ] || die "Run this as your normal user, not with sudo. It asks for your password when it needs it."
-command -v pacman >/dev/null || die "This installer is for Arch Linux (pacman not found)."
+if [ "$nixos" -eq 1 ]; then
+    # NixOS: packages, PAM, portals and the build all come from the system configuration
+    do_packages=0
+    command -v eclipsed >/dev/null || die "Add Eclipse to your NixOS configuration first, then run 'eclipse-setup':
+     inputs.eclipse-desktop.url = \"github:emxn07/eclipse-desktop\";
+     modules = [ eclipse-desktop.nixosModules.default { programs.eclipse-desktop.enable = true; } ];
+   (the whole example is in the README, under Installation -> NixOS)"
+else
+    command -v pacman >/dev/null || die "This installer is for Arch Linux (pacman not found). On NixOS, see the README."
+fi
 
 # ------------------------------------------------------------------ Hyprland version
 if command -v Hyprland >/dev/null; then
@@ -40,7 +54,8 @@ if command -v Hyprland >/dev/null; then
     minor="$(echo "${ver:-0.0.0}" | cut -d. -f2)"
     if [ "${minor:-0}" -lt 55 ]; then
         warn "Hyprland ${ver:-unknown} found. Eclipse's config is written in Lua and needs Hyprland 0.55 or newer."
-        warn "Update first with: sudo pacman -Syu"
+        if [ "$nixos" -eq 1 ]; then warn "Update your flake's nixpkgs first (nix flake update, then nixos-rebuild switch)"
+        else warn "Update first with: sudo pacman -Syu"; fi
     else
         say "Hyprland $ver"
     fi
@@ -103,6 +118,19 @@ if [ "$do_packages" -eq 1 ]; then
 fi
 
 # ------------------------------------------------------------------ build the shell
+if [ "$nixos" -eq 1 ]; then
+    # The Hyprland config starts Eclipse from ~/.local/bin, as on Arch: link the system's copies
+    # there. They follow every nixos-rebuild, since they point at /run/current-system.
+    mkdir -p "$bin"
+    for prog in eclipsed eclipse-launch eclipse-lock eclipse-msg eclipse-switch eclipse-shell \
+                eclipse-checklist eclipse-update eclipse-agent eclipse-agent-local \
+                eclipse-serpantinum eclipse-caelestia; do
+        target="/run/current-system/sw/bin/$prog"
+        [ -e "$target" ] || target="$(command -v "$prog" || true)"
+        [ -n "$target" ] && ln -sfn "$target" "$bin/$prog"
+    done
+    say "Linked the Eclipse programs from your system into ~/.local/bin"
+else
 say "Building the shell"
 cmake -S "$here/shell" -B "$here/shell/build" -DCMAKE_BUILD_TYPE=Release >/dev/null
 cmake --build "$here/shell/build" -j"$(nproc)"
@@ -125,6 +153,7 @@ printf '%s\n' "$here" > "${XDG_STATE_HOME:-$HOME/.local/state}/eclipse/source"
 install -m755 "$here/bin/eclipse-serpantinum" "$bin/eclipse-serpantinum"
 install -m755 "$here/bin/eclipse-caelestia" "$bin/eclipse-caelestia"
 say "Installed to $bin"
+fi
 
 # ------------------------------------------------------------------ keep the current setup
 # ~/.config/hypr becomes a symlink; whatever was there moves to ~/.config/hypr.<name>.
@@ -146,13 +175,14 @@ if [ -d "$cfg/hypr.eclipse" ]; then
 fi
 mkdir -p "$cfg"
 cp -r "$here/dots/hypr" "$cfg/hypr.eclipse"
+chmod -R u+w "$cfg/hypr.eclipse"   # (files copied from the Nix store are read-only)
 chmod +x "$cfg/hypr.eclipse/scripts/"*.sh
 mkdir -p "$cfg/eclipse"
 if [ "$do_reset" -eq 1 ] && [ -f "$cfg/eclipse/eclipse.conf" ]; then
     mv "$cfg/eclipse/eclipse.conf" "$cfg/eclipse/eclipse.conf.bak-$stamp"
     say "Your old settings are kept as ~/.config/eclipse/eclipse.conf.bak-$stamp"
 fi
-[ -f "$cfg/eclipse/eclipse.conf" ] || cp "$here/dots/eclipse/eclipse.conf" "$cfg/eclipse/eclipse.conf"
+[ -f "$cfg/eclipse/eclipse.conf" ] || { cp "$here/dots/eclipse/eclipse.conf" "$cfg/eclipse/eclipse.conf"; chmod u+w "$cfg/eclipse/eclipse.conf"; }
 
 # Personal files: written once, never overwritten by an update
 if [ ! -f "$cfg/eclipse/user.lua" ]; then

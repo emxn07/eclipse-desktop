@@ -6,7 +6,19 @@ and versions follow [semantic versioning](https://semver.org/). Every number und
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-17
+
 ### Added
+
+- **NixOS support.** Eclipse is now a flake (`flake.nix`): the package
+  (`packages.<system>.default`), a NixOS module (`nixosModules.default`), an overlay and a dev shell.
+  `programs.eclipse-desktop.enable = true` turns on Hyprland and installs Eclipse, what the panels
+  and keys call (`extraPackages`), and the system parts `install.sh` sets up on Arch: the lock
+  screen's PAM service, polkit, the portals, gnome-keyring, NetworkManager, Bluetooth,
+  power-profiles-daemon, PipeWire, the fonts, and links for the few `/usr/share` paths the config
+  names (`usrPaths`). Then `eclipse-setup` (`install.sh --nixos`) installs the Hyprland config,
+  links the programs into `~/.local/bin` and switches to Eclipse. `eclipse-update` on NixOS says how
+  to update through the flake. Installation steps for both systems are in the README.
 
 - **Choose who answers** (`agent_provider`): `auto` (Claude, then Codex, Gemini and a local model
   at its limit), or always `claude`, `gemini` or `local`. "Who answers" in the Claude panel and in
